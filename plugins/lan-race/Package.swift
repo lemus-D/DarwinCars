@@ -8,12 +8,12 @@ let package = Package(
         .library(name: "CapacitorLanRace", targets: ["LanRacePlugin"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor.git", from: "9.0.0")
+        .package(name: "capacitor-ios", path: "../../node_modules/@capacitor/ios")
     ],
     targets: [
         .target(
             name: "LanRacePlugin",
-            dependencies: [.product(name: "Capacitor", package: "capacitor")],
+            dependencies: [.product(name: "Capacitor", package: "capacitor-ios")],
             path: "ios/Sources/LanRacePlugin")
     ]
 )
