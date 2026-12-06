@@ -72,7 +72,7 @@ export const TRACKS = [
     boostPads: [0.1, 0.5, 0.8],
     itemRows: [0.2, 0.4, 0.62, 0.9],
     zones: { water: [[0.27, 0.31]], glide: [] },
-    theme: { bg: '#8fdc6a', road: '#7d7f8f', roadLine: '#ffffff', curbA: '#ff6f8f', curbB: '#ffffff' },
+    theme: { bg: '#a9e49c', road: '#a39db8', roadLine: '#fff8fc', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
   {
     id: 'canyon', name: 'Dusty Canyon', blurb: 'Twisty desert switchbacks and a big jump over the gorge.',
@@ -81,7 +81,7 @@ export const TRACKS = [
     boostPads: [0.06, 0.52, 0.8],
     itemRows: [0.18, 0.36, 0.64, 0.88],
     zones: { water: [], glide: [[0.42, 0.47]] },
-    theme: { bg: '#f3c98b', road: '#b08a68', roadLine: '#fff1d6', curbA: '#ff8f5c', curbB: '#fff3dc' },
+    theme: { bg: '#f5d2a2', road: '#c4a08a', roadLine: '#fff8ec', curbA: '#ffa27c', curbB: '#fff8fc' },
   },
   {
     id: 'frosty', name: 'Frosty Peaks', blurb: 'Slippery ice and a ski-jump glide. Drift early!',
@@ -90,7 +90,7 @@ export const TRACKS = [
     boostPads: [0.14, 0.6],
     itemRows: [0.22, 0.4, 0.7, 0.9],
     zones: { water: [], glide: [[0.045, 0.1]] },
-    theme: { bg: '#eef6ff', road: '#b9cfe6', roadLine: '#ffffff', curbA: '#8fb8ff', curbB: '#ffffff' },
+    theme: { bg: '#f4f9ff', road: '#bccbe8', roadLine: '#ffffff', curbA: '#8fd3ff', curbB: '#ffffff' },
   },
   {
     id: 'neon', name: 'Neon City', blurb: 'Night circuit through glowing streets.',
@@ -99,7 +99,7 @@ export const TRACKS = [
     boostPads: [0.05, 0.4, 0.72],
     itemRows: [0.2, 0.47, 0.8],
     zones: { water: [], glide: [] },
-    theme: { bg: '#2a2346', road: '#3b3360', roadLine: '#ff8fd0', curbA: '#7ff3ff', curbB: '#ff8fd0' },
+    theme: { bg: '#352e66', road: '#4a4380', roadLine: '#ffa8dc', curbA: '#8fe9ff', curbB: '#ff9fd6' },
     dark: true,
   },
   {
@@ -109,7 +109,7 @@ export const TRACKS = [
     boostPads: [0.1, 0.6],
     itemRows: [0.2, 0.4, 0.7, 0.9],
     zones: { water: [[0.12, 0.2], [0.5, 0.58]], glide: [] },
-    theme: { bg: '#ffe3a8', road: '#9c8f86', roadLine: '#ffffff', curbA: '#4fd1c5', curbB: '#ffffff' },
+    theme: { bg: '#fbe7bd', road: '#b9aaae', roadLine: '#fff8fc', curbA: '#7fe0c0', curbB: '#ffffff' },
   },
   {
     id: 'sky', name: 'Cloudtop Gardens', blurb: 'Floating islands linked by bridges and long glides.',
@@ -118,7 +118,7 @@ export const TRACKS = [
     boostPads: [0.08, 0.7],
     itemRows: [0.2, 0.4, 0.58, 0.9],
     zones: { water: [], glide: [[0.1, 0.16], [0.58, 0.64]] },
-    theme: { bg: '#cfe9ff', road: '#c9b8e8', roadLine: '#ffffff', curbA: '#ff9ec4', curbB: '#ffffff' },
+    theme: { bg: '#e6f2ff', road: '#cfc2ec', roadLine: '#ffffff', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
 ];
 
