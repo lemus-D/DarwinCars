@@ -6,7 +6,7 @@ import { TICK, kartStats, makeKart, stepKart, botInput, trackEffects, collide } 
 import { HostSession, GuestConn, normalizeCode } from './net/net.js';
 import { RaceClient } from './game/race.js';
 import { RaceView, CAM } from './render/view.js';
-import { Turntable, portrait, kartShot as kartShotRaw } from './render/showroom.js';
+import { Turntable, portrait, kartShot } from './render/showroom.js';
 import { Sound } from './ui/sound.js';
 import { ICONS, ITEM_ORDER } from './ui/icons.js';
 import { Confetti } from './ui/confetti.js';
@@ -21,8 +21,6 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 const setOrientation = () => document.body.classList.toggle('portrait', innerHeight > innerWidth);
 setOrientation();
 
-// (until the showroom takes a kart id, fall back to the old (character, skin) signature)
-const kartShot = (c, k, sk) => (kartShotRaw.length >= 3 ? kartShotRaw(c, k, sk) : kartShotRaw(c, sk));
 const sound = new Sound();
 const sfx = { move: () => sound.move(), ok: () => sound.ok(), back: () => sound.back(), pick: () => sound.pick() };
 const buzz = (heavy) => navigator.vibrate?.(heavy ? 90 : 25);
@@ -283,7 +281,7 @@ function previewShow(charId, kartId) {
   $('#kart-blurb').innerHTML = `<b>${esc(kt.name)}</b> ${esc(kt.blurb)}`;
   if (previewing === key) return;
   previewing = key;
-  if (turntable.show.length >= 3) turntable.show(charId, kartId, profile.skin); else turntable.show(charId, profile.skin);
+  turntable.show(charId, kartId, profile.skin);
 }
 function renderRacer() {
   $$('#roster .slot').forEach((b) => b.classList.toggle('sel', b.dataset.id === profile.character));
@@ -479,7 +477,7 @@ function attach(conn) {
 
 function leave() {
   const { conn, host } = S;
-  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null });
+  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, botNames: null });
   if (conn) { conn.onclose = null; conn.close(); }
   host?.stop();
   endRace();
@@ -488,8 +486,10 @@ function leave() {
 $('#btn-leave').onclick = () => { sfx.back(); leave(); };
 
 function addBot() {
-  const used = new Set((S.lobby?.players || []).map((p) => p.name));
+  // the lobby list lags a beat behind, so remember the names handed out this session too
+  const used = new Set([...(S.lobby?.players || []).map((p) => p.name), ...(S.botNames ||= new Set())]);
   const name = BOT_NAMES.find((n) => !used.has(n)) || 'CPU';
+  S.botNames.add(name);
   S.conn.send({ t: 'add-bot', name, character: pick(CHARACTERS), kart: pick(KARTS), skin: pick(SKINS) });
 }
 

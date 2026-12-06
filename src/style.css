@@ -100,7 +100,11 @@ body.deep .shade::after { opacity: 1; }
 @media (hover: hover) { .btn:not(:disabled):hover { transform: translateY(-2px) scale(1.03); } .btn:not(:disabled):active { transform: translateY(4px); } }
 
 /* ---------- title ---------- */
-.title-wrap { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; }
+.title-wrap { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; position: relative; isolation: isolate; }
+.title-wrap::before { /* a soft cream glow so the logo never fights with the scenery behind it */
+  content: ''; position: absolute; z-index: -1; left: 50%; top: 42%; width: 130%; height: 120%; transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse at center, rgba(255, 248, 252, .92) 0 38%, rgba(255, 248, 252, .55) 58%, transparent 74%);
+}
 .logo { margin: 0; display: flex; gap: .05em; font: 700 clamp(60px, 12.5vw, 150px)/1 var(--display); }
 .logo .word { display: flex; }
 .logo i {
@@ -238,7 +242,7 @@ body.deep .shade::after { opacity: 1; }
 .stat em { width: 14px; height: 12px; }
 .stat em.up, .stat em.down { background: #25b88a; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .stat em.down { background: #f08a50; clip-path: polygon(0 0, 100% 0, 50% 100%); }
-.paints { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px 8px; }
+.paints { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px 8px; padding: 5px 6px 4px; }
 .paint {
   aspect-ratio: 1; max-height: 40px; justify-self: center; width: 100%; max-width: 40px; border: 3px solid var(--ink); border-radius: 50%; padding: 0;
   box-shadow: 0 3px 0 var(--ink); transition: transform .18s var(--bounce);
@@ -602,7 +606,7 @@ body.deep .shade::after { opacity: 1; }
   .nameplate { padding: 3px 12px 4px; border-radius: 20px; } .nameplate b { font-size: 21px; } .nameplate small { display: none; }
   .garage { padding: 8px 12px 10px; border-radius: 22px; gap: 4px; } .karts { gap: 6px; } .kart span { font-size: 10.5px; } .kart { border-radius: 14px; }
   .kart-blurb { font-size: 12px; min-height: 2.4em; } .segs i { height: 9px; } .stat > span { font-size: 12.5px; } .stats { gap: 3px 8px; margin-bottom: 2px; }
-  .paints { grid-template-columns: repeat(10, 1fr); gap: 4px; } .paint { max-width: 24px; border-width: 2.5px; box-shadow: 0 2px 0 var(--ink); }
+  .paints { grid-template-columns: repeat(10, 1fr); gap: 4px; padding: 5px 6px 4px; } .paint { max-width: 24px; border-width: 2.5px; box-shadow: 0 2px 0 var(--ink); }
   .name-field { font-size: 13px; } .name-field input { font-size: 17px; padding: 4px 14px 5px; }
   .course-layout { gap: 14px; padding-top: 8px; } .courses { gap: 8px; } .course { aspect-ratio: 1 / .78; border-radius: 18px; } .course > span { font-size: 11px; bottom: 5px; left: 5px; right: 5px; }
   .pin { width: 19px; height: 19px; padding: 3px; border-width: 2px; } .course .pins { top: 5px; right: 5px; }
@@ -632,6 +636,10 @@ body.deep .shade::after { opacity: 1; }
   .touch .clock { font-size: 15px; } .touch .lap b { font-size: 28px; }
   .howto { gap: 12px; } .howto-col { padding: 8px 14px 10px; border-radius: 20px; } .keys, .tips { font-size: 13.5px; } .howto h3 { font-size: 17px; }
   .item-list svg { width: 34px; height: 34px; } .item-list li { grid-template-columns: 34px 1fr; }
+}
+@media (max-height: 360px) {
+  .kart-blurb { display: none; } .garage { gap: 3px; } .karts .kart img { aspect-ratio: 1.5; } .segs i { height: 8px; } .stats { gap: 2px 8px; }
+  .roster { gap: 6px; }
 }
 @media (max-width: 720px) and (orientation: portrait) {
   .menu-layout, .racer-layout, .course-layout, .lobby-layout, .howto { grid-template-columns: 1fr; overflow-y: auto; align-content: start; }
