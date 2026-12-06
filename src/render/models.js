@@ -131,8 +131,8 @@ export function buildKart(characterId, skinId) {
     exhausts.push(e);
   }
   // spoiler
-  body.add(part(rbox(6, 2.2, 30, 1), trim, [-23, 27, 0], [1, 1, 1], 0.6));
-  for (const s of [-1, 1]) body.add(part(geo.cyl, dark, [-22, 22, s * 9], [0.9, 9, 0.9]));
+  body.add(part(rbox(6, 2, 32, 1), trim, [-26, 21, 0], [1, 1, 1], 0.6));
+  for (const s of [-1, 1]) body.add(part(geo.cyl, dark, [-25, 18, s * 11], [0.9, 6, 0.9]));
   // steering wheel + column
   body.add(part(geo.cyl, dark, [7, 18, 0], [0.8, 10, 0.8], 0, [0, 0, 1.0]));
   const steeringWheel = part(geo.torus, dark, [3, 22, 0], [4.2, 4.2, 4.2], 0, [0, Math.PI / 2, 0]);

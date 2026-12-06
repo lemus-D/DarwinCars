@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#1b1446">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>DarwinCars</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <!-- ============ GARAGE / HOME ============ -->
+  <section id="screen-home" class="screen active">
+    <div class="home">
+      <div class="home-left">
+        <h1 class="logo">Darwin<span>Cars</span></h1>
+        <canvas id="turntable" class="turntable"></canvas>
+        <div class="who"><b id="char-name"></b> · <span id="skin-name"></span></div>
+      </div>
+      <div class="home-right">
+        <label class="field"><span>Your name</span><input id="name" maxlength="14" autocomplete="off" placeholder="Racer"></label>
+        <div class="pick-title">Racer</div>
+        <div id="chars" class="grid chars"></div>
+        <div class="pick-title">Kart paint</div>
+        <div id="skins" class="grid skins"></div>
+        <div class="actions">
+          <button id="btn-host" class="btn big">Host race</button>
+          <button id="btn-join" class="btn big blue">Join race</button>
+          <button id="btn-practice" class="btn ghost">Practice vs bots</button>
+        </div>
+        <p id="home-error" class="error"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ JOIN ============ -->
+  <section id="screen-join" class="screen">
+    <div class="menu-wrap">
+      <h2>Join a race</h2>
+      <p class="hint">Races hosted on this Wi‑Fi show up here.</p>
+      <div id="hosts" class="hosts"><p class="wait">Looking for races…</p></div>
+      <form id="manual" class="manual">
+        <input id="manual-addr" placeholder="Or type the host's address, e.g. 192.168.1.23" autocomplete="off" inputmode="decimal">
+        <button class="btn">Join</button>
+      </form>
+      <p id="join-error" class="error"></p>
+      <button id="btn-join-back" class="btn ghost">Back</button>
+    </div>
+  </section>
+
+  <!-- ============ LOBBY ============ -->
+  <section id="screen-lobby" class="screen">
+    <div class="menu-wrap">
+      <h2 id="lobby-title">Lobby</h2>
+      <div class="join-hint" id="join-hint"></div>
+      <div id="players" class="players"></div>
+      <div id="host-controls">
+        <div class="pick-title">Track</div>
+        <div id="tracks" class="tracks"></div>
+        <div class="row" id="host-steppers">
+          <div class="stepper"><span>Laps</span><button class="btn small" id="laps-minus">−</button><b id="laps">3</b><button class="btn small" id="laps-plus">+</button></div>
+          <div class="stepper"><span>Bots</span><button class="btn small" id="bot-minus">−</button><button class="btn small" id="bot-plus">+</button></div>
+        </div>
+        <button id="btn-start" class="btn big">Start race</button>
+      </div>
+      <p id="lobby-wait" class="wait"></p>
+      <button id="btn-leave" class="btn ghost">Leave</button>
+    </div>
+  </section>
+
+  <!-- ============ RACE ============ -->
+  <section id="screen-race" class="screen">
+    <canvas id="game"></canvas>
+    <div class="hud">
+      <div class="hud-left">
+        <div id="hud-pos" class="pos"></div>
+        <div id="hud-lap" class="lap"></div>
+        <div id="hud-time" class="time"></div>
+      </div>
+      <div id="hud-item" class="item-slot"></div>
+      <canvas id="minimap" class="minimap"></canvas>
+      <button id="btn-sound" class="sound" aria-label="Sound">🔊</button>
+    </div>
+    <div id="banner" class="banner"></div>
+    <div id="controls" class="controls">
+      <div class="pad left">
+        <button class="ctl steer" data-k="left" aria-label="Steer left">◀</button>
+        <button class="ctl steer" data-k="right" aria-label="Steer right">▶</button>
+      </div>
+      <div class="pad right">
+        <button class="ctl item" data-k="item">ITEM</button>
+        <button class="ctl drift" data-k="drift">DRIFT</button>
+        <button class="ctl brake" data-k="brake">BRAKE</button>
+      </div>
+    </div>
+    <div id="results" class="results hidden">
+      <div class="results-card">
+        <h2>Results</h2>
+        <ol id="results-list"></ol>
+        <div id="results-host" class="row">
+          <button id="btn-again" class="btn">Race again</button>
+          <button id="btn-lobby" class="btn ghost">Back to lobby</button>
+        </div>
+        <p id="results-wait" class="wait">Waiting for the host…</p>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
