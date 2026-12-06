@@ -53,7 +53,7 @@ export function buildKart(characterId, kartId, skinId) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  body.add(bakedGroup(kartBody(kart.id), skin));
+  body.add(bakedGroup(kartBody(kart.id, skin), skin));
 
   // driver
   const drv = makeDriver(ch.id);
@@ -66,7 +66,7 @@ export function buildKart(characterId, kartId, skinId) {
   swOuter.position.set(spec.hip[0] + wheelOff[0], spec.hip[1] + wheelOff[1], 0);
   swOuter.quaternion.setFromUnitVectors(new V3(0, 0, 1), WAXIS);
   const steeringWheel = new THREE.Group();
-  steeringWheel.add(bakedGroup(steeringBake(), skin));
+  steeringWheel.add(bakedGroup(steeringBake(skin), skin));
   swOuter.add(steeringWheel);
   body.add(swOuter);
 
@@ -77,7 +77,7 @@ export function buildKart(characterId, kartId, skinId) {
       const pivot = new THREE.Group();
       pivot.position.set(w.x, w.r, side * w.z);
       const spin = new THREE.Group();
-      spin.add(bakedGroup(wheelBake(w.r, w.w), skin));
+      spin.add(bakedGroup(wheelBake(w.r, w.w, skin), skin));
       pivot.add(spin);
       body.add(pivot);
       wheels.push({ pivot, spin, front: w.front, radius: w.r, x: w.x, z: w.z, side });
@@ -188,6 +188,11 @@ export function setDetail(model, far) {
   if (u.far === far) return;
   u.far = far;
   for (const o of u.outlines) o.visible = !far;
+  // far karts also drop the steering wheel, arms, tails and scarf (a few pixels at that range)
+  u.steeringWheel.parent.visible = !far;
+  for (const a of u.driver.arms) a.group.visible = !far;
+  if (u.driver.tail) u.driver.tail.visible = !far;
+  u.driver.scarfTail.visible = !far;
 }
 
 /** Animate a kart model from simulation state (wheels, steering, lean, drift, water boat, glider, shield). */
@@ -235,7 +240,7 @@ export function poseKart(model, k, dt, time) {
   u.head.rotation.x = -steer * 0.06 + (sp > 20 ? Math.abs(Math.sin(time * 22 + ph)) * 0.01 : 0);
   const s = steer * 0.9;
   u.steeringWheel.rotation.z = -s;
-  if (Math.abs(s - u.lastS) > 0.003) {
+  if (Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
     u.lastS = s;
     for (const arm of d.arms) poseArm(arm, handTarget(arm.side, s, u.wheelOff));
   }

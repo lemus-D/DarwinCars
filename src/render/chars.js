@@ -5,10 +5,10 @@ import { CHARACTERS, SKINS, byId } from '../shared/data.js';
 import { Bake, bakedGroup, tubeGeo, smoothGeo, capRings, layoutRings, ringIndices, LIT, INK_MAT } from './toon.js';
 
 const V3 = THREE.Vector3;
-export const SPH = new THREE.SphereGeometry(1, 26, 18);
-export const SPL = new THREE.SphereGeometry(1, 12, 8);
-export const SPM = new THREE.SphereGeometry(1, 18, 12);
-const SPT = new THREE.SphereGeometry(1, 8, 6);
+export const SPH = new THREE.SphereGeometry(1, 20, 14);
+export const SPL = new THREE.SphereGeometry(1, 9, 6);
+export const SPM = new THREE.SphereGeometry(1, 12, 9);
+export const SPT = new THREE.SphereGeometry(1, 7, 5);
 // big shapes get the full sphere; small ones are swapped for cheaper spheres automatically
 SPH.userData.lods = [[1.7, SPT], [4.2, SPM]];
 SPL.userData.lods = [[1.2, SPT]];
@@ -187,7 +187,7 @@ const HEADS = {
       browArc(b, H, s, { yaw: 0.4, pitch: 0.55, tilt: 0.0, len: 2.8, arch: 0.7, thick: 0.34 });
       // whiskers
       for (const k of [-1, 0, 1]) {
-        b.add(SPH, { p: [8.6, -2.6 + k * 1.1, s * 10.6], r: [k * 0.18 * s, -0.45 * s, k * 0.12], s: [0.2, 0.2, 5.0], c: INKC, ch: 'unlit' });
+        b.add(SPT, { p: [8.6, -2.6 + k * 1.1, s * 10.6], r: [k * 0.18 * s, -0.45 * s, k * 0.12], s: [0.2, 0.2, 5.0], c: INKC, ch: 'unlit' });
       }
     }
     nose(b, H, { pitch: -0.09, s: [0.9, 0.7, 1.15], col: '#ff7fa6', out: 0.1 });
@@ -316,7 +316,7 @@ function torsoBake(ch) {
   // scarf ring around the neck
   const pts = [];
   for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; pts.push(new V3(0.6 + Math.cos(a) * 5.8, 13.3, Math.sin(a) * 6.5)); }
-  b.add(tubeGeo({ pts, rings: 56, segs: 12, radius: () => 1.9, closed: true }), { c: ch.accent, ink: 0.55 });
+  b.add(tubeGeo({ pts, rings: 36, segs: 10, radius: () => 1.9, closed: true }), { c: ch.accent, ink: 0.55 });
   b.add(SPH, { p: [1.0, 12.9, 6.0], s: [2.4, 2.4, 2.2], c: ch.accent, ink: 0.5 });
   if (ch.id === 'mochi') {
     b.add(SPH, { p: [6.3, 12.2, 0], s: 1.6, c: '#ffe36e', ink: 0.35 });
@@ -329,7 +329,7 @@ function torsoBake(ch) {
     b.add(SPH, { p: C, s: S, c: (x, y) => (y < 3.6 ? ch.belly : base), ink: 0.8 });
     const rim = [];
     for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; rim.push(new V3(C[0] + Math.cos(a) * 6.8, 3.6, Math.sin(a) * 10.4)); }
-    b.add(tubeGeo({ pts: rim, rings: 56, segs: 10, radius: () => 1.2, closed: true }), { c: ch.belly, ink: 0.4 });
+    b.add(tubeGeo({ pts: rim, rings: 36, segs: 8, radius: () => 1.2, closed: true }), { c: ch.belly, ink: 0.4 });
     const plate = '#f6cf98';
     const plates = [[0, 0]];
     for (let k = 0; k < 5; k++) plates.push([0.78, (k / 5) * Math.PI * 2 + 0.3]);
@@ -356,19 +356,19 @@ function tailBake(ch) {
     case 'bao': add(SPH, { p: [-3.2, 0.8, 0], s: 3.4, c: '#ffffff', ink: 0.6 }); break;
     case 'ziggy':
       add(tubeGeo({
-        pts: [new V3(0, 0, 0), new V3(-6, 1, 0.8), new V3(-11.5, 3.6, 1.6), new V3(-15.5, 8.5, 2.2)], rings: 28, segs: 20,
+        pts: [new V3(0, 0, 0), new V3(-6, 1, 0.8), new V3(-11.5, 3.6, 1.6), new V3(-15.5, 8.5, 2.2)], rings: 20, segs: 14,
         radius: (t) => 1.7 + 4.1 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.98 + 0.03)), 0.9), color: (t) => (t > 0.74 ? ch.belly : ch.body),
       }), { ink: 0.7 });
       break;
     case 'bandit':
       add(tubeGeo({
-        pts: [new V3(0, 0, 0), new V3(-6, 0.8, 0), new V3(-11.5, 3, 1.4), new V3(-15.5, 7.5, 2.0)], rings: 44, segs: 20,
+        pts: [new V3(0, 0, 0), new V3(-6, 0.8, 0), new V3(-11.5, 3, 1.4), new V3(-15.5, 7.5, 2.0)], rings: 28, segs: 14,
         radius: (t) => 2.0 + 3.0 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05)), 0.8), color: (t) => (t > 0.92 || !band(t, 6) ? ch.mark : ch.body),
       }), { ink: 0.7 });
       break;
     case 'mochi':
       add(tubeGeo({
-        pts: [new V3(0, 0, 0), new V3(-5, 0.5, 1.6), new V3(-9.5, 3.4, 0.6), new V3(-11.5, 8.6, -1), new V3(-10.5, 13, -1.8)], rings: 30, segs: 14,
+        pts: [new V3(0, 0, 0), new V3(-5, 0.5, 1.6), new V3(-9.5, 3.4, 0.6), new V3(-11.5, 8.6, -1), new V3(-10.5, 13, -1.8)], rings: 20, segs: 10,
         radius: (t) => 1.9 - 0.3 * t, color: (t) => (t > 0.8 ? ch.mark : ch.body),
       }), { ink: 0.55 });
       break;
@@ -408,7 +408,7 @@ export function charAssets(id) {
 }
 
 // ------------------------------------------------------------------ arms: one continuous bent limb to a mitten
-const N_MAIN = 14, SEGS = 12, N_TOT = N_MAIN + 8, UPPER = 6.4;
+const N_MAIN = 10, SEGS = 10, N_TOT = N_MAIN + 8, UPPER = 6.4;
 const REF = new V3(0, 0, 1);
 function handGeo(color, side) {
   const b = new Bake();

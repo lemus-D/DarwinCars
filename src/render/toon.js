@@ -156,14 +156,25 @@ export class Bake {
   /** A smooth rounded rod between two points. */
   rod(a, b, rad, o = {}) {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
-    return this.add(tubeGeo({ pts: [A, B], rings: 6, segs: 10, radius: () => rad }), { ...o, c: o.c });
+    return this.add(tubeGeo({ pts: [A, B], rings: 3, segs: 6, radius: () => rad }), { ...o, c: o.c });
   }
 
-  /** Merged geometries per channel (call once and cache; instances only create meshes). */
-  finish() {
+  /** Merged geometries: paint, lit, unlit, and one shared outline geometry (only parts that have ink).
+   *  With a skin, 'trim' parts are recoloured to the skin's trim colour and merged into lit. */
+  finish(skin) {
+    const parts = { paint: this.parts.paint, lit: this.parts.lit.slice(), unlit: this.parts.unlit };
+    if (this.parts.trim.length) {
+      const tc = new THREE.Color(skin ? skin.trim : '#ffffff');
+      for (const g of this.parts.trim) {
+        const col = g.attributes.color;
+        for (let i = 0; i < col.count; i++) col.setXYZ(i, tc.r, tc.g, tc.b);
+        parts.lit.push(g);
+      }
+    }
     const out = {};
-    for (const ch of Object.keys(this.parts)) {
-      const list = this.parts[ch];
+    const inkParts = [];
+    for (const ch of ['paint', 'lit', 'unlit']) {
+      const list = parts[ch];
       if (!list.length) continue;
       const g = mergeGeometries(list, false);
       if (ch === 'paint') {
@@ -172,9 +183,13 @@ export class Bake {
       }
       g.computeBoundingSphere();
       out[ch] = g;
+      if (ch !== 'unlit') for (const p of list) if (p.attributes.ink.array.some((v) => v > 0)) inkParts.push(p);
     }
-    out.hasInk = {};
-    for (const ch of Object.keys(this.parts)) out.hasInk[ch] = this.parts[ch].some((g) => g.attributes.ink.array.some((v) => v > 0));
+    if (inkParts.length) {
+      const g = mergeGeometries(inkParts.map((p) => { const c = new THREE.BufferGeometry(); c.setIndex(p.index); c.setAttribute('position', p.attributes.position); c.setAttribute('normal', p.attributes.normal); c.setAttribute('ink', p.attributes.ink); return c; }), false);
+      g.computeBoundingSphere();
+      out.ink = g;
+    }
     return out;
   }
 }
@@ -182,14 +197,12 @@ export class Bake {
 /** Turn baked geometry into a Group of meshes (shared geometry, shared materials). */
 export function bakedGroup(baked, skin) {
   const grp = new THREE.Group();
-  for (const ch of ['paint', 'trim', 'lit', 'unlit']) {
+  for (const ch of ['paint', 'lit', 'unlit']) {
     const g = baked[ch];
     if (!g) continue;
-    const mat = ch === 'lit' ? LIT : ch === 'unlit' ? UNLIT : ch === 'trim' ? trimMaterial(skin) : paintMaterial(skin);
-    const mesh = new THREE.Mesh(g, mat);
-    grp.add(mesh);
-    if (baked.hasInk[ch]) { const o = new THREE.Mesh(g, INK_MAT); o.userData.isInk = true; grp.add(o); }
+    grp.add(new THREE.Mesh(g, ch === 'lit' ? LIT : ch === 'unlit' ? UNLIT : paintMaterial(skin)));
   }
+  if (baked.ink) { const o = new THREE.Mesh(baked.ink, INK_MAT); o.userData.isInk = true; grp.add(o); }
   return grp;
 }
 

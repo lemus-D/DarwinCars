@@ -78,7 +78,7 @@ export class RaceView {
       const steerTarget = k.isMe && k.steerInput !== undefined ? k.steerInput : Math.max(-1, Math.min(1, turn / (dt || 0.016) / 2.5));
       k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * Math.min(1, dt * 12);
       poseKart(m, k, dt, time);
-      setDetail(m, Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z) > 420);
+      setDetail(m, Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z) > 250);
       // name tags only for karts that aren't right in front of the camera
       if (m.userData.tag && me) m.userData.tag.visible = Math.hypot(k.x - me.x, k.y - me.y) > 140;
       const mode = k.mode || 'road';

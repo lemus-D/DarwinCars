@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Bake, tubeGeo } from './toon.js';
-import { SPH, SPL, SPM, drop } from './chars.js';
+import { SPH, SPL, SPM, SPT, drop } from './chars.js';
 
 const V3 = THREE.Vector3;
 const rbCache = new Map();
 const rb = (w, h, d, r) => {
   const k = [w, h, d, r].join();
-  if (!rbCache.has(k)) rbCache.set(k, mergeVertices(new RoundedBoxGeometry(w, h, d, 5, r)));
+  if (!rbCache.has(k)) rbCache.set(k, mergeVertices(new RoundedBoxGeometry(w, h, d, 3, r)));
   return rbCache.get(k);
 };
 const PLUM = '#4a3a5c', METAL = '#d8d2ec', SOFT = '#6a5880', LEMON = '#ffe36e', WHITE = '#ffffff';
@@ -24,7 +24,7 @@ function ellipse(cx, cy, rx, rz, n = 16) {
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; pts.push(new V3(cx + Math.cos(a) * rx, cy, Math.sin(a) * rz)); }
   return pts;
 }
-const ring = (b, cx, cy, rx, rz, rad, o) => b.add(tubeGeo({ pts: ellipse(cx, cy, rx, rz), rings: 64, segs: 12, radius: () => rad }), o);
+const ring = (b, cx, cy, rx, rz, rad, o) => b.add(tubeGeo({ pts: ellipse(cx, cy, rx, rz), rings: 40, segs: 8, radius: () => rad }), o);
 
 // ------------------------------------------------------------------ specs
 // hip: where the driver's hip sits; wheelOff: steering wheel centre relative to the hip; dashY: hood height under the column.
@@ -158,57 +158,60 @@ const BODIES = {
 const EYE_C = '#33203f';
 
 const bodyCache = new Map();
-export function kartBody(id) {
-  if (bodyCache.has(id)) return bodyCache.get(id);
+export function kartBody(id, skin) {
+  const key = id + ':' + (skin ? skin.id : '');
+  if (bodyCache.has(key)) return bodyCache.get(key);
   const s = KART_SPEC[id] || KART_SPEC.buggy;
   const b = new Bake(s.L, s.W);
   (BODIES[id] || BODIES.buggy)(b, s);
   steeringColumn(b, s);
-  const baked = b.finish();
-  bodyCache.set(id, baked);
+  const baked = b.finish(skin);
+  bodyCache.set(key, baked);
   return baked;
 }
 
 // ------------------------------------------------------------------ wheels
 const wheelCache = new Map();
-export function wheelBake(r, w) {
-  const key = r + 'x' + w;
+export function wheelBake(r, w, skin) {
+  const key = r + 'x' + w + ':' + (skin ? skin.id : '');
   if (wheelCache.has(key)) return wheelCache.get(key);
   const hw = w / 2, cr = Math.min(hw * 0.85, r * 0.42), pts = [new THREE.Vector2(0, -hw), new THREE.Vector2(r - cr, -hw)];
-  for (let i = 1; i <= 5; i++) { const a = -Math.PI / 2 + (i / 5) * (Math.PI / 2); pts.push(new THREE.Vector2(r - cr + cr * Math.cos(a), -hw + cr + cr * Math.sin(a))); }
+  for (let i = 1; i <= 3; i++) { const a = -Math.PI / 2 + (i / 3) * (Math.PI / 2); pts.push(new THREE.Vector2(r - cr + cr * Math.cos(a), -hw + cr + cr * Math.sin(a))); }
   for (let i = 0; i <= 5; i++) { const a = (i / 5) * (Math.PI / 2); pts.push(new THREE.Vector2(r - cr + cr * Math.cos(a), hw - cr + cr * Math.sin(a))); }
   pts.push(new THREE.Vector2(0, hw));
-  const tire = new THREE.LatheGeometry(pts, 26).rotateX(Math.PI / 2);
+  const tire = new THREE.LatheGeometry(pts, 20).rotateX(Math.PI / 2);
   const b = new Bake();
   b.add(tire, { c: PLUM, ink: 0.5 });
   for (const sg of [1, -1]) {
     b.add(SPM, { ch: 'trim', p: [0, 0, sg * (hw - 0.3)], s: [r * 0.58, r * 0.58, 1.3], ink: 0 });
     b.add(SPL, { p: [0, 0, sg * (hw + 0.9)], s: [r * 0.17, r * 0.17, 0.6], c: PLUM });
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      b.add(SPL, { p: [Math.cos(a) * r * 0.36, Math.sin(a) * r * 0.36, sg * (hw + 0.55)], s: [r * 0.1, r * 0.1, 0.7], c: sg > 0 ? WHITE : PLUM });
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      b.add(SPT, { p: [Math.cos(a) * r * 0.38, Math.sin(a) * r * 0.38, sg * (hw + 0.55)], s: [r * 0.13, r * 0.13, 0.7], c: sg > 0 ? WHITE : PLUM });
     }
   }
-  const baked = b.finish();
+  const baked = b.finish(skin);
   wheelCache.set(key, baked);
   return baked;
 }
 
 // ------------------------------------------------------------------ steering wheel
-let wheelAsm;
-export function steeringBake() {
-  if (wheelAsm) return wheelAsm;
+const wheelAsm = new Map();
+export function steeringBake(skin) {
+  const key = skin ? skin.id : '';
+  if (wheelAsm.has(key)) return wheelAsm.get(key);
   const b = new Bake();
   const pts = [];
   for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; pts.push(new V3(Math.cos(a) * WRIM, Math.sin(a) * WRIM, 0)); }
-  b.add(tubeGeo({ pts, rings: 48, segs: 10, radius: () => 0.95, closed: true, ref: new V3(0, 0, 1) }), { ch: 'trim', ink: 0.4 });
+  b.add(tubeGeo({ pts, rings: 28, segs: 8, radius: () => 0.95, closed: true, ref: new V3(0, 0, 1) }), { ch: 'trim', ink: 0.4 });
   b.add(SPH, { s: [1.7, 1.7, 1.2], c: PLUM, ink: 0.3 });
   for (let i = 0; i < 3; i++) {
     const a = Math.PI / 2 + (i * Math.PI * 2) / 3;
     b.rod([0, 0, 0], [Math.cos(a) * WRIM, Math.sin(a) * WRIM, 0], 0.6, { c: PLUM });
   }
-  wheelAsm = b.finish();
-  return wheelAsm;
+  const baked = b.finish(skin);
+  wheelAsm.set(key, baked);
+  return baked;
 }
 
 // ------------------------------------------------------------------ water: swim ring + pontoon + propeller + fins
@@ -218,7 +221,7 @@ export function waterBake(id) {
   const s = KART_SPEC[id] || KART_SPEC.buggy, [rx, rz] = s.ring;
   const b = new Bake();
   const pts = ellipse(0, 4.6, rx, rz, 18);
-  b.add(tubeGeo({ pts, rings: 90, segs: 14, radius: () => 3.7, closed: true, color: (t) => (Math.floor(t * 18) % 2 ? '#ff8fc7' : '#ffffff') }), { ink: 0.55 });
+  b.add(tubeGeo({ pts, rings: 48, segs: 10, radius: () => 3.7, closed: true, color: (t) => (Math.floor(t * 18) % 2 ? '#ff8fc7' : '#ffffff') }), { ink: 0.55 });
   b.add(SPH, { p: [0, 3.2, 0], s: [rx - 1, 3.2, rz - 1], c: '#8fd3ff', ink: 0.5 });
   b.rod([-(rx - 9), 7.6, 0], [-(rx + 3.2), 7.6, 0], 1.1, { c: SOFT, ink: 0.35 });
   const baked = b.finish();
