@@ -627,6 +627,7 @@ body.deep .shade::after { opacity: 1; }
   #course-map { display: none; } .course-name { font-size: 24px; } .course-detail { padding: 10px 14px 12px; border-radius: 22px; gap: 5px; } .course-blurb { font-size: 13.5px; }
   .step { width: 34px; height: 34px; font-size: 20px; }
   .big-code i { font-size: 38px; border-radius: 14px; padding: 3px 0 5px; } .code-card { padding: 8px 14px 10px; border-radius: 22px; } .code-card .small { font-size: 12px; margin: 2px 0 6px; padding-top: 6px; }
+  #lobby-status { font-size: 13px; padding: 2px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 6px) calc(var(--safe-l) + 16px); }
   .lobby-layout { gap: 14px; padding-top: 8px; } .lobby-left { gap: 8px; } .course-chip { font-size: 15px; padding: 2px 14px 4px; }
   .entrants { grid-template-columns: repeat(2, 1fr); gap: 6px; } .entrant img { width: 46px; height: 36px; } .entrant .who { font-size: 17px; } .entrant { border-radius: 20px; padding-right: 10px; }
   .code-boxes span { width: 64px; height: 76px; font-size: 48px; border-radius: 20px; } .join-layout { gap: 12px; } .lead { font-size: 16px; }
@@ -661,10 +662,16 @@ body.deep .shade::after { opacity: 1; }
   .menu-layout { grid-template-columns: minmax(0, 1fr) minmax(170px, 230px); gap: 16px; padding-inline: calc(var(--safe-l) + 18px) calc(var(--safe-r) + 18px); }
   .course-layout { gap: 12px; padding-inline: calc(var(--safe-l) + 14px) calc(var(--safe-r) + 14px) !important; }
   .howto { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-inline: calc(var(--safe-l) + 14px) calc(var(--safe-r) + 14px); }
+  .lobby-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; gap: 12px !important; padding-inline: calc(var(--safe-l) + 14px) calc(var(--safe-r) + 14px) !important; }
+  .lobby-left { overflow-y: auto; min-height: 0; padding: 2px 4px 8px; } .code-card .small { display: none; }
+  .entrants { grid-template-columns: minmax(0, 1fr) !important; }
+  .results-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 14px; padding-inline: 14px; }
+  #results-list li { padding-right: 10px; gap: 6px; } #results-list .tm { font-size: 13px; }
   .howto .items-col { grid-column: 1 / -1; } .howto .item-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
 }
 @media (max-width: 760px) and (max-height: 360px) {
-  .garage { gap: 2px; padding-block: 6px 8px; } .paint { width: 26px !important; max-width: 26px !important; } .paints { padding-block: 3px 2px; }
+  .garage { gap: 2px; padding-block: 6px 8px; } .paint { width: 26px !important; max-width: 26px !important; } .paints { padding-block: 3px 2px; gap: 3px 6px !important; }
+  .garage .karts .kart img { aspect-ratio: 1.9; } .group-label { line-height: 1.1; } .stat > span { font-size: 12px; }
   .segs i { height: 7px; }
 }
 @media (max-width: 620px) and (orientation: landscape) {
