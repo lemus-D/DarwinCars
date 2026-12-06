@@ -33,6 +33,29 @@ function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arc
 export function neon(ctx, B, anim, scene) {
   const r = ctx.rnd, half = ctx.half;
   const NEON = ['#ff9fd6', '#8ff3ff', '#ffe98a', '#c8b2ff', '#9cffd0'];
+  // --- ferris wheel
+  const sp = findSpot(ctx, { lat: 360, len: 14, maxCurv: 5, clearance: 360 });
+  if (sp) {
+    const f = ctx.frame(sp.i + 7, sp.side * (sp.lat + 120)), yaw = faceRoad(sp.side, f.a) + sp.side * 0.7;
+    const R = 200, hy = 240, W = new (B.constructor)({ chunk: 1e9 });
+    W.tor(PAL.gum, R, 5, 0, 0, 0, { seg: 36 }); W.tor(PAL.lilac, R * 0.55, 3.5, 0, 0, 0, { seg: 24 });
+    for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; W.box(PAL.cream, 3.4, R, 3.4, 0, 0, 0, { rz: a }); W.sph('#fff6c8', 5, -Math.sin(a) * R, Math.cos(a) * R, 0, 1, 1, 1, { glow: true }); }
+    W.sph(PAL.lemon, 14, 0, 0, 0);
+    const wheel = W.build(), spin = new THREE.Group(), holder = new THREE.Group();
+    spin.add(wheel); holder.add(spin); holder.position.set(f.x, hy, f.z); holder.rotation.y = yaw; scene.add(holder);
+    at(B, f.x, 0, yaw, 1, () => {
+      for (const s of [-1, 1]) { B.cyl(PAL.lilacD, 7, 5, hy + 6, s * 110, 0, 0, { rz: -s * Math.atan(110 / hy), seg: 8 }); B.box(PAL.mint, 36, 6, 18, s * 110, 0, 0); B.cyl(PAL.lilacD, 7, 5, hy + 6, s * 110, 0, 28, { rz: -s * Math.atan(110 / hy), seg: 8 }); }
+      B.sph(PAL.plum, 12, 0, hy, 14);
+    });
+    ctx.reserve(f.x, f.z, 330); ctx.mark('ferris', f.x, f.z);
+    const cab = proto((b) => { b.cyl(PAL.plum, 1, 1, 18, 0, 0, 0, { seg: 4 }); b.box('#ffffff', 22, 16, 18, 0, -16, 0); b.box('#ffffff', 25, 3, 21, 0, -2, 0); b.box('#bfe6ff', 17, 8, 19, 0, -13, 0); });
+    const cabs = []; for (let k = 0; k < 12; k++) cabs.push({ x: 0, y: 0, z: 0, ph: (k / 12) * TAU, color: PASTELS[k % 6], ry: yaw });
+    const cs = swarm(cab, cabs, (it, t, o) => {
+      const a = it.ph + t * 0.12, ux = Math.cos(yaw), uz = -Math.sin(yaw);
+      o.x = f.x + ux * Math.cos(a) * R * -Math.sin(0) + ux * (-Math.sin(a)) * R; o.z = f.z + uz * (-Math.sin(a)) * R; o.y = hy + Math.cos(a) * R - 4; o.s = 1.2;
+    });
+    anim.push(cs.update, (t) => { spin.rotation.z = t * 0.12; }); scene.add(cs.mesh);
+  }
   // --- skyline: instanced towers with lit windows
   const win = tex(64, 128, (c, w, h) => {
     c.fillStyle = '#2d2660'; c.fillRect(0, 0, w, h);
@@ -51,7 +74,7 @@ export function neon(ctx, B, anim, scene) {
   const tint = ['#ffffff', '#ffe0f2', '#dcf6ff', '#e8deff', '#fff4d6'];
   const bld = (x, z, k, sx, sz, ry) => classes[k].items.push({ x, z, k, sx, sz, ry, c: pick(r, tint), cap: pick(r, NEON) });
   ctx.beside(5, 230, 560, (x, z, a) => { bld(x, z, Math.floor(r() * 3), 0.8 + r() * 0.8, 0.8 + r() * 0.8, a); });
-  ctx.far(60, 600, 2800, (x, z, a) => { bld(x, z, 2 + (r() < 0.5 ? 1 : 0), 1 + r() * 1.5, 1 + r() * 1.5, a); }, 300);
+  ctx.far(60, 600, 2800, (x, z, a) => { bld(x, z, 2 + (r() < 0.5 ? 1 : 0), 1 + r() * 1.5, 1 + r() * 1.5, a); }, 300, 120);
   const winMat = new THREE.MeshBasicMaterial({ map: win });
   const capG = new THREE.BoxGeometry(110, 7, 110).translate(0, 3.5, 0);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c4 = new THREE.Color();
@@ -102,29 +125,6 @@ export function neon(ctx, B, anim, scene) {
       B.tor('#8ff3ff', R, 3.4, 0, 40, 0, { arc: Math.PI, sy: 0.38, ry: Math.PI / 2, seg: 24, glow: true });
       B.tor('#ff9fd6', R - 9, 2.2, 0, 40, 0, { arc: Math.PI, sy: 0.36, ry: Math.PI / 2, seg: 24, glow: true });
     });
-  }
-  // --- ferris wheel
-  const sp = findSpot(ctx, { lat: 420, len: 14, maxCurv: 5 });
-  if (sp) {
-    const f = ctx.frame(sp.i + 7, sp.side * (sp.lat + 120)), yaw = faceRoad(sp.side, f.a) + sp.side * 0.7;
-    const R = 150, hy = 185, W = new (B.constructor)({ chunk: 1e9 });
-    W.tor(PAL.gum, R, 5, 0, 0, 0, { seg: 36 }); W.tor(PAL.lilac, R * 0.55, 3.5, 0, 0, 0, { seg: 24 });
-    for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; W.box(PAL.cream, 3.4, R, 3.4, 0, 0, 0, { rz: a }); W.sph('#fff6c8', 5, -Math.sin(a) * R, Math.cos(a) * R, 0, 1, 1, 1, { glow: true }); }
-    W.sph(PAL.lemon, 14, 0, 0, 0);
-    const wheel = W.build(), spin = new THREE.Group(), holder = new THREE.Group();
-    spin.add(wheel); holder.add(spin); holder.position.set(f.x, hy, f.z); holder.rotation.y = yaw; scene.add(holder);
-    at(B, f.x, 0, yaw, 1, () => {
-      for (const s of [-1, 1]) { B.cyl(PAL.lilacD, 7, 5, hy + 6, s * 82, 0, 0, { rz: -s * Math.atan(82 / hy), seg: 8 }); B.box(PAL.mint, 30, 6, 16, s * 82, 0, 0); B.cyl(PAL.lilacD, 7, 5, hy + 6, s * 82, 0, 28, { rz: -s * Math.atan(82 / hy), seg: 8 }); }
-      B.sph(PAL.plum, 12, 0, hy, 14);
-    });
-    ctx.reserve(f.x, f.z, 200);
-    const cab = proto((b) => { b.cyl(PAL.plum, 1, 1, 18, 0, 0, 0, { seg: 4 }); b.box('#ffffff', 22, 16, 18, 0, -16, 0); b.box('#ffffff', 25, 3, 21, 0, -2, 0); b.box('#bfe6ff', 17, 8, 19, 0, -13, 0); });
-    const cabs = []; for (let k = 0; k < 12; k++) cabs.push({ x: 0, y: 0, z: 0, ph: (k / 12) * TAU, color: PASTELS[k % 6], ry: yaw });
-    const cs = swarm(cab, cabs, (it, t, o) => {
-      const a = it.ph + t * 0.12, ux = Math.cos(yaw), uz = -Math.sin(yaw);
-      o.x = f.x + ux * Math.cos(a) * R * -Math.sin(0) + ux * (-Math.sin(a)) * R; o.z = f.z + uz * (-Math.sin(a)) * R; o.y = hy + Math.cos(a) * R - 4; o.s = 1.2;
-    });
-    anim.push(cs.update, (t) => { spin.rotation.z = t * 0.12; }); scene.add(cs.mesh);
   }
   // --- sweeping searchlights
   const beams = [];
@@ -196,19 +196,6 @@ function dolphin(b, col = '#9fb6ff') {
 export function lagoon(ctx, B, anim, scene) {
   const r = ctx.rnd, half = ctx.half, L = half + 14 + 260;
   const umb = [PAL.gum, PAL.mint, PAL.lemon, PAL.sky];
-  // near sand: umbrellas, balls, shells, sand castles, coral rocks
-  ctx.beside(3.6, 66, 190, (x, z, a, i) => {
-    const q = r(), s = 0.8 + r() * 0.5;
-    if (q < 0.25) at(B, x, z, r() * 6, 1, () => { umbrella(B, s, pick(r, umb)); B.box(PAL.cream, 40 * s, 3, 18 * s, 14 * s, 0, 24 * s, { ry: 0.5 }); B.box(PAL.gum, 40 * s, 3, 4 * s, 14 * s, 3, 24 * s, { ry: 0.5 }); });
-    else if (q < 0.42) at(B, x, z, 0, 1, () => { B.sph(PAL.white, 16 * s, 0, 16 * s, 0); B.tor(PAL.gum, 16 * s, 3 * s, 0, 16 * s, 0, { rx: 0 }); B.tor(PAL.sky, 16 * s, 3 * s, 0, 16 * s, 0, { ry: Math.PI / 2 }); });
-    else if (q < 0.58) at(B, x, z, r() * 6, s * 0.9, () => sandcastle(B, 0.8));
-    else if (q < 0.78) at(B, x, z, r() * 6, 1, () => coral(B, s * 0.8, r));
-    else at(B, x, z, r() * 6, s, () => rock(B, '#f0d2b4', s, '#f8e2c8'));
-  });
-  B.lo = true;
-  // palms (leaning away from the road)
-  ctx.beside(3.4, 130, 260, (x, z, a, i, side) => { const s = 0.65 + r() * 0.5; at(B, x, z, a + (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.6, s, () => palm(B, 1, r, 0.5 + r() * 0.5)); });
-  B.lo = false;
   // beach huts + boardwalks
   const used = [];
   for (let k = 0; k < 3; k++) {
@@ -223,6 +210,19 @@ export function lagoon(ctx, B, anim, scene) {
       if (i % 6 === 0) at(B, f.x, f.z, -f.a, 1, () => { B.cyl(PAL.plum, 2.4, 2.4, 22, 0, 0, sp.side * 26, { seg: 5 }); B.sph(PAL.lemon, 5, 0, 24, sp.side * 26, 1, 1, 1, { glow: true }); });
     }
   }
+  // near sand: umbrellas, balls, shells, sand castles, coral rocks
+  ctx.beside(4.4, 66, 190, (x, z, a, i) => {
+    const q = r(), s = 0.8 + r() * 0.5;
+    if (q < 0.25) at(B, x, z, r() * 6, 1, () => { umbrella(B, s, pick(r, umb)); B.box(PAL.cream, 40 * s, 3, 18 * s, 14 * s, 0, 24 * s, { ry: 0.5 }); B.box(PAL.gum, 40 * s, 3, 4 * s, 14 * s, 3, 24 * s, { ry: 0.5 }); });
+    else if (q < 0.42) at(B, x, z, 0, 1, () => { B.sph(PAL.white, 16 * s, 0, 16 * s, 0); B.tor(PAL.gum, 16 * s, 3 * s, 0, 16 * s, 0, { rx: 0 }); B.tor(PAL.sky, 16 * s, 3 * s, 0, 16 * s, 0, { ry: Math.PI / 2 }); });
+    else if (q < 0.58) at(B, x, z, r() * 6, s * 0.9, () => sandcastle(B, 0.8));
+    else if (q < 0.78) at(B, x, z, r() * 6, 1, () => coral(B, s * 0.8, r));
+    else at(B, x, z, r() * 6, s, () => rock(B, '#f0d2b4', s, '#f8e2c8'));
+  });
+  B.lo = true;
+  // palms (leaning away from the road)
+  ctx.beside(4.4, 130, 260, (x, z, a, i, side) => { const s = 0.65 + r() * 0.5; at(B, x, z, a + (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.6, s, () => palm(B, 1, r, 0.5 + r() * 0.5)); });
+  B.lo = false;
   // sea life
   const sea = (n, lo, hi, fn, sp) => { const placed = []; for (let t = 0; t < n * 60 && placed.length < n; t++) { const i = Math.floor(r() * ctx.N), side = r() < 0.5 ? -1 : 1, lat = side * (half + 14 + 260 + lo + r() * (hi - lo)), f = ctx.frame(i, lat); if (!ctx.clear(f.x, f.z, 14 + 260 + lo - 20)) continue; if (placed.some((p) => (p[0] - f.x) ** 2 + (p[1] - f.z) ** 2 < sp * sp)) continue; placed.push([f.x, f.z]); fn(f.x, f.z, f.a, i); } };
   const boats = [], dol = [], floats = [];
@@ -255,7 +255,7 @@ export function lagoon(ctx, B, anim, scene) {
   B.lo = false;
   // lighthouse on a rocky islet
   B.lo = false;
-  const lh = findSpot(ctx, { lat: 900, len: 8, maxCurv: 5, tries: 300 });
+  const lh = findSpot(ctx, { lat: 900, len: 8, maxCurv: 5, tries: 600, clearance: 700 });
   if (lh) {
     const f = ctx.frame(lh.i, lh.side * (lh.lat + 100));
     at(B, f.x, f.z, 0, 1.5, () => {
@@ -264,6 +264,7 @@ export function lagoon(ctx, B, anim, scene) {
       B.cyl(PAL.plumL, 38, 38, 8, 0, 224, 0, { seg: 12 }); B.cyl('#fff2b0', 24, 24, 30, 0, 232, 0, { seg: 12, glow: true }); B.cone(PAL.lilac, 34, 34, 0, 262, 0, { seg: 12 }); B.sph(PAL.lemon, 6, 0, 298, 0);
       B.box(PAL.lilacD, 18, 30, 4, 0, 20, 44);
     });
+    ctx.mark('lighthouse', f.x, f.z);
     const piv = new THREE.Group(); piv.position.set(f.x, 247 * 1.5, f.z);
     const beam = new THREE.Mesh(new THREE.ConeGeometry(50, 1400, 10, 1, true).translate(0, -700, 0).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#fff4c0', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     piv.add(beam); scene.add(piv); anim.push((t) => { piv.rotation.y = t * 0.8; });
@@ -277,7 +278,7 @@ function giantFlower(b, s, petal, centre, kind) {
   b.cyl('#8fe0a0', 5 * s, 4 * s, 120 * s, 0, 0, 0, { seg: 6 });
   b.sph('#8fe0a0', 20 * s, 14 * s, 38 * s, 0, 1.8, 0.2, 0.8, { rz: 0.4 }); b.sph('#8fe0a0', 18 * s, -14 * s, 56 * s, 0, 1.6, 0.2, 0.8, { rz: -0.4 });
   if (kind === 0) { // daisy
-    for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU; b.sph(petal, 18 * s, Math.cos(a) * 26 * s, 126 * s, Math.sin(a) * 26 * s, 1.3, 0.35, 0.55, { ry: -a }); }
+    for (let k = 0; k < 7; k++) { const a = (k / 7) * TAU; b.sph(petal, 20 * s, Math.cos(a) * 26 * s, 126 * s, Math.sin(a) * 26 * s, 1.3, 0.35, 0.6, { ry: -a }); }
     b.sph(centre, 17 * s, 0, 128 * s, 0, 1, 0.7, 1);
   } else { // tulip cup
     b.sph(petal, 26 * s, 0, 140 * s, 0, 1, 1.35, 1); for (let k = 0; k < 3; k++) { const a = (k / 3) * TAU; b.sph(PAL.white, 12 * s, Math.cos(a) * 12 * s, 168 * s, Math.sin(a) * 12 * s, 0.7, 1.4, 0.7, { j: 0 }); }
@@ -296,7 +297,7 @@ function miniIsland(b, R, r, tree) {
 export function sky(ctx, B, anim, scene) {
   const r = ctx.rnd, half = ctx.half, L = half + 14 + 260;
   // near: giant flowers, cotton trees, crystals, bushes
-  ctx.beside(3.4, 70, 180, (x, z, a, i, side) => {
+  ctx.beside(4.4, 70, 180, (x, z, a, i, side) => {
     const q = r(), s = 0.55 + r() * 0.45;
     if (q < 0.4) at(B, x, z, r() * 6, 1, () => giantFlower(B, s, pick(r, [PAL.gum, PAL.lilac, PAL.lemon, PAL.peach, PAL.sky]), pick(r, [PAL.lemon, PAL.white]), r() < 0.55 ? 0 : 1));
     else if (q < 0.65) at(B, x, z, r() * 6, 1, () => crystal(B, s * 0.8, r));
@@ -304,7 +305,7 @@ export function sky(ctx, B, anim, scene) {
     else at(B, x, z, r() * 6, s, () => { B.cyl(PAL.cream, 6, 5, 32, 0, 0, 0); B.sph(PAL.gum, 18, 0, 38, 0, 1, 1, 1); B.tor(PAL.white, 18, 2.6, 0, 38, 0, { rx: Math.PI / 2 }); });
   });
   B.lo = true;
-  ctx.beside(5.5, 190, 260, (x, z) => { const s = 0.9 + r() * 0.8; at(B, x, z, r() * 6, 1, () => cottonTree(B, s, pick(r, [['#ffb9d8', '#ffcfe5', '#ffdcec'], ['#c8b6ff', '#d9ccff', '#e8e0ff'], ['#9be6c6', '#b4f0d6', '#c8f6e2']]))); });
+  ctx.beside(7.5, 190, 260, (x, z) => { const s = 0.9 + r() * 0.8; at(B, x, z, r() * 6, 1, () => cottonTree(B, s, pick(r, [['#ffb9d8', '#ffcfe5', '#ffdcec'], ['#c8b6ff', '#d9ccff', '#e8e0ff'], ['#9be6c6', '#b4f0d6', '#c8f6e2']]))); });
   // stalactites under the islands + waterfalls over the rim
   for (let i = 0; i < ctx.N; i += 5) {
     if (r() < 0.4) continue;
@@ -333,7 +334,7 @@ export function sky(ctx, B, anim, scene) {
   ctx.far(26, 520, 2400, (x, z) => { const v = vari[(r() * 3) | 0], R = 0.8 + r() * 1.2; v.items.push({ x, y: -20 + r() * 330, z, s: R, ry: r() * 6, ph: r() * 6 }); }, 420);
   for (const v of vari) if (v.items.length) { const s = swarm(v.geom, v.items, (it, t, o) => { o.y = it.y + Math.sin(t * 0.6 + it.ph) * 9; }); anim.push(s.update); scene.add(s.mesh); }
   // castle on a big island
-  const cs = findSpot(ctx, { lat: 1000, len: 6, maxCurv: 5, tries: 300 });
+  const cs = findSpot(ctx, { lat: 1000, len: 6, maxCurv: 5, tries: 600, clearance: 800 });
   if (cs) {
     const f = ctx.frame(cs.i, cs.side * (cs.lat + 260)), flags = [];
     B.at(f.x, 140, f.z, -f.a + Math.PI / 2, 1.6, () => {
@@ -345,7 +346,7 @@ export function sky(ctx, B, anim, scene) {
       B.box(PAL.lilacD, 60, 80, 6, 0, 22, 178); B.hemi(PAL.lilacD, 30, 0, 102, 178, 1, 0.8, 0.2);
       for (let k = 0; k < 4; k++) B.box(PAL.sky, 12, 22, 4, -80 + k * 55, 90, 172);
     });
-    ctx.reserve(f.x, f.z, 600);
+    ctx.reserve(f.x, f.z, 600); ctx.mark('castle', f.x, f.z);
     const cos = Math.cos(-f.a + Math.PI / 2), sin = Math.sin(-f.a + Math.PI / 2);
     const fi = flags.map(([x, y, z]) => ({ x: f.x + (x * cos + z * sin) * 1.6, y: 140 + y * 1.6, z: f.z + (-x * sin + z * cos) * 1.6, ph: x, color: PASTELS[(Math.abs(x) / 5 | 0) % 6], s: 1.6 }));
     const flg = swarm(proto((b) => { b.box('#ffffff', 36, 16, 2, 0, -8, 0); b.cone('#ffffff', 8, 14, 40, -8, 0, { seg: 3, rz: -Math.PI / 2, sq: 0.2 }); }), fi, (it, t, o) => { o.ry = Math.sin(t * 2.5 + it.ph) * 0.4; o.sz = 1; });

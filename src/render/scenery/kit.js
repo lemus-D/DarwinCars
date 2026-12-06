@@ -221,7 +221,8 @@ export function makeCtx(track, seed = 1) {
       }
       return { i: best, d: best < 0 ? Infinity : Math.sqrt(bd) };
     },
-    reserved: [],
+    reserved: [], landmarks: [],
+    mark(name, x, z) { ctx.landmarks.push({ name, x, z }); },
     reserve(x, z, r) { ctx.reserved.push([x, z, r]); },
     /** is (x,z) free of road, gaps, rivers and reserved set pieces by `margin`? */
     clear(x, z, margin = 40, r = 0) {
@@ -247,12 +248,12 @@ export function makeCtx(track, seed = 1) {
     },
     pick(list) { return list[Math.floor(rnd() * list.length)]; },
     /** n props at lateral distance latMin..latMax beyond the road edge, anywhere along the lap (backdrop / mid-field) */
-    far(n, latMin, latMax, fn, spacing = 0) {
+    far(n, latMin, latMax, fn, spacing = 0, rad = 0) {
       const placed = [];
       for (let t = 0; t < n * 40 && placed.length < n; t++) {
         const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, lat = side * (half + latMin + rnd() * (latMax - latMin));
         const f = ctx.frame(i, lat);
-        if (!ctx.clear(f.x, f.z, Math.max(40, latMin - 80))) continue;
+        if (!ctx.clear(f.x, f.z, Math.max(40, latMin - 80), rad)) continue;
         if (ctx.maxLat && Math.abs(lat) > half + ctx.maxLat) continue;
         if (spacing && placed.some((p) => (p[0] - f.x) ** 2 + (p[1] - f.z) ** 2 < spacing * spacing)) continue;
         placed.push([f.x, f.z]); fn(f.x, f.z, f.a, i, side);
@@ -277,13 +278,13 @@ export function makeCtx(track, seed = 1) {
 }
 
 /** Find a straight, clear corridor beside the road: {i, side, lat} where samples i..i+len are all clear. */
-export function findSpot(ctx, { lat = 600, len = 40, maxCurv = 0.25, tries = 400, avoid = [] } = {}) {
+export function findSpot(ctx, { lat = 600, len = 40, maxCurv = 0.25, tries = 400, avoid = [], clearance = 150 } = {}) {
   for (let t = 0; t < tries; t++) {
     const i = Math.floor(ctx.rnd() * ctx.N), side = ctx.rnd() < 0.5 ? -1 : 1;
     if (Math.abs(ctx.curv(i + len / 2, len / 2)) > maxCurv) continue;
     if (avoid.some((a) => Math.abs(((i - a + ctx.N * 1.5) % ctx.N) - ctx.N / 2) < len)) continue;
     let ok = true;
-    for (let k = 0; k <= len && ok; k += len / 4) { const f = ctx.frame(i + k, side * (ctx.half + lat)); ok = ctx.clear(f.x, f.z, 150, 0); }
+    for (let k = 0; k <= len && ok; k += len / 4) { const f = ctx.frame(i + k, side * (ctx.half + lat)); ok = ctx.clear(f.x, f.z, clearance, 0); }
     if (ok) return { i, side, lat: ctx.half + lat };
   }
   return null;

@@ -55,8 +55,14 @@ export function meadow(ctx, B, anim, scene) {
   const r = ctx.rnd;
   const treeCols = [['#8be08f', '#a3ec9f', '#78d28a', '#b4f2ae'], ['#8fe0b4', '#a9efc9', '#7fd3a9'], ['#ffb9d8', '#ffcfe5', '#f5a4c9', '#ffdcec']];
   const caps = [PAL.gum, PAL.lilac, PAL.peach, PAL.sky];
+  // set pieces
+  const rotorItems = [], spots = [];
+  const used = [];
+  ctx.far(5, 280, 520, (x, z, a) => { windmill(B, anim, rotorItems, x, z, a + (r() - 0.5) * 1.2 + (r() < 0.5 ? 0 : Math.PI), 1.3); ctx.reserve(x, z, 90); ctx.mark('windmill', x, z); }, 700);
+  for (let k = 0; k < 2; k++) { const sp = findSpot(ctx, { lat: 360, len: 18, avoid: used, maxCurv: 0.6 }); if (sp) { used.push(sp.i); const f = ctx.frame(sp.i + 9, sp.side * sp.lat); farm(B, f.x, f.z, f.a + (sp.side > 0 ? Math.PI : 0) * 0 - (sp.side * Math.PI) / 2 + Math.PI / 2 * 0, 1, ctx); ctx.mark('farm', f.x, f.z); } }
+  rotors(anim, scene, rotorItems, { blade: PAL.cream, tip: PAL.gum, len: 92, wide: 17, speed: 0.55 });
   // near band: flowers, bushes, mushrooms, rocks
-  ctx.beside(3.6, 66, 140, (x, z, a, i, side) => {
+  ctx.beside(4.4, 66, 140, (x, z, a, i, side) => {
     const q = r(), s = 0.7 + r() * 0.5;
     if (q < 0.35) for (let k = 0; k < 3; k++) at(B, x + (r() - 0.5) * 40, z + (r() - 0.5) * 40, 0, 1, () => flower(B, pick(r, PASTELS), r() < 0.5 ? PAL.lemon : PAL.white, s * 1.1));
     else if (q < 0.55) at(B, x, z, r() * 6, s, () => bush(B, ['#7fd88a', '#93e69a', '#6ccb7e'], s));
@@ -66,19 +72,13 @@ export function meadow(ctx, B, anim, scene) {
   });
   // mid band: trees, giant mushrooms, flocks of sheep
   B.lo = true;
-  ctx.beside(6, 200, 560, (x, z, a, i) => {
+  ctx.beside(8, 200, 560, (x, z, a, i) => {
     const q = r(), s = 0.8 + r() * 0.8;
     if (q < 0.62) at(B, x, z, r() * 6, s, () => roundTree(B, '#c9986e', pick(r, treeCols), s));
     else if (q < 0.78) { const c = pick(r, caps); at(B, x, z, 0, 1, () => mushroom(B, c, 1.6 + r() * 1.2)); }
     else if (q < 0.92) for (let k = 0; k < 3; k++) sheep(B, x + (r() - 0.5) * 80, z + (r() - 0.5) * 80, r() * 6, 1.4);
     else at(B, x, z, r() * 6, 1.6, () => { for (let k = 0; k < 6; k++) flower(B, pick(r, PASTELS), PAL.lemon, 3.2); });
   });
-  // set pieces
-  const rotorItems = [], spots = [];
-  const used = [];
-  ctx.far(5, 280, 520, (x, z, a) => { windmill(B, anim, rotorItems, x, z, a + (r() - 0.5) * 1.2 + (r() < 0.5 ? 0 : Math.PI), 1.3); ctx.reserve(x, z, 90); }, 700);
-  for (let k = 0; k < 2; k++) { const sp = findSpot(ctx, { lat: 360, len: 18, avoid: used, maxCurv: 0.6 }); if (sp) { used.push(sp.i); const f = ctx.frame(sp.i + 9, sp.side * sp.lat); farm(B, f.x, f.z, f.a + (sp.side > 0 ? Math.PI : 0) * 0 - (sp.side * Math.PI) / 2 + Math.PI / 2 * 0, 1, ctx); } }
-  rotors(anim, scene, rotorItems, { blade: PAL.cream, tip: PAL.gum, len: 92, wide: 17, speed: 0.55 });
   // hills, rainbow, balloons
   B.lo = false;
   ctx.far(36, 900, 2800, (x, z) => hill(B, x, z, 360 + r() * 380, 160 + r() * 200, [pick(r, ['#9fe19a', '#b2eaa6', '#8fd9a8']), '#c3f0b4']), 300);
@@ -128,6 +128,7 @@ function trestle(B, ctxRef, f, s, side, len) {
       B.box('#c9976f', 2.6, 80, 2.6, x + 25, 12, 0, { rz: 0 });
       for (const sg of [-1, 1]) { B.box('#d9a782', 50, 3, 3, x + 25, 60, sg * 14, { rz: 0.7 }); B.box('#d9a782', 50, 3, 3, x + 25, 60, sg * 14, { rz: -0.7 }); }
     }
+    B.box('#bfeff0', len + 200, 0.5, 80, len / 2, 0.6, 0, { glow: true }); B.box('#f9e0b8', len + 200, 0.4, 150, len / 2, 0.3, 0);
     B.box('#e8c29a', len + 50, 6, 44, len / 2, H, 0);
     B.box('#b9a2d8', len + 50, 2.4, 3, len / 2, H + 6, -14); B.box('#b9a2d8', len + 50, 2.4, 3, len / 2, H + 6, 14);
     for (let x = 0; x < len; x += 8) B.box('#9c7a68', 2, 1.6, 40, x, H + 5, 0);
@@ -138,7 +139,7 @@ export function canyon(ctx, B, anim, scene) {
   const r = ctx.rnd;
   const strata = [['#ffb59a', '#f7c9a4', '#f09c86', '#ffd9b4'], ['#f7c9a4', '#ffb08f', '#ffd9b4', '#e99a8a'], ['#ffc7b5', '#f3a98f', '#ffdcc0', '#e8a0a0']];
   // near: boulders, barrel cacti, desert flowers
-  ctx.beside(3.6, 58, 130, (x, z, a, i) => {
+  ctx.beside(4.4, 58, 130, (x, z, a, i) => {
     const q = r(), s = 0.8 + r() * 0.8;
     if (q < 0.34) at(B, x, z, r() * 6, s, () => rock(B, pick(r, ['#e8b89a', '#f0c6a4', '#d9a58f']), s * 1.2, '#f6d3b8'));
     else if (q < 0.55) at(B, x, z, r() * 6, 1, () => barrel(B, s));
@@ -146,29 +147,18 @@ export function canyon(ctx, B, anim, scene) {
     else at(B, x, z, r() * 6, s, () => { B.sph('#e8c8a0', 11 * s, 0, 8, 0, 1.4, 0.6, 1); });
   });
   B.lo = true;
-  ctx.beside(6, 140, 520, (x, z) => {
+  ctx.beside(8, 140, 520, (x, z) => {
     const q = r(), s = 0.9 + r() * 0.8;
     if (q < 0.5) at(B, x, z, r() * 6, 1, () => saguaro(B, s, r));
     else if (q < 0.8) at(B, x, z, r() * 6, s, () => { for (let k = 0; k < 3; k++) B.at((k - 1) * 36, 0, (r() - 0.5) * 30, 0, 1, () => rock(B, pick(r, ['#e8b89a', '#f0c6a4']), 1.8 + r(), '#f6d3b8')); });
     else B.at(x, 0, z, r() * 6, s, () => { B.sph('#f7d6aa', 70 * s, 0, 0, 0, 1.6, 0.34, 1.2); B.sph('#f7d6aa', 50 * s, 90 * s, 0, 30 * s, 1.4, 0.3, 1); });
   });
-  // mesas, buttes and arches
-  ctx.far(22, 700, 2600, (x, z) => mesa(B, x, z, 1 + r() * 1.1, pick(r, strata), r), 380);
-  ctx.far(10, 800, 2600, (x, z) => { const h = 260 + r() * 200; B.cyl('#f4b8a2', 60, 40, h, x, 0, z, { seg: 9 }); B.sph('#f4b8a2', 44, x, h, z, 1, 0.5, 1); B.cyl('#ffd9c0', 62, 62, 14, x, h * 0.4, z, { seg: 9 }); }, 520);
-  ctx.far(3, 600, 1100, (x, z, a) => { // rock arch
-    at(B, x, z, -a + (r() - 0.5), 1.6, () => {
-      for (const s of [-1, 1]) { B.cyl('#ffbea0', 52, 40, 120, 0, 0, s * 95, { seg: 10 }); B.sph('#ffbea0', 42, 0, 120, s * 80, 1, 0.9, 1); }
-      B.tor('#ffbea0', 95, 36, 0, 120, 0, { arc: Math.PI, sy: 0.9, ry: Math.PI / 2, seg: 20 });
-      B.sph('#bfeab6', 30, 0, 215, 0, 1, 0.3, 1);
-    });
-    ctx.reserve(x, z, 220);
-  }, 900);
   // train trestle with a train on it
-  const sp = findSpot(ctx, { lat: 700, len: 52, avoid: [], maxCurv: 0.2 });
+  const sp = findSpot(ctx, { lat: 700, len: 52, avoid: [], maxCurv: 0.2, clearance: 360 });
   if (sp) {
     const len = 52 * 14, f = ctx.frame(sp.i, sp.side * sp.lat);
-    trestle(B, null, f, 1, sp.side, len);
-    ctx.reserve(f.x, f.z, 60);
+    trestle(B, null, f, 1, sp.side, len); ctx.mark('trestle', f.x + Math.cos(f.a) * len / 2, f.z + Math.sin(f.a) * len / 2);
+    for (let x = 0; x <= len; x += 60) ctx.reserve(f.x + Math.cos(f.a) * x, f.z + Math.sin(f.a) * x, 140);
     const t0 = ctx.frame(sp.i + 26, sp.side * sp.lat), ca = Math.cos(f.a), sa = Math.sin(f.a);
     const trainG = proto((b) => {
       const cols = [PAL.gum, PAL.mint, PAL.lemon, PAL.lilac];
@@ -181,6 +171,17 @@ export function canyon(ctx, B, anim, scene) {
     const tr = swarm(trainG, items, (it, t, o) => { const u = (((t * 28) % (len + 700)) - 350); o.x = f.x + ca * u; o.z = f.z + sa * u; o.ry = -f.a; });
     anim.push(tr.update); scene.add(tr.mesh); void dir; void t0;
   }
+  // mesas, buttes and arches
+  ctx.far(22, 700, 2600, (x, z) => mesa(B, x, z, 1 + r() * 1.1, pick(r, strata), r), 380, 300);
+  ctx.far(10, 800, 2600, (x, z) => { const h = 260 + r() * 200; B.cyl('#f4b8a2', 60, 40, h, x, 0, z, { seg: 9 }); B.sph('#f4b8a2', 44, x, h, z, 1, 0.5, 1); B.cyl('#ffd9c0', 62, 62, 14, x, h * 0.4, z, { seg: 9 }); }, 520, 120);
+  ctx.far(3, 600, 1100, (x, z, a) => { // rock arch
+    at(B, x, z, -a + (r() - 0.5), 1.6, () => {
+      for (const s of [-1, 1]) { B.cyl('#ffbea0', 52, 40, 120, 0, 0, s * 95, { seg: 10 }); B.sph('#ffbea0', 42, 0, 120, s * 80, 1, 0.9, 1); }
+      B.tor('#ffbea0', 95, 36, 0, 120, 0, { arc: Math.PI, sy: 0.9, ry: Math.PI / 2, seg: 20 });
+      B.sph('#bfeab6', 30, 0, 215, 0, 1, 0.3, 1);
+    });
+    ctx.reserve(x, z, 220);
+  }, 900, 240);
   // tumbleweeds rolling along the road side
   const twG = proto((b) => { for (let k = 0; k < 3; k++) b.tor('#e8c49a', 16, 2.4, 0, 0, 0, { ry: (k * Math.PI) / 3, rx: k * 0.7, seg: 12 }); });
   const tw = [];
@@ -239,24 +240,8 @@ function candyCane(B, s) { B.cyl(PAL.white, 3.2 * s, 3.2 * s, 70 * s, 0, 0, 0, {
 export function frosty(ctx, B, anim, scene) {
   const r = ctx.rnd;
   const pineCols = [['#7fcab4', '#97dcc4', '#6bbfae', '#a6e6d2'], ['#9ab8f0', '#b3caf6', '#88a8e8', '#c6d8fa']];
-  ctx.beside(3.6, 58, 130, (x, z, a, i, side) => {
-    const q = r(), s = 0.8 + r() * 0.7;
-    if (q < 0.3) at(B, x, z, r() * 6, s, () => { B.sph('#ffffff', 22 * s, 0, 4, 0, 1.4, 0.55, 1); B.sph('#f0f7ff', 14 * s, 18 * s, 3, 8 * s, 1.2, 0.5, 1); });
-    else if (q < 0.5) at(B, x, z, r() * 6, 1, () => crystals(B, s * 0.7, r));
-    else if (q < 0.68) for (let k = 0; k < 2; k++) at(B, x + k * 30, z + k * 14, a + Math.PI, 1, () => candyCane(B, s * 1.1));
-    else if (q < 0.82) at(B, x, z, r() * 6, s, () => rock(B, '#c9d8f0', s, '#dde8fa'));
-    else at(B, x, z, a + Math.PI * (side > 0 ? 0 : 1), 1, () => { for (let k = 0; k < 3; k++) B.at(k * 22, 0, (k % 2) * 16, r() * 6, 1, () => penguin(B, 1.4)); });
-  });
-  B.lo = true;
-  ctx.beside(5.5, 150, 520, (x, z, a) => {
-    const q = r(), s = 0.9 + r() * 0.9;
-    if (q < 0.66) at(B, x, z, r() * 6, s, () => pine(B, pick(r, pineCols), '#ffffff', s));
-    else if (q < 0.82) at(B, x, z, a + Math.PI / 2, 1, () => snowman(B, 1.5 + r() * 0.8));
-    else if (q < 0.92) at(B, x, z, r() * 6, 1, () => crystals(B, 1.8 + r(), r));
-    else at(B, x, z, r() * 6, 1, () => igloo(B, 1.3));
-  });
   const used = [];
-  for (let k = 0; k < 2; k++) { const sp = findSpot(ctx, { lat: 300, len: 10, avoid: used, maxCurv: 5 }); if (sp) { used.push(sp.i); const f = ctx.frame(sp.i, sp.side * sp.lat); at(B, f.x, f.z, -f.a + (sp.side > 0 ? Math.PI / 2 : -Math.PI / 2) * 0 + (sp.side > 0 ? Math.PI : 0), 1.5, () => lodge(B, 1)); ctx.reserve(f.x, f.z, 160);
+  for (let k = 0; k < 2; k++) { const sp = findSpot(ctx, { lat: 300, len: 10, avoid: used, maxCurv: 5 }); if (sp) { used.push(sp.i); const f = ctx.frame(sp.i, sp.side * sp.lat); at(B, f.x, f.z, -f.a + (sp.side > 0 ? Math.PI : 0), 1.5, () => lodge(B, 1)); ctx.reserve(f.x, f.z, 160); ctx.mark('lodge', f.x, f.z);
     // chimney smoke
     const puffs = []; for (let q = 0; q < 6; q++) puffs.push({ x: f.x, y: 150, z: f.z, ph: q / 6 });
     const sm = swarm(proto((b) => b.sph('#ffffff', 9, 0, 0, 0)), puffs, (it, t, o) => { const u = (t * 0.25 + it.ph) % 1; o.y = 160 + u * 110; o.x = it.x + 24 + u * 40; o.s = 0.5 + u * 1.4; });
@@ -267,6 +252,7 @@ export function frosty(ctx, B, anim, scene) {
     const A = ctx.frame(sl.i, sl.side * sl.lat), Bf = ctx.frame(sl.i + 55, sl.side * sl.lat);
     const ang = Math.atan2(Bf.z - A.z, Bf.x - A.x), L = Math.hypot(Bf.x - A.x, Bf.z - A.z);
     const ux = Math.cos(ang), uz = Math.sin(ang), nx = -uz, nz = ux;
+    ctx.mark('skilift', (A.x + Bf.x) / 2, (A.z + Bf.z) / 2);
     const hAt = (u) => 110 + u * 80;
     for (let k = 0; k <= 6; k++) {
       const u = k / 6, x = A.x + ux * L * u, z = A.z + uz * L * u, h = hAt(u);
@@ -287,6 +273,22 @@ export function frosty(ctx, B, anim, scene) {
     });
     anim.push(g2.update); scene.add(g2.mesh);
   }
+  ctx.beside(4.4, 58, 130, (x, z, a, i, side) => {
+    const q = r(), s = 0.8 + r() * 0.7;
+    if (q < 0.3) at(B, x, z, r() * 6, s, () => { B.sph('#ffffff', 22 * s, 0, 4, 0, 1.4, 0.55, 1); B.sph('#f0f7ff', 14 * s, 18 * s, 3, 8 * s, 1.2, 0.5, 1); });
+    else if (q < 0.5) at(B, x, z, r() * 6, 1, () => crystals(B, s * 0.7, r));
+    else if (q < 0.68) for (let k = 0; k < 2; k++) at(B, x + k * 30, z + k * 14, a + Math.PI, 1, () => candyCane(B, s * 1.1));
+    else if (q < 0.82) at(B, x, z, r() * 6, s, () => rock(B, '#c9d8f0', s, '#dde8fa'));
+    else at(B, x, z, a + Math.PI * (side > 0 ? 0 : 1), 1, () => { for (let k = 0; k < 3; k++) B.at(k * 22, 0, (k % 2) * 16, r() * 6, 1, () => penguin(B, 1.4)); });
+  });
+  B.lo = true;
+  ctx.beside(7.5, 150, 520, (x, z, a) => {
+    const q = r(), s = 0.9 + r() * 0.9;
+    if (q < 0.66) at(B, x, z, r() * 6, s, () => pine(B, pick(r, pineCols), '#ffffff', s));
+    else if (q < 0.82) at(B, x, z, a + Math.PI / 2, 1, () => snowman(B, 1.5 + r() * 0.8));
+    else if (q < 0.92) at(B, x, z, r() * 6, 1, () => crystals(B, 1.8 + r(), r));
+    else at(B, x, z, r() * 6, 1, () => igloo(B, 1.3));
+  });
   // mountains & aurora sky
   ctx.far(24, 900, 3000, (x, z) => { const h = 600 + r() * 700, c = pick(r, ['#a9bdf0', '#c2b9f2', '#b3cdf4']); B.cone(c, h * 0.62, h, x, 0, z, { seg: 8 }); B.cone('#ffffff', h * 0.26, h * 0.42, x, h * 0.58, z, { seg: 8 }); }, 420);
   ctx.far(14, 500, 1500, (x, z) => at(B, x, z, 0, 1, () => { for (let k = 0; k < 5; k++) B.at((r() - 0.5) * 150, 0, (r() - 0.5) * 150, 0, 1, () => pine(B, pick(r, pineCols), '#ffffff', 2 + r())); }), 460);

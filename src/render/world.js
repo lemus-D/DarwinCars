@@ -145,6 +145,7 @@ export function buildWorld(track, renderer) {
 
   return {
     scene,
+    landmarks: ctx.landmarks,
     heightAt: (x, z) => gz.userData.heightAt(x, z),
     update(time, inactiveBoxes) {
       for (const fn of anim) fn(time);
