@@ -1,0 +1,133 @@
+// Builds a playable track from control points: smooth centerline, lookup helpers, scenery.
+
+const SPACING = 14; // px between centerline samples
+
+function catmull(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return [
+    0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3),
+    0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3),
+  ];
+}
+
+export function mulberry32(seed) {
+  return function () {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function buildTrack(def) {
+  const P = def.points;
+  const n = P.length;
+  // dense spline
+  const dense = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
+    for (let k = 0; k < 40; k++) dense.push(catmull(p0, p1, p2, p3, k / 40));
+  }
+  // resample to even spacing
+  const pts = [dense[0]];
+  let acc = 0;
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1], b = dense[i % dense.length];
+    let segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let start = 0;
+    while (acc + (segLen - start) >= SPACING) {
+      const need = SPACING - acc;
+      start += need;
+      const t = start / segLen;
+      pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      acc = 0;
+    }
+    acc += segLen - start;
+  }
+  if (Math.hypot(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]) < SPACING * 0.6) pts.pop();
+
+  const N = pts.length;
+  const tangents = pts.map((p, i) => {
+    const a = pts[(i - 1 + N) % N], b = pts[(i + 1) % N];
+    const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return ang;
+  });
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of pts) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
+  const pad = def.width + 450;
+  const bounds = { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+
+  const half = def.width / 2;
+
+  const track = {
+    def, pts, N, tangents, half, bounds, grip: def.grip,
+    length: N * SPACING,
+
+    // nearest sample index, searching around a hint for speed
+    nearest(x, y, hint = -1) {
+      let best = -1, bd = Infinity;
+      if (hint >= 0) {
+        for (let o = -45; o <= 45; o++) {
+          const i = (hint + o + N) % N;
+          const d = (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2;
+          if (d < bd) { bd = d; best = i; }
+        }
+        if (bd < (half * 2.5) ** 2) return { idx: best, dist: Math.sqrt(bd) };
+      }
+      for (let i = 0; i < N; i++) {
+        const d = (pts[i][0] - x) ** 2 + (pts[i][1] - y) ** 2;
+        if (d < bd) { bd = d; best = i; }
+      }
+      return { idx: best, dist: Math.sqrt(bd) };
+    },
+
+    // point at fraction f along the loop with lateral offset (-1..1 of half width)
+    at(f, lateral = 0) {
+      const i = ((Math.round(f * N) % N) + N) % N;
+      const a = tangents[i];
+      return {
+        x: pts[i][0] - Math.sin(a) * lateral * half,
+        y: pts[i][1] + Math.cos(a) * lateral * half,
+        angle: a, idx: i,
+      };
+    },
+  };
+
+  // starting grid: two columns behind the start line
+  track.gridSlot = (slot) => {
+    const row = Math.floor(slot / 2), col = slot % 2;
+    const back = 4 + row * 5; // samples behind the line
+    const i = (N - back) % N;
+    const a = tangents[i];
+    const lat = col === 0 ? -0.4 : 0.4;
+    return { x: pts[i][0] - Math.sin(a) * lat * half, y: pts[i][1] + Math.cos(a) * lat * half, angle: a, idx: i };
+  };
+
+  // road path (centerline) for rendering
+  const path = new Path2D();
+  pts.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+  path.closePath();
+  track.path = path;
+
+  // boost pads and item boxes
+  track.boostPads = (def.boostPads || []).map((f) => track.at(f, 0));
+  track.itemBoxes = [];
+  (def.itemRows || []).forEach((f) => {
+    for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...track.at(f, lat), active: true, respawnAt: 0 });
+  });
+
+  // scenery: seeded so every phone sees the same world
+  const rnd = mulberry32(def.id.split('').reduce((s, c) => s * 31 + c.charCodeAt(0), 7));
+  const decor = [];
+  const types = def.theme.decor;
+  for (let tries = 0; tries < 2600 && decor.length < 320; tries++) {
+    const x = bounds.minX + rnd() * (bounds.maxX - bounds.minX);
+    const y = bounds.minY + rnd() * (bounds.maxY - bounds.minY);
+    const { dist } = track.nearest(x, y);
+    if (dist < half + 60) continue;
+    decor.push({ x, y, type: types[Math.floor(rnd() * types.length)], s: 0.7 + rnd() * 0.7, r: rnd() * Math.PI * 2, seed: rnd() });
+  }
+  track.decor = decor;
+  return track;
+}

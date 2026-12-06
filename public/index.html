@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1b1446">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <title>DarwinCars</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- ============ SETUP ============ -->
+  <section id="screen-setup" class="screen active">
+    <div class="menu-wrap">
+      <h1 class="logo">Darwin<span>Cars</span></h1>
+      <p class="tag">Local Wi‑Fi kart racing</p>
+
+      <label class="field">
+        <span>Your name</span>
+        <input id="name" maxlength="14" autocomplete="off" placeholder="Racer">
+      </label>
+
+      <canvas id="preview" class="preview"></canvas>
+      <div class="pick-title">Racer: <b id="char-name"></b></div>
+      <div id="chars" class="grid chars"></div>
+
+      <div class="pick-title">Kart paint: <b id="skin-name"></b></div>
+      <div id="skins" class="grid skins"></div>
+
+      <button id="btn-join" class="btn big">Join the race</button>
+      <p id="setup-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- ============ LOBBY ============ -->
+  <section id="screen-lobby" class="screen">
+    <div class="menu-wrap">
+      <h2>Lobby</h2>
+      <div class="join-hint" id="join-hint"></div>
+      <div id="players" class="players"></div>
+
+      <div id="host-controls">
+        <div class="pick-title">Track</div>
+        <div id="tracks" class="tracks"></div>
+        <div class="row">
+          <div class="stepper">
+            <span>Laps</span>
+            <button class="btn small" id="laps-minus">−</button>
+            <b id="laps">3</b>
+            <button class="btn small" id="laps-plus">+</button>
+          </div>
+          <div class="stepper">
+            <span>Bots</span>
+            <button class="btn small" id="bot-minus">−</button>
+            <button class="btn small" id="bot-plus">+</button>
+          </div>
+        </div>
+        <button id="btn-start" class="btn big">Start race</button>
+      </div>
+      <p id="lobby-wait" class="wait"></p>
+      <button id="btn-edit" class="btn ghost">Change racer / paint</button>
+    </div>
+  </section>
+
+  <!-- ============ RACE ============ -->
+  <section id="screen-race" class="screen">
+    <canvas id="game"></canvas>
+    <div class="hud">
+      <div class="hud-left">
+        <div id="hud-pos" class="pos">1<sup>st</sup></div>
+        <div id="hud-lap" class="lap">Lap 1/3</div>
+        <div id="hud-time" class="time">0:00.0</div>
+      </div>
+      <div id="hud-item" class="item-slot"></div>
+      <canvas id="minimap" class="minimap"></canvas>
+      <button id="btn-sound" class="sound">🔊</button>
+    </div>
+    <div id="banner" class="banner"></div>
+    <div id="controls" class="controls">
+      <div class="pad left">
+        <button class="ctl steer" data-k="left">◀</button>
+        <button class="ctl steer" data-k="right">▶</button>
+      </div>
+      <div class="pad right">
+        <button class="ctl item" data-k="item">ITEM</button>
+        <button class="ctl drift" data-k="drift">DRIFT</button>
+        <button class="ctl brake" data-k="brake">BRAKE</button>
+      </div>
+    </div>
+    <div id="results" class="results hidden">
+      <div class="results-card">
+        <h2>Results</h2>
+        <ol id="results-list"></ol>
+        <div id="results-host" class="row">
+          <button id="btn-again" class="btn">Race again</button>
+          <button id="btn-lobby" class="btn ghost">Back to lobby</button>
+        </div>
+        <p id="results-wait" class="wait">Waiting for the host…</p>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="toast"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
