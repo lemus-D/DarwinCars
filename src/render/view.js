@@ -4,7 +4,8 @@ import { buildWorld } from './world.js';
 import { buildKart, poseKart } from './models.js';
 import { canvasTexture } from './toon.js';
 
-const CAM_BACK = 100, CAM_UP = 50, LOOK_AHEAD = 45;
+// Chase camera: raised and pulled back so the road ahead is easy to read.
+export const CAM = { back: 165, up: 100, ahead: 50, lookY: 6 };
 
 export class RaceView {
   constructor(canvas) {
@@ -41,7 +42,7 @@ export class RaceView {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // portrait phones need a wider view
-    this.camera.fov = w < h ? 85 : 68;
+    this.camera.fov = w < h ? 80 : 60;
     this.baseFov = this.camera.fov;
     this.camera.updateProjectionMatrix();
   }
@@ -100,8 +101,8 @@ export class RaceView {
     this.cam.x += (me.x - this.cam.x) * Math.min(1, dt * 20);
     this.cam.y += (me.y - this.cam.y) * Math.min(1, dt * 20);
     const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a);
-    this.camera.position.set(this.cam.x - fx * CAM_BACK, CAM_UP, this.cam.y - fy * CAM_BACK);
-    this.camera.lookAt(this.cam.x + fx * LOOK_AHEAD, 16, this.cam.y + fy * LOOK_AHEAD);
+    this.camera.position.set(this.cam.x - fx * CAM.back, CAM.up, this.cam.y - fy * CAM.back);
+    this.camera.lookAt(this.cam.x + fx * CAM.ahead, CAM.lookY, this.cam.y + fy * CAM.ahead);
     const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
     this.camera.updateProjectionMatrix();

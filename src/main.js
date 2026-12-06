@@ -1,10 +1,11 @@
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { CHARACTERS, SKINS, TRACKS, ITEMS, BOT_NAMES, byId } from './shared/data.js';
 import { buildTrack } from './shared/track.js';
 import { PROTOCOL } from './shared/room.js';
-import { isNative, WebSocketConn, NativeConn, HostSession, discoverHosts, GAME_PORT } from './net/net.js';
+import { HostSession } from './net/net.js';
+const isNative = false;
 import { RaceClient } from './game/race.js';
-import { RaceView } from './render/view.js';
+import { RaceView, CAM } from './render/view.js';
+window.__cam = CAM;
 import { Turntable, portrait, kartShot } from './render/showroom.js';
 import { Sound } from './ui/sound.js';
 
@@ -16,8 +17,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 const sound = new Sound();
 const buzz = (heavy) => {
-  if (isNative) Haptics.impact({ style: heavy ? ImpactStyle.Heavy : ImpactStyle.Light }).catch(() => {});
-  else navigator.vibrate?.(heavy ? 120 : 30);
+  navigator.vibrate?.(heavy ? 120 : 30);
 };
 
 // ---------------------------------------------------------------- profile
@@ -101,7 +101,7 @@ $('#btn-host').onclick = async () => {
 $('#btn-practice').onclick = async () => {
   sound.unlock(); homeError('');
   const host = new HostSession();
-  const conn = await host.start({ lan: false });
+  const conn = await host.start({ online: false });
   S.host = host;
   S.practice = true;
   attach(conn);

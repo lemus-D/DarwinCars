@@ -1,6 +1,0 @@
-{
-  "appId": "com.darwincars.app",
-  "appName": "DarwinCars",
-  "webDir": "dist",
-  "ios": { "contentInset": "never" }
-}
