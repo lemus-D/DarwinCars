@@ -1,8 +1,9 @@
 // The 3D race view: renderer, chase camera behind your kart, kart models, items, effects.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
-import { buildKart, poseKart } from './models.js';
+import { buildKart, poseKart, setDetail } from './models.js';
 import { canvasTexture } from './toon.js';
+import { oilSlick, zapOrb, buzzyBee, rainCloud, makeRipples } from './hazards.js';
 
 // Chase camera: raised and pulled back so the road ahead is easy to read.
 export const CAM = { back: 165, up: 100, ahead: 50, lookY: 6 };
@@ -15,6 +16,7 @@ export class RaceView {
     this.camera = new THREE.PerspectiveCamera(68, 1, 2, 9000);
     this.karts = new Map();
     this.cam = null;
+    this.airLift = 0;
   }
 
   load(track) {
@@ -25,7 +27,9 @@ export class RaceView {
     this.hazardGroup = new THREE.Group();
     this.scene.add(this.hazardGroup);
     this.particles = new Particles(this.scene);
+    this.ripples = makeRipples(this.scene);
     this.cam = null;
+    this.airLift = 0;
   }
 
   dispose() {
@@ -50,7 +54,7 @@ export class RaceView {
   kartModel(k) {
     let m = this.karts.get(k.id);
     if (!m) {
-      m = buildKart(k.character, k.skin);
+      m = buildKart(k.character, k.kart, k.skin);
       if (!k.isMe) { m.userData.tag = nameTag(k.name); m.add(m.userData.tag); }
       this.scene.add(m);
       this.karts.set(k.id, m);
@@ -65,7 +69,7 @@ export class RaceView {
     for (const k of karts) {
       const m = this.kartModel(k);
       seen.add(k.id);
-      m.position.set(k.x, 0, k.y);
+      m.position.set(k.x, k.z || 0, k.y);
       m.rotation.y = -k.angle;
       // steering pose is inferred from turn rate for remote karts
       const prev = m.userData.prevAngle ?? k.angle;
@@ -74,21 +78,39 @@ export class RaceView {
       const steerTarget = k.isMe && k.steerInput !== undefined ? k.steerInput : Math.max(-1, Math.min(1, turn / (dt || 0.016) / 2.5));
       k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * Math.min(1, dt * 12);
       poseKart(m, k, dt, time);
+      setDetail(m, Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z) > 420);
       // name tags only for karts that aren't right in front of the camera
       if (m.userData.tag && me) m.userData.tag.visible = Math.hypot(k.x - me.x, k.y - me.y) > 140;
-      // drift sparks and boost / offroad dust
-      if (k.drifting && k.driftCharge > 0.3 && Math.abs(k.speed) > 100) {
-        const col = k.driftCharge > 1.3 ? 0xff7b1c : k.driftCharge > 0.7 ? 0x3fb8ff : 0xffffff;
+      const mode = k.mode || 'road';
+      const was = m.userData.prevMode || mode;
+      m.userData.prevMode = mode;
+      const gz = k.z || 0;
+      // sparkles: drift sparks, boost flames, dust, water wake and splashes
+      if (k.drifting && k.driftCharge > 0.3 && Math.abs(k.speed) > 100 && mode === 'road') {
+        const col = k.driftCharge > 1.3 ? 0xff9a3c : k.driftCharge > 0.7 ? 0x8fd3ff : 0xffffff;
         for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s), col, 2, 60, 0.25);
       }
-      if (k.boost > 0) this.particles.emit(rearWheel(k, 0, 30), 0xffb347, 1, 40, 0.3);
-      if (k.offroad && Math.abs(k.speed) > 60) this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), 0xb59a70, 1, 30, 0.5);
+      if (k.boost > 0) this.particles.emit(rearWheel(k, 0, 30), Math.random() < 0.5 ? 0xffb38a : 0xffe36e, 1, 40, 0.3);
+      if (k.offroad && Math.abs(k.speed) > 60 && mode === 'road') this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), 0xe8cfa0, 1, 30, 0.5);
+      if (mode === 'water') {
+        if (was !== 'water') this.splash(k.x, k.y, 14);
+        const sp = Math.abs(k.speed);
+        if (sp > 30) {
+          for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s * 0.9, 6), Math.random() < 0.5 ? 0xffffff : 0xbfe9ff, 1, 50 + sp * 0.12, 0.45);
+          if (Math.random() < 0.6) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.6, 24), 0xdff4ff, 1, 40, 0.4);
+        }
+        m.userData.nextRipple = (m.userData.nextRipple || 0) - dt;
+        if (m.userData.nextRipple <= 0) { m.userData.nextRipple = 0.16; this.ripples.emit(k.x, 0.9, k.y, 22 + Math.min(20, sp * 0.1), 1.0); }
+      } else if (was === 'water') this.splash(k.x, k.y, 10);
+      if (was === 'air' && mode !== 'air') this.burst(k.x, k.y, 0xffffff, 18);
+      if (gz > 0) m.userData.airborne = true;
     }
     for (const [id, m] of this.karts) if (!seen.has(id)) { this.scene.remove(m); this.karts.delete(id); }
 
     this.drawHazards(hazards, time);
     this.world.update(time, inactiveBoxes);
     this.particles.update(dt);
+    this.ripples.update(dt);
     if (me) this.updateCamera(dt, me, time);
     this.renderer.render(this.scene, this.camera);
   }
@@ -101,10 +123,13 @@ export class RaceView {
     this.cam.a += da * Math.min(1, dt * (me.spin > 0 ? 1.5 : 5));
     this.cam.x += (me.x - this.cam.x) * Math.min(1, dt * 20);
     this.cam.y += (me.y - this.cam.y) * Math.min(1, dt * 20);
-    const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a);
-    this.camera.position.set(this.cam.x - fx * CAM.back, CAM.up, this.cam.y - fy * CAM.back);
-    this.camera.lookAt(this.cam.x + fx * CAM.ahead, CAM.lookY, this.cam.y + fy * CAM.ahead);
-    const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0);
+    // while gliding the camera eases up and back so the landing stays in view
+    this.airLift += ((me.mode === 'air' ? 1 : 0) - this.airLift) * Math.min(1, dt * (me.mode === 'air' ? 1.8 : 2.6));
+    const lift = this.airLift * this.airLift * (3 - 2 * this.airLift), gz = me.z || 0;
+    const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a), back = CAM.back + lift * 26;
+    this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 42 + gz * 0.35, this.cam.y - fy * back);
+    this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 20), CAM.lookY + gz * 0.2 - lift * 4, this.cam.y + fy * (CAM.ahead + lift * 20));
+    const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0) + lift * 4;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
     this.camera.updateProjectionMatrix();
   }
@@ -127,16 +152,35 @@ export class RaceView {
     const g = this.hazardGroup;
     this.hazMeshes ||= new Map();
     const live = new Set();
-    for (const [id, kind, x, y] of list) {
+    const cx = this.camera.position.x, cz = this.camera.position.z;
+    for (const [id, kind, x, y, z] of list) {
       live.add(id);
       let m = this.hazMeshes.get(id);
       if (!m) {
-        m = kind === 'oil' ? oilSlick() : zapOrb();
+        m = kind === 'oil' ? oilSlick() : kind === 'bee' ? buzzyBee() : kind === 'cloud' ? rainCloud() : zapOrb();
+        m.userData.kind = kind;
         g.add(m);
         this.hazMeshes.set(id, m);
       }
-      m.position.set(x, kind === 'oil' ? 0.9 : 14, y);
-      if (kind === 'zap') { m.rotation.y = time * 8; m.scale.setScalar(1 + Math.sin(time * 30) * 0.1); }
+      const h = z || 0;
+      if (kind === 'oil') m.position.set(x, 0.9, y);
+      else if (kind === 'bee') {
+        // face the way it is flying
+        if (m.userData.px !== undefined && Math.hypot(x - m.userData.px, y - m.userData.py) > 0.2) {
+          const a = Math.atan2(-(y - m.userData.py), x - m.userData.px);
+          let d = a - m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
+          m.rotation.y += d * 0.3;
+        }
+        m.userData.px = x; m.userData.py = y;
+        m.position.set(x, 17 + h, y);
+      } else if (kind === 'cloud') {
+        m.rotation.y = Math.atan2(-(cz - y), cx - x); // face the camera
+        m.position.set(x, (h > 24 ? h : 54 + h), y);
+      } else {
+        m.position.set(x, 14 + h, y);
+        m.rotation.y = time * 8;
+      }
+      m.userData.update?.(time);
     }
     for (const [id, m] of this.hazMeshes) if (!live.has(id)) { g.remove(m); this.hazMeshes.delete(id); }
   }
@@ -144,50 +188,44 @@ export class RaceView {
   burst(x, y, color, n = 24) {
     for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 12, y), color, 1, 220, 0.6);
   }
+
+  /** Water splash where a kart enters or leaves a river. */
+  splash(x, y, n = 14) {
+    for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 6, y), i % 3 ? 0xdff4ff : 0xffffff, 1, 200, 0.7);
+    this.ripples.emit(x, 0.9, y, 46, 1.1);
+  }
 }
 
 function rearWheel(k, side, back = 18) {
   const fx = Math.cos(k.angle), fy = Math.sin(k.angle);
-  return new THREE.Vector3(k.x - fx * back - fy * side * 16, 3, k.y - fy * back + fx * side * 16);
+  return new THREE.Vector3(k.x - fx * back - fy * side * 16, 3 + (k.z || 0), k.y - fy * back + fx * side * 16);
 }
 
 function nameTag(name) {
-  const tex = canvasTexture(256, 64, (ctx, w, h) => {
-    ctx.font = 'bold 34px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.strokeText(name, w / 2, h / 2);
-    ctx.fillStyle = '#fff'; ctx.fillText(name, w / 2, h / 2);
+  const tex = canvasTexture(320, 84, (ctx, w, h) => {
+    const text = name.length > 14 ? name.slice(0, 13) + '\u2026' : name;
+    ctx.font = "700 36px 'Fredoka', 'Nunito', system-ui, sans-serif";
+    const tw = Math.min(w - 36, ctx.measureText(text).width + 52), x = (w - tw) / 2, y = 10, th = h - 22, r = th / 2;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + tw, y, x + tw, y + th, r); ctx.arcTo(x + tw, y + th, x, y + th, r);
+    ctx.arcTo(x, y + th, x, y, r); ctx.arcTo(x, y, x + tw, y, r); ctx.closePath();
+    ctx.shadowColor = 'rgba(74,45,92,0.25)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#fff8fc'; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 5; ctx.strokeStyle = '#ff8fc7'; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#4a2d5c'; ctx.fillText(text, w / 2, y + th / 2 + 2, tw - 30);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-  s.scale.set(48, 12, 1);
-  s.position.y = 66;
+  s.scale.set(52, 13.6, 1);
+  s.position.y = 84;
   s.renderOrder = 10;
   return s;
 }
 
-function oilSlick() {
-  const m = new THREE.Mesh(new THREE.CircleGeometry(30, 16), new THREE.MeshBasicMaterial({ color: 0x15121c }));
-  m.rotation.x = -Math.PI / 2;
-  const sheen = new THREE.Mesh(new THREE.CircleGeometry(10, 12), new THREE.MeshBasicMaterial({ color: 0x6a4cff, transparent: true, opacity: 0.45 }));
-  sheen.position.set(-6, -6, 0.2);
-  m.add(sheen);
-  return m;
-}
-
-function zapOrb() {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12), new THREE.MeshBasicMaterial({ color: 0x9ff0ff })));
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(16, 16, 12), new THREE.MeshBasicMaterial({ color: 0x3fc8ff, transparent: true, opacity: 0.35 })));
-  for (let i = 0; i < 3; i++) {
-    const r = new THREE.Mesh(new THREE.TorusGeometry(14, 1.2, 6, 20), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    r.rotation.set(i, i * 2, 0);
-    g.add(r);
-  }
-  return g;
-}
-
 /** Cheap particle pool (sparks, dust, bursts). */
 class Particles {
-  constructor(scene, max = 400) {
+  constructor(scene, max = 700) {
     this.max = max;
     this.pos = new Float32Array(max * 3);
     this.col = new Float32Array(max * 3);
@@ -202,7 +240,7 @@ class Particles {
       gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = gr; ctx.fillRect(0, 0, 32, 32);
     });
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size: 7, map: dot, vertexColors: true, transparent: true, depthWrite: false }));
+    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size: 8, map: dot, vertexColors: true, transparent: true, depthWrite: false }));
     this.points.frustumCulled = false;
     scene.add(this.points);
     this.c = new THREE.Color();
