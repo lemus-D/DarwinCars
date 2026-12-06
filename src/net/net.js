@@ -10,10 +10,26 @@ import { Room } from '../shared/room.js';
 const ID_PREFIX = 'darwincars-r3-';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O (look like 1 and 0)
 
+// How two browsers find a path to each other. STUN works out each side's public address; when a
+// network won't allow a direct path (common on mobile data), TURN relays the race data instead.
+// PeerJS's own free TURN server is often overloaded, so a dedicated one can be added at build time:
+//   VITE_TURN_URLS="turn:a.example.com:80,turns:a.example.com:443" VITE_TURN_USERNAME=… VITE_TURN_CREDENTIAL=…
+function iceServers() {
+  const env = import.meta.env || {};
+  const list = [
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+  ];
+  const turn = String(env.VITE_TURN_URLS || '').split(',').map((u) => u.trim()).filter(Boolean);
+  if (turn.length) list.push({ urls: turn, username: env.VITE_TURN_USERNAME, credential: env.VITE_TURN_CREDENTIAL });
+  // PeerJS's public relay, last resort
+  list.push({ urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' });
+  return list;
+}
+
 /** Matchmaking server: the free public PeerJS cloud, or your own with ?peer=host:port */
 function peerOptions() {
   const custom = new URLSearchParams(location.search).get('peer');
-  const base = { debug: 0 };
+  const base = { debug: 0, config: { iceServers: iceServers(), sdpSemantics: 'unified-plan' } };
   if (!custom) return base;
   const [host, port] = custom.split(':');
   return { ...base, host, port: Number(port) || 9000, path: '/', secure: false };
@@ -50,23 +66,50 @@ function friendly(err) {
   }
 }
 
+const MSG_NO_ANSWER = 'The host’s game didn’t answer. Host: keep DarwinCars open on screen (don’t switch apps or let the phone lock), then try again.';
+const MSG_BLOCKED = 'Your two networks couldn’t link up (common on mobile data). Try both on the same Wi-Fi, or switch one phone between Wi-Fi and mobile data.';
+
 /** Join a friend's race by room code. */
 export class GuestConn extends Conn {
-  async open(code) {
+  async open(code, { onStatus } = {}) {
     let peer;
     try { peer = await openPeer(undefined); } catch (e) { throw new Error(friendly(e)); }
     this.peer = peer;
-    await new Promise((resolve, reject) => {
-      const conn = peer.connect(ID_PREFIX + code, { reliable: true, serialization: 'raw' });
-      this.conn = conn;
-      const timer = setTimeout(() => reject(new Error('The host didn’t answer. Are you both online?')), 15000);
-      peer.once('error', (e) => { clearTimeout(timer); reject(new Error(friendly(e))); });
-      conn.once('open', () => { clearTimeout(timer); resolve(); });
-    }).catch((e) => { peer.destroy(); throw e; });
+    try {
+      // one retry: the host's page may have been in the background for a moment
+      for (let attempt = 1; ; attempt++) {
+        try { this.conn = await this.dial(peer, code); break; } catch (e) {
+          if (attempt >= 2 || !e.retry) throw e;
+          onStatus?.('Still trying… host, keep the game open on screen.');
+        }
+      }
+    } catch (e) { peer.destroy(); throw e; }
     this.conn.on('data', (d) => this.deliver(d));
     this.conn.on('close', () => { if (!this.closed) this.onclose?.('The host ended the race.'); });
-    peer.on('disconnected', () => peer.reconnect()); // matchmaking drop doesn't affect the race
+    peer.on('disconnected', () => { if (!this.closed) peer.reconnect(); }); // matchmaking drop doesn't affect the race
     return this;
+  }
+  /** One connection attempt. Rejects with a message that says what to fix. */
+  dial(peer, code) {
+    return new Promise((resolve, reject) => {
+      const conn = peer.connect(ID_PREFIX + code, { reliable: true, serialization: 'raw' });
+      let ice = 'new';
+      const done = (err) => {
+        clearTimeout(timer);
+        peer.off('error', onPeerError);
+        if (!err) return resolve(conn);
+        conn.close();
+        reject(err);
+      };
+      const fail = (msg, retry = false) => done(Object.assign(new Error(msg), { retry }));
+      const onPeerError = (e) => fail(friendly(e));
+      // no ICE activity -> the host's page never answered; ICE started but stuck -> the networks can't connect
+      const timer = setTimeout(() => (ice === 'new' ? fail(MSG_NO_ANSWER, true) : fail(MSG_BLOCKED)), 15000);
+      peer.on('error', onPeerError);
+      conn.on('iceStateChanged', (st) => { ice = st; });
+      conn.on('error', (e) => { if (e?.type === 'negotiation-failed') fail(MSG_BLOCKED); });
+      conn.once('open', () => done());
+    });
   }
   send(obj) { if (this.conn?.open) this.conn.send(JSON.stringify(obj)); }
   close() { this.closed = true; this.peer?.destroy(); }
@@ -108,14 +151,27 @@ export class HostSession {
         conn.on('data', (d) => this.room?.onMessage(id, typeof d === 'string' ? d : ''));
         conn.on('close', () => { if (this.guests.delete(id)) this.room?.onDisconnect(id); });
       });
-      // keep the code registered if the matchmaking socket drops; live races are unaffected
-      this.peer.on('disconnected', () => { if (!this.stopped) this.peer.reconnect(); });
+      // Keep the code registered if the matchmaking socket drops (phone locked, app switched);
+      // live races are unaffected. Phones can freeze the page without a 'disconnected' event,
+      // so also check whenever the page comes back on screen.
+      const peer = this.peer;
+      this.revive = () => { if (!this.stopped && peer.disconnected && !peer.destroyed) peer.reconnect(); };
+      peer.on('disconnected', () => setTimeout(this.revive, 500));
+      peer.on('error', (e) => {
+        // the server may still hold the old socket for a moment after a drop: try again shortly
+        if (['unavailable-id', 'network', 'server-error', 'socket-error', 'socket-closed'].includes(e?.type)) setTimeout(this.revive, 3000);
+      });
+      this.onVisible = () => { if (document.visibilityState === 'visible') this.revive(); };
+      document.addEventListener('visibilitychange', this.onVisible);
+      addEventListener('online', this.revive);
     }
     this.room.onConnect('local');
     return local;
   }
   stop() {
     this.stopped = true;
+    if (this.onVisible) document.removeEventListener('visibilitychange', this.onVisible);
+    if (this.revive) removeEventListener('online', this.revive);
     this.room?.close();
     this.room = null;
     this.peer?.destroy();

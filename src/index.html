@@ -26,6 +26,8 @@
       <symbol id="i-uturn" viewBox="0 0 24 24"><path d="M7 20V9.500a4.5 4.5 0 0 1 9 0V17"/><path d="m12.5 13.5 3.5 3.5 3.5-3.500"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5 7.5 12l7 7"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.600l-1 1"/><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.600l1-1"/></symbol>
+      <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/></symbol>
+      <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4"/><path d="M20 9h-5V4"/><path d="M15 20v-5h5"/><path d="M4 15h5v5"/></symbol>
     </defs>
   </svg>
 
@@ -63,10 +65,15 @@
           <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-key"/></svg>
           <span class="tile-text"><span class="tile-title">Join with code</span><span class="tile-sub">Enter a friend’s room code</span></span>
         </button>
-        <button class="tile small" style="--c:var(--lemon);--t:var(--lemon-t)" data-nav data-go="howto">
-          <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-help"/></svg>
-          <span class="tile-text"><span class="tile-title">How to play</span></span>
-        </button>
+        <div class="menu-row">
+          <button class="tile small" style="--c:var(--lemon);--t:var(--lemon-t)" data-nav data-go="howto">
+            <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-help"/></svg>
+            <span class="tile-text"><span class="tile-title">How to play</span></span>
+          </button>
+          <button class="tile small fs-tile js-fs" style="--c:var(--lilac);--t:var(--lilac-t)" data-nav aria-label="Full screen" hidden>
+            <svg class="tile-ico fs-in" viewBox="0 0 24 24"><use href="#i-full"/></svg><svg class="tile-ico fs-out" viewBox="0 0 24 24"><use href="#i-shrink"/></svg>
+          </button>
+        </div>
       </nav>
       <aside class="racer-card" id="racer-card">
         <div class="card-label">Your racer</div>
@@ -148,8 +155,9 @@
         </div>
         <div class="course-chip" id="course-chip"></div>
         <div class="host-tools" id="host-tools">
-          <button class="btn" data-nav id="btn-course">Change course</button>
+          <div class="stepper cc"><span>Class</span><button class="step" data-nav id="lob-cc-minus" aria-label="Slower class">−</button><b id="lob-cc">100cc</b><button class="step" data-nav id="lob-cc-plus" aria-label="Faster class">+</button></div>
           <div class="stepper"><span>CPU</span><button class="step" data-nav id="lob-cpu-minus" aria-label="Fewer CPU racers">−</button><button class="step" data-nav id="lob-cpu-plus" aria-label="More CPU racers">+</button></div>
+          <button class="btn" data-nav id="btn-course">Change course</button>
         </div>
       </div>
       <ol class="entrants" id="entrants"></ol>
@@ -221,6 +229,7 @@
         <h2>Paused</h2>
         <p class="small" id="pause-note"></p>
         <button class="btn primary" data-nav id="btn-resume">Resume</button>
+        <button class="btn js-fs" data-nav hidden><svg class="ico fs-in" viewBox="0 0 24 24"><use href="#i-full"/></svg><svg class="ico fs-out" viewBox="0 0 24 24"><use href="#i-shrink"/></svg>Full screen</button>
         <button class="btn" data-nav id="btn-quit">Quit race</button>
       </div>
     </div>

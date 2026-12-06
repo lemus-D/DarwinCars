@@ -24,9 +24,15 @@ test/                race-host tests (npm test)
 The host's browser tab runs the race (`src/shared/room.js`). The free public PeerJS service only introduces
 browsers to each other using the room code; race data then goes directly browser-to-browser over WebRTC.
 
-- The host must keep the tab open and in front. Closing it ends the room.
-- Some strict networks (some school/office Wi-Fi, some mobile carriers) block direct WebRTC connections.
-  There is no relay (TURN) server, so those players can't join.
+- The host must keep the tab open and in front. Closing it ends the room. During online play the game asks the
+  phone to keep the screen on, and the room code re-registers when the host's page comes back on screen.
+- Some networks (many mobile carriers, some school/office Wi-Fi) block direct WebRTC connections. Those players
+  need a relay (TURN) server. The game falls back to PeerJS's free public relay, which is often overloaded.
+  For dependable play, add your own TURN server at build time:
+  `VITE_TURN_URLS="turn:host:80,turns:host:443" VITE_TURN_USERNAME=… VITE_TURN_CREDENTIAL=…` (on GitHub Pages,
+  as repository variables used by the build step).
+- When a join fails, the message says which case it was: the host's page didn't answer (keep it on screen), or
+  the two networks couldn't link up (needs a relay, or try the same Wi-Fi).
 - For a LAN party without internet: `npm run peer` on one computer, then open the game with `?peer=<that-computer's-ip>:9000`.
 
 ### Cheat protection and keeping everyone in sync

@@ -178,7 +178,51 @@ function stepAttract(dt, time) {
 }
 
 // ---------------------------------------------------------------- title + main menu
-$('#btn-press').onclick = () => { sound.unlock(); sfx.ok(); show('menu'); };
+$('#btn-press').onclick = () => { sound.unlock(); sfx.ok(); if (isTouch) enterFullscreen(); show('menu'); };
+
+// ---------------------------------------------------------------- full screen
+// Android/desktop browsers support the Fullscreen API. iPhone Safari doesn't (iPad does): there the
+// game goes full screen when added to the home screen (manifest display: fullscreen).
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const fsSupported = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPhone|iPod/.test(navigator.userAgent);
+async function enterFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    await screen.orientation?.lock?.('landscape').catch(() => {});
+  } catch { /* refused (not from a tap, or not allowed): stay windowed */ }
+}
+function exitFullscreen() { (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {}); }
+// one in the main menu, one in the pause panel
+const renderFs = () => $$('.js-fs').forEach((b) => {
+  const on = !!fsEl(), label = on ? 'Exit full screen' : 'Full screen';
+  b.hidden = standalone || (!fsSupported && !isIOS);
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-label', label);
+  if (b.querySelector('.lbl')) setLabel(b, label);
+});
+$$('.js-fs').forEach((b) => (b.onclick = () => {
+  sfx.ok();
+  if (fsEl()) exitFullscreen();
+  else if (fsSupported) enterFullscreen();
+  else toast('For full screen on iPhone: tap Share, then “Add to Home Screen”, and open DarwinCars from the new icon.', 7000);
+}));
+document.addEventListener('fullscreenchange', renderFs);
+document.addEventListener('webkitfullscreenchange', renderFs);
+renderFs();
+
+// ---------------------------------------------------------------- keep the screen on during online play
+// A phone that locks or dims puts the page to sleep, which drops the room (host) or the race (guest).
+let wakeLock = null;
+async function keepAwake(on) {
+  if (!on) { wakeLock?.release().catch(() => {}); wakeLock = null; return; }
+  if (wakeLock || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* not allowed */ }
+}
+document.addEventListener('visibilitychange', () => { if (S.mode === 'host' || S.mode === 'guest') keepAwake(true); });
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   sound.unlock(); sfx.ok();
   const go = b.dataset.go;
@@ -457,7 +501,7 @@ async function startSession(mode, code) {
       $('#join-status').classList.remove('error');
       $('#join-status').textContent = 'Connecting…';
       renderCode();
-      conn = await new GuestConn().open(code);
+      conn = await new GuestConn().open(code, { onStatus: (msg) => { $('#join-status').textContent = msg; } });
       S.code = code;
     } else {
       const host = new HostSession();
@@ -467,6 +511,7 @@ async function startSession(mode, code) {
       S.code = host.code || null;
     }
     S.mode = mode;
+    if (mode !== 'solo') keepAwake(true);
     attach(conn);
   } catch (e) {
     const msg = e?.message || String(e);
@@ -490,6 +535,7 @@ function leave() {
   Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, botNames: null });
   if (conn) { conn.onclose = null; conn.close(); }
   host?.stop();
+  keepAwake(false);
   endRace();
   show('menu');
 }
@@ -561,6 +607,16 @@ $('#btn-share').onclick = async () => {
   }
 };
 $('#btn-course').onclick = () => { sfx.ok(); S.courseMode = 'lobby'; course.trackId = S.lobby.trackId; course.laps = S.lobby.laps; if (S.lobby.cc) course.cc = S.lobby.cc; show('course'); };
+for (const [id, d] of [['#lob-cc-minus', -1], ['#lob-cc-plus', 1]]) $(id).onclick = () => {
+  const L = S.lobby;
+  if (!L) return;
+  const i = CLASSES.findIndex((c) => c.id === L.cc);
+  const n = CLASSES[Math.max(0, Math.min(CLASSES.length - 1, i + d))];
+  if (n.id === L.cc) return;
+  sfx.move();
+  course.cc = n.id; save();
+  S.conn?.send({ t: 'config', trackId: L.trackId, laps: L.laps, cc: n.id });
+};
 $('#lob-cpu-minus').onclick = () => { sfx.move(); S.conn?.send({ t: 'remove-bot' }); };
 $('#lob-cpu-plus').onclick = () => { sfx.move(); addBot(); };
 $('#btn-start').onclick = () => { sound.unlock(); sfx.ok(); S.conn?.send({ t: 'start' }); };
@@ -576,12 +632,16 @@ function renderLobby() {
   $('#btn-share').style.display = isHost ? '' : 'none';
   $('#course-chip').innerHTML = `<span>${esc(def.name)} · ${L.laps} lap${L.laps > 1 ? 's' : ''} · ${classById(L.cc).name}</span>`;
   $('#host-tools').style.display = isHost ? '' : 'none';
+  const cls = classById(L.cc);
+  if ($('#lob-cc').textContent !== cls.name) $('#lob-cc').textContent = cls.name;
+  $('#lob-cc-minus').disabled = cls.id === CLASSES[0].id;
+  $('#lob-cc-plus').disabled = cls.id === CLASSES[CLASSES.length - 1].id;
   $('#btn-start').style.display = isHost ? '' : 'none';
   const humans = L.players.filter((p) => !p.isBot).length;
   const racing = L.phase === 'race' || L.phase === 'countdown';
   $('#lobby-status').textContent = racing ? 'A race is on. You’ll join the next one.'
     : !isHost ? 'Waiting for the host to start…'
-      : humans === 1 ? 'Waiting for friends. You can start with CPU racers any time.' : '';
+      : humans === 1 ? 'Keep this screen open while friends join. Start any time to race CPUs.' : '';
 
   const ol = $('#entrants');
   const html = L.players.map((p, i) => {
@@ -838,6 +898,7 @@ function setPaused(on) {
   if (!R || !$('#results').classList.contains('hidden')) return;
   R.paused = on;
   $('#pause').classList.toggle('hidden', !on);
+  document.body.classList.toggle('paused', on);
   if (S.mode === 'solo' && S.host?.room) S.host.room.paused = on;
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
     ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
