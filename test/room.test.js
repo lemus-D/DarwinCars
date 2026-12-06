@@ -106,3 +106,137 @@ test('cutting across the grass earns no progress', () => {
   room.step();
   assert.ok(Math.abs(k.prog - prog) < 5, 'progress did not jump');
 });
+
+// ---------------------------------------------------------------- v4: kart, items, zones
+const racing = (opts = {}) => {
+  const h = harness();
+  h.join('a', 'Host');
+  if (opts.bots) for (let i = 0; i < opts.bots; i++) send(h.room, 'a', { t: 'add-bot' });
+  if (opts.track) send(h.room, 'a', { t: 'config', trackId: opts.track, laps: 1 });
+  send(h.room, 'a', { t: 'start' });
+  h.room.stopLoop();
+  h.run(4.1);
+  const R = h.room.race;
+  return { ...h, R, me: R.karts.get(h.room.clients.get('a')) };
+};
+
+test('kart field is validated, carried in the lobby and the race-start grid', () => {
+  const { room, inbox, last } = harness();
+  const join = (id, kart) => { room.onConnect(id); room.onMessage(id, JSON.stringify({ t: 'hello', v: PROTOCOL, name: id, character: 'pip', kart, skin: 'gold' })); };
+  join('a', 'comet'); join('b', 'not-a-kart');
+  const lobby = last('a', 'lobby');
+  assert.equal(lobby.players.find((p) => p.name === 'a').kart, 'comet');
+  assert.equal(lobby.players.find((p) => p.name === 'b').kart, 'buggy', 'bad kart falls back to the first kart');
+  send(room, 'b', { t: 'profile', name: 'b', character: 'pip', kart: 'tubby', skin: 'gold' });
+  assert.equal(last('a', 'lobby').players.find((p) => p.name === 'b').kart, 'tubby');
+  send(room, 'b', { t: 'profile', kart: { evil: 1 } });
+  assert.equal(last('a', 'lobby').players.find((p) => p.name === 'b').kart, 'tubby', 'junk is ignored');
+  send(room, 'a', { t: 'add-bot' });
+  assert.ok(last('a', 'lobby').players.find((p) => p.isBot).kart, 'bots get a kart');
+  send(room, 'a', { t: 'start' });
+  room.stopLoop();
+  const start = last('a', 'race-start');
+  assert.ok(start.grid.every((p) => typeof p.kart === 'string'));
+  const k = room.race.karts.get(room.clients.get('a'));
+  assert.equal(k.kart, 'comet');
+  assert.equal(k.stats.maxSpeed > 360, true);
+  assert.ok(PROTOCOL >= 3);
+});
+
+test('a bubble shield blocks one hit, then the next one lands', () => {
+  const { room, R, me } = racing();
+  me.shield = 8;
+  room.addHazard({ kind: 'oil', x: me.x, y: me.y, z: 0, vx: 0, vy: 0, owner: 'someone-else', life: 40 });
+  room.hazards();
+  assert.equal(me.spin, 0, 'not spun');
+  assert.equal(me.shield, 0, 'shield popped');
+  assert.ok(R.events.some((e) => e.e === 'block' && e.id === me.id));
+  assert.equal(R.hazards.size, 0);
+  room.addHazard({ kind: 'oil', x: me.x, y: me.y, z: 0, vx: 0, vy: 0, owner: 'someone-else', life: 40 });
+  room.hazards();
+  assert.ok(me.spin > 0, 'second hit spins');
+});
+
+test('airborne karts cannot be hit', () => {
+  const { room, R, me } = racing();
+  me.mode = 'air'; me.z = 100;
+  room.addHazard({ kind: 'zap', x: me.x, y: me.y, z: 14, vx: 0, vy: 0, owner: 'x', life: 2 });
+  room.hazards();
+  assert.equal(me.spin, 0);
+  assert.equal(R.hazards.size, 1);
+});
+
+test('all eight items work, and rolls only use items from the odds table', () => {
+  const { room, R, me, last, inbox } = racing({ bots: 2 });
+  let seq = 0;
+  const use = (item) => { me.item = item; me.rolling = 0; me.itemCooldown = 0; me.itemHeld = false; send(room, 'a', { t: 'in', i: [[++seq, 0, 8]] }); room.step(); send(room, 'a', { t: 'in', i: [[++seq, 0, 0]] }); room.step(); };
+  // put the human last so every item has someone ahead
+  for (const o of R.karts.values()) if (o !== me) o.prog = me.prog + 60;
+  use('bubble'); assert.ok(me.shield > 7);
+  me.shield = 0;
+  let n = R.hazardSeq; use('bee'); assert.ok(R.hazardSeq > n, 'a bee was launched');
+  n = R.hazardSeq; use('cloud'); assert.ok(R.hazardSeq > n, 'cloud summoned');
+  use('magnet'); assert.ok(me.magnet > 2 && me.boost > 0);
+  use('turbo'); assert.ok(me.boost > 1);
+  n = R.hazardSeq; use('oil'); assert.ok(R.hazardSeq > n, 'oil dropped');
+  n = R.hazardSeq; use('zap'); assert.ok(R.hazardSeq > n, 'zap fired');
+  const evs = new Set([...R.events, ...inbox.a.filter((m) => m.t === 'snap').flatMap((m) => m.ev)].map((e) => e.e));
+  for (const e of ['shield', 'bee', 'cloud', 'magnet', 'boost', 'zap']) assert.ok(evs.has(e), `event ${e}`);
+  // hazards go out as [id, kind, x, y, z]
+  room.snapshot();
+  const snap = last('a', 'snap');
+  assert.ok(snap.h.every((h) => h.length === 5 && typeof h[1] === 'string'));
+  assert.ok(snap.k[0].length > 0);
+  // rolls
+  const seen = new Set();
+  for (let i = 0; i < 400; i++) seen.add(room.rollItem(me));
+  for (const it of seen) assert.ok(['turbo', 'triple', 'oil', 'zap', 'bubble', 'bee', 'magnet', 'cloud'].includes(it));
+  me.prog = R.karts.size * 100 + 1e6; // leader: no rival items
+  for (let i = 0; i < 300; i++) assert.ok(!['bee', 'magnet', 'cloud', 'triple'].includes(room.rollItem(me)));
+});
+
+test('the bee spins the racer ahead and the cloud slows the leader', () => {
+  const { room, R, me } = racing({ bots: 1 });
+  const bot = [...R.karts.values()].find((k) => k !== me);
+  bot.prog = me.prog + 30;
+  room.addHazard({ kind: 'bee', x: bot.x - 60, y: bot.y, z: 24, vx: 0, vy: 0, owner: me.id, target: bot.id, life: 7 });
+  for (let i = 0; i < 60 && bot.spin <= 0; i++) { bot.speed = 0; room.hazards(); }
+  assert.ok(bot.spin > 0, 'bee hit');
+  bot.spin = 0; bot.slow = 0;
+  room.addHazard({ kind: 'cloud', x: bot.x, y: bot.y, z: 90, vx: 0, vy: 0, owner: me.id, target: bot.id, life: 4 });
+  room.hazards();
+  assert.ok(bot.slow > 0, 'cloud slows its target');
+});
+
+test('glide and splash events reach the host event queue, snapshots carry z and mode', () => {
+  const { room, R, me, last } = racing({ track: 'sky' });
+  const zone = R.track.zones[0];
+  const g = R.track.pts[zone.from + 2];
+  me.x = g[0]; me.y = g[1]; me.idx = zone.from - 2; me.prog = me.idx; me.angle = R.track.tangents[zone.from]; me.speed = 300;
+  room.step();
+  assert.ok(R.events.some((e) => e.e === 'glide' && e.id === me.id));
+  assert.equal(me.mode, 'air');
+  room.snapshot();
+  const row = last('a', 'snap').k.find((r) => r[0] === me.id);
+  assert.ok(row.includes(2), 'mode code in snapshot');
+});
+
+test('bots on every course finish and use their own stats', () => {
+  for (const id of ['meadow', 'canyon', 'frosty', 'neon', 'lagoon', 'sky']) {
+    const { room, R } = racing({ bots: 3, track: id });
+    const bots = [...R.karts.values()].filter((k) => k.isBot);
+    for (let s = 0; s < 80 / TICK && bots.some((b) => !b.finished); s++) room.step();
+    assert.ok(bots.every((b) => b.finished), `${id}: all bots finished`);
+    for (const b of bots) assert.equal(b.stats.maxSpeed > 300, true);
+  }
+});
+
+test('bot rubber banding: bots far behind the lead human get a boost, bots far ahead ease off', () => {
+  const { room, R, me } = racing({ bots: 2 });
+  const [b1, b2] = [...R.karts.values()].filter((k) => k.isBot);
+  me.prog += 200; // human far ahead of b1 and b2
+  b2.prog = me.prog + 200; // b2 far ahead of the human
+  room.step();
+  assert.ok(b1.ai.rubber > 1 && b1.ai.rubber <= 1.05);
+  assert.ok(b2.ai.rubber < 1 && b2.ai.rubber >= 0.95);
+});
