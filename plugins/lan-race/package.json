@@ -1,0 +1,16 @@
+{
+  "name": "capacitor-lan-race",
+  "version": "0.1.0",
+  "description": "Capacitor plugin: host and join local Wi-Fi game sessions (WebSocket server/client + Bonjour/NSD discovery).",
+  "main": "dist/esm/index.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/esm/index.d.ts",
+  "type": "module",
+  "files": ["android/src/main/", "android/build.gradle", "dist/", "ios/Sources", "Package.swift", "CapacitorLanRace.podspec"],
+  "license": "UNLICENSED",
+  "capacitor": {
+    "ios": { "src": "ios" },
+    "android": { "src": "android" }
+  },
+  "peerDependencies": { "@capacitor/core": ">=9.0.0" }
+}

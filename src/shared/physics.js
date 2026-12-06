@@ -1,4 +1,8 @@
-// Arcade kart handling + simple bot driver.
+// Arcade kart handling + bot driver. Shared by the race host (authoritative)
+// and by each phone (to predict its own kart between host updates).
+
+export const TICK = 1 / 60;
+const MAX_PROGRESS_STEP = 4;
 
 export const TUNE = {
   maxSpeed: 360,
@@ -29,6 +33,19 @@ export function makeKart(opts) {
   };
 }
 
+// Everything stepKart reads or writes, in a fixed order, for network snapshots.
+const FIELDS = ['x', 'y', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'driftDir', 'driftCharge'];
+export function packKart(k) {
+  const a = FIELDS.map((f) => Math.round(k[f] * 1000) / 1000);
+  a.push(k.drifting ? 1 : 0);
+  return a;
+}
+export function unpackKart(k, a) {
+  FIELDS.forEach((f, i) => { k[f] = a[i]; });
+  k.drifting = !!a[FIELDS.length];
+}
+export const PACK_LEN = FIELDS.length + 1;
+
 function angleDiff(a, b) {
   let d = a - b;
   while (d > Math.PI) d -= Math.PI * 2;
@@ -43,7 +60,9 @@ export function stepKart(k, input, dt, track) {
   let d = near.idx - k.idx;
   if (d < -track.N / 2) d += track.N;
   if (d > track.N / 2) d -= track.N;
-  k.prog += d;
+  // Anti-shortcut: a kart can't legitimately cover more than ~1 sample per tick,
+  // so a bigger jump (cutting across grass between two parts of the track) earns no progress.
+  if (Math.abs(d) <= MAX_PROGRESS_STEP) k.prog += d;
   k.idx = near.idx;
   k.offroad = near.dist > track.half;
 
@@ -114,22 +133,6 @@ export function stepKart(k, input, dt, track) {
   k.lap = Math.floor(k.prog / track.N) + 1;
 }
 
-// push a locally simulated kart out of another kart
-export function bump(k, other) {
-  const dx = k.x - other.x, dy = k.y - other.y;
-  const dist = Math.hypot(dx, dy);
-  const min = TUNE.kartRadius * 2;
-  if (dist > 0 && dist < min) {
-    const nx = dx / dist, ny = dy / dist;
-    const push = (min - dist) * 0.6;
-    k.x += nx * push; k.y += ny * push;
-    k.vx += nx * 90; k.vy += ny * 90;
-    k.speed *= 0.92;
-    return true;
-  }
-  return false;
-}
-
 // bot: aim at a point ahead on the centerline
 export function botInput(k, track, time) {
   const look = 7 + Math.floor(Math.abs(k.speed) / 40);
@@ -146,4 +149,32 @@ export function botInput(k, track, time) {
   const sharp = Math.abs(angleDiff(far, track.tangents[k.idx]));
   const brake = sharp > 1.4 && k.speed > 240;
   return { steer, gas: !brake, brake, drift: false };
+}
+
+// Boost pads: shared so the host and the predicting phone agree.
+export function trackEffects(k, track) {
+  for (const p of track.boostPads) {
+    if (Math.hypot(k.x - p.x, k.y - p.y) < track.half * 0.45) {
+      const fresh = k.boost < 0.5;
+      k.boost = Math.max(k.boost, 0.8);
+      if (fresh) return 'pad';
+    }
+  }
+  return null;
+}
+
+// Push two overlapping karts apart (host only).
+export function collide(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  const dist = Math.hypot(dx, dy);
+  const min = TUNE.kartRadius * 2;
+  if (dist <= 0 || dist >= min) return false;
+  const nx = dx / dist, ny = dy / dist;
+  const push = (min - dist) / 2;
+  a.x += nx * push; a.y += ny * push;
+  b.x -= nx * push; b.y -= ny * push;
+  a.vx += nx * 70; a.vy += ny * 70;
+  b.vx -= nx * 70; b.vy -= ny * 70;
+  a.speed *= 0.95; b.speed *= 0.95;
+  return true;
 }

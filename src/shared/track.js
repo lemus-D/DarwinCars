@@ -104,17 +104,11 @@ export function buildTrack(def) {
     return { x: pts[i][0] - Math.sin(a) * lat * half, y: pts[i][1] + Math.cos(a) * lat * half, angle: a, idx: i };
   };
 
-  // road path (centerline) for rendering
-  const path = new Path2D();
-  pts.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
-  path.closePath();
-  track.path = path;
-
   // boost pads and item boxes
   track.boostPads = (def.boostPads || []).map((f) => track.at(f, 0));
   track.itemBoxes = [];
   (def.itemRows || []).forEach((f) => {
-    for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...track.at(f, lat), active: true, respawnAt: 0 });
+    for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...track.at(f, lat), i: track.itemBoxes.length });
   });
 
   // scenery: seeded so every phone sees the same world
