@@ -1,0 +1,16 @@
+{
+  "name": "DarwinCars",
+  "short_name": "DarwinCars",
+  "description": "Cartoon kart racing. Race friends on phones and computers with a room code.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#161a2e",
+  "theme_color": "#161a2e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -5,5 +5,5 @@
 import { PeerServer } from 'peer';
 
 const port = Number(process.env.PORT) || 9000;
-PeerServer({ port, path: '/', allow_discovery: false });
+PeerServer({ port, host: process.env.HOST || '0.0.0.0', path: '/', allow_discovery: false });
 console.log(`DarwinCars matchmaking server on :${port}  (open the game with ?peer=<ip>:${port})`);

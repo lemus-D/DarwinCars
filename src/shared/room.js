@@ -216,6 +216,7 @@ export class Room {
       const now = Date.now();
       this.acc += Math.min(0.25, (now - this.lastTime) / 1000);
       this.lastTime = now;
+      if (this.paused) { this.acc = 0; return; } // solo races can pause; online races never do
       while (this.acc >= TICK && this.timer) { this.acc -= TICK; this.step(); }
     }, 1000 * TICK / 2);
   }

@@ -89,11 +89,12 @@ export class RaceView {
     this.drawHazards(hazards, time);
     this.world.update(time, inactiveBoxes);
     this.particles.update(dt);
-    if (me) this.updateCamera(dt, me);
+    if (me) this.updateCamera(dt, me, time);
     this.renderer.render(this.scene, this.camera);
   }
 
-  updateCamera(dt, me) {
+  updateCamera(dt, me, time = 0) {
+    if (this.attract) return this.attractCamera(dt, me, time);
     // the camera follows a smoothed heading so drifts swing the view a little
     if (!this.cam) this.cam = { a: me.angle, x: me.x, y: me.y };
     let da = me.angle - this.cam.a; da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -106,6 +107,20 @@ export class RaceView {
     const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Menu backdrop: a slow, low side shot that swings around a kart. */
+  attractCamera(dt, me, time) {
+    if (!this.cam) this.cam = { a: me.angle, x: me.x, y: me.y };
+    let da = me.angle - this.cam.a; da = Math.atan2(Math.sin(da), Math.cos(da));
+    this.cam.a += da * Math.min(1, dt * 1.5);
+    this.cam.x += (me.x - this.cam.x) * Math.min(1, dt * 6);
+    this.cam.y += (me.y - this.cam.y) * Math.min(1, dt * 6);
+    const orbit = this.cam.a + 2.3 + Math.sin(time * 0.12) * 0.9;
+    const dist = 190 + Math.sin(time * 0.21) * 40;
+    this.camera.position.set(this.cam.x + Math.cos(orbit) * dist, 100 + Math.sin(time * 0.17) * 20, this.cam.y + Math.sin(orbit) * dist);
+    this.camera.lookAt(this.cam.x + Math.cos(this.cam.a) * 40, 14, this.cam.y + Math.sin(this.cam.a) * 40);
+    if (this.camera.fov !== this.baseFov) { this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix(); }
   }
 
   drawHazards(list, time) {

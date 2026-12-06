@@ -1,76 +1,75 @@
 # DarwinCars
 
-Cartoony 3D kart racer for iPhone and Android, played over local Wi‑Fi.
-One phone hosts, everyone else on the same Wi‑Fi joins. No internet or accounts needed.
+Cartoony 3D kart racer that runs in the browser on phones and computers. Race the CPU, or race
+friends anywhere with a 4-letter room code. No install, no accounts, no app store.
 
-## One codebase, two apps
+## Code layout
 
 ```
-src/                 the whole game (JavaScript) — used by iOS, Android and the web build
+src/
+  index.html, style.css, main.js   screens, menus, HUD, touch/keyboard/controller input
   shared/            game rules: tracks, kart physics, the race host (room.js)
   game/race.js       client side: sends inputs, predicts your kart, smooths other karts
-  render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera
-  net/net.js         host / join / practice connections
-plugins/lan-race/    Capacitor plugin — the ONLY platform-specific code
-  ios/               Swift  (Network.framework: WebSocket server/client, Bonjour)
-  android/           Java   (Java-WebSocket + NsdManager)
-android/, ios/       generated native shells (Capacitor); open in Android Studio / Xcode
-server/dev-server.js desktop host running the same race host, for development
+  render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera, menu turntable
+  net/net.js         room codes, host / join connections (PeerJS / WebRTC)
+  ui/                sound effects, item icons
+  public/            icons and web-app manifest
+server/peer-server.js  optional self-hosted matchmaking server (offline LAN parties, tests)
 test/                race-host tests (npm test)
+.github/workflows/pages.yml  build + deploy to GitHub Pages
 ```
 
-Capacitor wraps the same web build into both apps. The plugin gives JavaScript one API on both platforms:
-`startServer`, `broadcast`, `sendTo`, `startDiscovery` (`hostFound` events), `connect`, `send`, `getLocalAddresses`.
+## How online play works
 
-## Cheat protection and keeping phones in sync
+The host's browser tab runs the race (`src/shared/room.js`). The free public PeerJS service only introduces
+browsers to each other using the room code; race data then goes directly browser-to-browser over WebRTC.
 
-The hosting phone runs the official simulation (`src/shared/room.js`). Guests send **only button presses**; the host
-moves every kart, hands out and fires items, detects hits, counts laps and decides the results, then sends snapshots
-to every phone 20 times a second. So:
+- The host must keep the tab open and in front. Closing it ends the room.
+- Some strict networks (some school/office Wi-Fi, some mobile carriers) block direct WebRTC connections.
+  There is no relay (TURN) server, so those players can't join.
+- For a LAN party without internet: `npm run peer` on one computer, then open the game with `?peer=<that-computer's-ip>:9000`.
 
-- every phone shows the same race and the same results;
-- a guest can't teleport, speed-hack, fake a lap or finish, or use an item they don't hold;
-- inputs are range-checked and rate-limited; old/replayed inputs are ignored;
-- cutting across the grass between two parts of the track earns no lap progress;
-- only the host can change settings or start races.
+### Cheat protection and keeping everyone in sync
 
+Guests send **only button presses**. The host moves every kart, hands out and fires items, detects hits, counts laps and
+decides results, then sends snapshots 20 times a second. So every screen shows the same race and results, and a guest can't
+teleport, speed-hack, fake a lap or finish, or use an item they don't hold. Inputs are range-checked and rate-limited, old
+inputs are ignored, cutting across the grass earns no lap progress, and only the host can change settings or start.
 Your own kart is predicted locally so steering feels instant, then corrected to the host's answer.
-Other karts are drawn ~0.1 s in the past, smoothly interpolated between snapshots.
 
-Limits: the hosting phone itself is trusted (it runs the rules). If the host leaves, the session ends.
+Limit: the host's browser is trusted (it runs the rules).
 
 ## Build and run
 
-Needs Node 24+ (Capacitor CLI requirement).
+Node 20+.
 
 ```
 npm install
-npm test                 # race-host tests
-npm run build            # web build -> dist/
+npm run dev        # dev server with hot reload
+npm test           # race-host tests
+npm run build      # -> dist/
+npm run preview    # serve dist/ on your network
 ```
 
-**Android:** install Android Studio, then `npm run android` (builds, syncs, opens Android Studio) and press Run.
-Command line: `npm run sync && cd android && ./gradlew assembleDebug`.
+Add `?autopilot` to the URL to have your kart drive itself (testing aid).
 
-**iOS:** on a Mac with Xcode 16+, `npm run ios`, pick your Team under Signing & Capabilities, press Run.
-iOS will ask for **Local Network** permission the first time you host or join — it is required.
+### Publish on GitHub Pages
 
-**Browser / desktop (development):** `npm start` builds and runs a host on port 7777; open the printed
-address in phone browsers on the same Wi‑Fi and tap **Join race**. Add `?autopilot` to the URL to have your kart drive itself.
+`.github/workflows/pages.yml` builds and deploys on every push to `main`. One-time setup: repo **Settings → Pages →
+Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/`.
 
-## Playing
+## Controls
 
-- **Host race** — your phone becomes the host. Pick track, laps (1–5), bots, then Start.
-- **Join race** — races on your Wi‑Fi are listed automatically; or type the address shown on the host's lobby screen.
-- **Practice vs bots** — offline race on your own phone.
+| Touch | Keyboard | Controller | |
+|---|---|---|---|
+| automatic | ↑ / W | A | Accelerate |
+| drag on the left half | ← → / A D | stick / d-pad | Steer |
+| DRIFT (hold through a turn) | Space / Shift | R / RT | Drift; release for a blue, then orange mini-turbo |
+| item button | E / Q / X | L / LT | Use item |
+| BRAKE | ↓ / S | B | Brake / reverse |
+| ⏸ | Esc / P | Start | Pause |
 
-| Phone | Keyboard | |
-|---|---|---|
-| automatic | ↑ / W | Accelerate |
-| ◀ ▶ | ← → / A D | Steer |
-| DRIFT (hold through a turn) | Space | Drift; release for a blue, then orange mini-turbo |
-| ITEM | E / Enter | Use item |
-| BRAKE | ↓ / S | Brake / reverse |
+Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
 
-Content: 8 original racers (fox, panda, frog, robot, penguin, dino, cat, owl), 10 kart paints, 4 tracks
+Content: 8 original racers (fox, panda, frog, robot, penguin, dino, cat, owl), 10 kart paints, 4 courses
 (Sunny Meadow, Dusty Canyon, Frosty Peaks, Neon City), items (Turbo, Triple Turbo, Oil Slick, Zap Orb), boost pads.
