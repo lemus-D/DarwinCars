@@ -80,6 +80,8 @@ window.shot = (spec) => {
   return true;
 };
 window.info = () => ({ N: track.N, zones: track.zones, buildMs, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries });
+window.landmarks = () => world.landmarks;
+window.look = (m, dist = 500, up = 260, ang = 0.6) => { camera.fov = 55; camera.updateProjectionMatrix(); camera.position.set(m.x + Math.cos(ang) * dist, up, m.z + Math.sin(ang) * dist); camera.lookAt(m.x, up * 0.35, m.z); world.update(3, new Set()); renderer.render(world.scene, camera); };
 window.stats = () => {
   const rows = []; let total = 0;
   world.scene.traverse((o) => { if (o.isMesh || o.isPoints) { const g = o.geometry; const n = (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); total += n; rows.push([Math.round(n), o.type, o.material.type, g.attributes.position.count]); } });
