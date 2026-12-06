@@ -487,10 +487,20 @@ export class Room {
     const R = this.race;
     if (!R || this.phase === 'results') return;
     this.snapshot();
-    const standings = this.standingsOrder().map((k, i) => ({
-      id: k.id, name: k.name, character: k.character, kart: k.kart, skin: k.skin,
-      place: i + 1, time: k.finished ? k.finishTime : null,
-    }));
+    // CPU racers still on track get a projected time from their pace so far (no wall of "DNF" when you win);
+    // humans who didn't finish keep null.
+    const nowMs = R.raceTick * TICK * 1000;
+    let prev = 0;
+    const standings = this.standingsOrder().map((k, i) => {
+      let time = k.finished ? k.finishTime : null;
+      if (time == null && k.isBot && nowMs > 0) {
+        const done = k.prog + 8; // prog starts a few samples behind the line
+        const pace = Math.max(1, done) / nowMs;
+        time = Math.max(prev + 120, Math.round(nowMs + Math.max(0, R.laps * R.track.N - k.prog) / pace));
+      }
+      if (time != null) prev = time;
+      return { id: k.id, name: k.name, character: k.character, kart: k.kart, skin: k.skin, place: i + 1, time };
+    });
     this.phase = 'results';
     this.stopLoop();
     this.broadcast({ t: 'results', standings });

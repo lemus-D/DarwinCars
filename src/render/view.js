@@ -69,7 +69,10 @@ export class RaceView {
     for (const k of karts) {
       const m = this.kartModel(k);
       seen.add(k.id);
-      m.position.set(k.x, k.z || 0, k.y);
+      // launch ramps raise the road surface; airborne karts already carry their height in z
+      const ground = k.mode === 'air' ? 0 : (this.world?.heightAt?.(k.x, k.y) || 0);
+      k.z = (k.z || 0) + ground;
+      m.position.set(k.x, k.z, k.y);
       m.rotation.y = -k.angle;
       // steering pose is inferred from turn rate for remote karts
       const prev = m.userData.prevAngle ?? k.angle;
@@ -78,9 +81,13 @@ export class RaceView {
       const steerTarget = k.isMe && k.steerInput !== undefined ? k.steerInput : Math.max(-1, Math.min(1, turn / (dt || 0.016) / 2.5));
       k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * Math.min(1, dt * 12);
       poseKart(m, k, dt, time);
-      setDetail(m, Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z) > 250);
+      const camDist = Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z);
+      setDetail(m, camDist > 250);
+      // other karts passing right under the chase camera would fill the screen: hide them there
+      if (!k.isMe && me && !this.attract) m.visible = camDist > (m.visible ? 95 : 115);
       // name tags only for karts that aren't right in front of the camera
-      if (m.userData.tag && me) m.userData.tag.visible = Math.hypot(k.x - me.x, k.y - me.y) > 140;
+      // (also hidden when the kart is close to the camera, e.g. right behind me, where the tag would fill the screen)
+      if (m.userData.tag && me) m.userData.tag.visible = Math.hypot(k.x - me.x, k.y - me.y) > 140 && Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z) > 230;
       const mode = k.mode || 'road';
       const was = m.userData.prevMode || mode;
       m.userData.prevMode = mode;
@@ -125,10 +132,13 @@ export class RaceView {
     this.cam.y += (me.y - this.cam.y) * Math.min(1, dt * 20);
     // while gliding the camera eases up and back so the landing stays in view
     this.airLift += ((me.mode === 'air' ? 1 : 0) - this.airLift) * Math.min(1, dt * (me.mode === 'air' ? 1.8 : 2.6));
-    const lift = this.airLift * this.airLift * (3 - 2 * this.airLift), gz = me.z || 0;
+    const lift = this.airLift * this.airLift * (3 - 2 * this.airLift);
+    // follow the kart's height (glides, ramps) so it stays in the same spot on screen
+    this.camZ = (this.camZ ?? 0) + ((me.z || 0) - (this.camZ ?? 0)) * Math.min(1, dt * 6);
+    const gz = this.camZ;
     const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a), back = CAM.back + lift * 26;
-    this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 42 + gz * 0.35, this.cam.y - fy * back);
-    this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 20), CAM.lookY + gz * 0.2 - lift * 4, this.cam.y + fy * (CAM.ahead + lift * 20));
+    this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 30 + gz, this.cam.y - fy * back);
+    this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 20), CAM.lookY + gz - lift * 6, this.cam.y + fy * (CAM.ahead + lift * 20));
     const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0) + lift * 4;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
     this.camera.updateProjectionMatrix();
