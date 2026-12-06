@@ -71,5 +71,16 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 
 Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
 
-Content: 8 original racers (fox, panda, frog, robot, penguin, dino, cat, owl), 10 kart paints, 4 courses
-(Sunny Meadow, Dusty Canyon, Frosty Peaks, Neon City), items (Turbo, Triple Turbo, Oil Slick, Zap Orb), boost pads.
+Content: 10 racers in three weight classes, 4 kart bodies, 10 paints, 6 courses (Sunny Meadow, Dusty Canyon, Frosty Peaks,
+Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 8 items, boost pads.
+
+Engine classes (picked on the course screen, by the host for online rooms):
+
+| Class | Kart speed | CPU racers |
+|---|---|---|
+| 50cc | 86% | Relaxed: wander a little, never drift, slow to use items |
+| 100cc | 100% | Standard: drift through the sharpest bends |
+| 150cc | 115% | Take the inside line, drift most corners, quick with items |
+| 200cc | 130% | Near-perfect lines, drift for mini-turbos, react fast |
+
+Glides last about 3 to 5 seconds. You can steer the whole way; a light assist keeps the glider over the gap so it lands on the road.

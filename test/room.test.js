@@ -240,3 +240,21 @@ test('bot rubber banding: bots far behind the lead human get a boost, bots far a
   assert.ok(b1.ai.rubber > 1 && b1.ai.rubber <= 1.05);
   assert.ok(b2.ai.rubber < 1 && b2.ai.rubber >= 0.95);
 });
+
+test('engine class: host picks it, it reaches every kart and the grid, guests and bad values are ignored', () => {
+  const { room, join, last } = harness();
+  join('a', 'Host'); join('b', 'Guest');
+  send(room, 'b', { t: 'config', cc: 200 });
+  assert.equal(room.cc, 100, 'guest cannot change the class');
+  send(room, 'a', { t: 'config', cc: 77 });
+  assert.equal(room.cc, 100, 'unknown class ignored');
+  send(room, 'a', { t: 'config', cc: 150 });
+  assert.equal(last('b', 'lobby').cc, 150);
+  send(room, 'a', { t: 'add-bot', name: 'Zoomer' });
+  send(room, 'a', { t: 'start' });
+  room.stopLoop();
+  assert.equal(last('b', 'race-start').cc, 150);
+  for (const k of room.race.karts.values()) assert.equal(k.stats.cls, 1.15);
+  const bot = [...room.race.karts.values()].find((k) => k.isBot);
+  assert.equal(bot.ai.level, 2);
+});

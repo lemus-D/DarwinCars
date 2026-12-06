@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { PAL, PASTELS, tex, proto, swarm, mainMat, mulberry } from './kit.js';
 import { ribbonGeo, waterTextures } from './base.js';
 import { bunting } from './dressing.js';
+import { RAMP_H, glideHeight } from '../../shared/track.js';
 
 const TAU = Math.PI * 2;
 
@@ -108,7 +109,7 @@ export function glideZone(ctx, look, B, anim, shared) {
   const lm = new THREE.MeshBasicMaterial({ map: land });
   const rings = [];
   for (const z of ctx.glide) {
-    const n = 10, a = z.from - n, H = 22;
+    const n = 10, a = z.from - n, H = RAMP_H;
     // launch ramp: top surface + coloured body
     const pos = [], uv = [], col = [], idx = [], bpos = [], bcol = [], bidx = [];
     const C = new THREE.Color();
@@ -164,10 +165,9 @@ export function glideZone(ctx, look, B, anim, shared) {
     }
     bunting(ctx, B, z.to + 3, { h: 96, sag: 12, n: 15 });
     // boost rings
-    const peak = z.peak || 100;
-    for (const t of [0.22, 0.5, 0.78]) {
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
       const i = Math.round(z.from + (z.to - z.from) * t), f = ctx.frame(i, 0);
-      rings.push({ x: f.x, y: 4 * peak * t * (1 - t) * 0.92 + 14, z: f.z, ry: Math.PI / 2 - f.a, color: PASTELS[(rings.length * 2) % 6], ph: rings.length * 1.3 });
+      rings.push({ x: f.x, y: glideHeight(z, t) + 14, z: f.z, ry: Math.PI / 2 - f.a, color: PASTELS[(rings.length * 2) % 6], ph: rings.length * 1.3 });
     }
   }
   if (rings.length) {

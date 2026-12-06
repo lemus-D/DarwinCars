@@ -222,11 +222,19 @@ export function poseKart(model, k, dt, time) {
   const bounce = sp > 20 ? Math.min(1, sp / 220) * 0.9 : 0;
   let y = Math.abs(Math.sin(time * 22 + ph)) * bounce;
   y += wt * (1.6 + Math.sin(time * 2.6 + ph) * 1.0);
-  y += at * Math.sin(time * 3.1 + ph) * 1.1;
+  y += at * Math.sin(time * 1.6 + ph) * 2.4; // slow float on the wind
   u.body.position.y = y;
   const drift = k.drifting ? (k.driftDir || 0) : 0;
-  u.body.rotation.x = -steer * 0.08 - drift * 0.12 + wt * Math.sin(time * 1.9 + ph) * 0.05;
-  u.body.rotation.z = wt * Math.cos(time * 2.3 + ph) * 0.035 + at * (0.1 + Math.sin(time * 2.2) * 0.03) + (k.boost > 0 ? 0.05 : 0);
+  // gliding: bank into turns like a hang glider and pitch with the climb / descent
+  if (dt > 0) {
+    const vz = (k.z - (u.prevZ ?? k.z)) / dt;
+    u.vz = approach(u.vz || 0, mode === 'air' ? vz : 0, 4, dt);
+  }
+  u.prevZ = k.z || 0;
+  u.bank = dt > 0 ? approach(u.bank || 0, at * steer * 0.42, 3, dt) : 0; // +x is forward, +z is right: positive roll dips the right side
+  const pitch = at * clamp((u.vz || 0) / 700, -0.16, 0.22);
+  u.body.rotation.x = -steer * 0.08 * (1 - at) - drift * 0.12 + wt * Math.sin(time * 1.9 + ph) * 0.05 + u.bank;
+  u.body.rotation.z = wt * Math.cos(time * 2.3 + ph) * 0.035 + at * (0.05 + Math.sin(time * 1.4 + ph) * 0.025) + pitch + (k.boost > 0 ? 0.05 : 0);
   let yaw = drift * 0.35;
   if (k.spin > 0) yaw += k.spin * 14;
   u.body.rotation.y = -yaw;

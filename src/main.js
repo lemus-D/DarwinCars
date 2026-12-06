@@ -1,5 +1,5 @@
 import './style.css';
-import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, BOT_NAMES, byId } from './shared/data.js';
+import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, BOT_NAMES, CLASSES, DEFAULT_CC, classById, byId } from './shared/data.js';
 import { buildTrack } from './shared/track.js';
 import { PROTOCOL } from './shared/room.js';
 import { TICK, kartStats, makeKart, stepKart, botInput, trackEffects, collide } from './shared/physics.js';
@@ -35,7 +35,7 @@ const profile = {
   kart: valid(KARTS, saved.kart) ? saved.kart : KARTS[0].id,
   skin: valid(SKINS, saved.skin) ? saved.skin : pick(SKINS),
 };
-const course = { trackId: valid(TRACKS, saved.trackId) ? saved.trackId : TRACKS[0].id, laps: saved.laps || 3, cpus: saved.cpus ?? 5 };
+const course = { trackId: valid(TRACKS, saved.trackId) ? saved.trackId : TRACKS[0].id, laps: saved.laps || 3, cpus: saved.cpus ?? 5, cc: valid(CLASSES, saved.cc) ? saved.cc : DEFAULT_CC };
 const save = () => localStorage.setItem('darwincars.profile', JSON.stringify({ ...profile, ...course }));
 const displayName = () => profile.name.trim() || byId(CHARACTERS, profile.character).name;
 
@@ -141,6 +141,7 @@ document.addEventListener('click', (e) => {
 
 // ---------------------------------------------------------------- menu backdrop: CPU karts lapping a course
 const view = new RaceView($('#world'));
+if (import.meta.env.DEV) window.__dc = { S, view }; // dev-server only: lets test scripts reach the race
 view.resize();
 let attract = null;
 function startAttract() {
@@ -385,7 +386,11 @@ function renderCourse() {
     : '<span class="badge plain">Classic road</span>';
   $('#course-map').style.setProperty('--c', courseTint(def));
   requestAnimationFrame(() => drawCourse($('#course-map'), def.id, { pad: 1.08 }));
-  for (const [id, v] of [['#laps', course.laps], ['#cpus', course.cpus]]) {
+  const cls = classById(course.cc);
+  $('#cc-blurb').textContent = cls.blurb;
+  $('#cc-minus').disabled = cls.id === CLASSES[0].id;
+  $('#cc-plus').disabled = cls.id === CLASSES[CLASSES.length - 1].id;
+  for (const [id, v] of [['#laps', course.laps], ['#cpus', course.cpus], ['#cc', cls.name]]) {
     const el = $(id);
     if (el.textContent !== String(v)) { el.textContent = v; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
   }
@@ -398,12 +403,17 @@ const stepper = (id, key, min, max, d) => ($(id).onclick = () => {
 });
 stepper('#laps-minus', 'laps', 1, 5, -1); stepper('#laps-plus', 'laps', 1, 5, 1);
 stepper('#cpu-minus', 'cpus', 0, 7, -1); stepper('#cpu-plus', 'cpus', 0, 7, 1);
+for (const [id, d] of [['#cc-minus', -1], ['#cc-plus', 1]]) $(id).onclick = () => {
+  const i = CLASSES.findIndex((c) => c.id === course.cc);
+  const n = CLASSES[Math.max(0, Math.min(CLASSES.length - 1, i + d))];
+  if (n.id !== course.cc) { course.cc = n.id; save(); sfx.move(); renderCourse(); }
+};
 $('#course-ok').onclick = () => {
   sound.unlock(); sfx.ok();
   if (S.courseMode === 'solo') startSession('solo');
   else if (S.courseMode === 'host') startSession('host');
   else {
-    S.conn?.send({ t: 'config', trackId: course.trackId, laps: course.laps });
+    S.conn?.send({ t: 'config', trackId: course.trackId, laps: course.laps, cc: course.cc });
     if (S.mode === 'solo') S.conn?.send({ t: 'start' }); else show('lobby');
   }
 };
@@ -498,7 +508,7 @@ function onMessage(m) {
     case 'welcome':
       S.myId = m.id;
       if (S.mode !== 'guest') {
-        S.conn.send({ t: 'config', trackId: course.trackId, laps: course.laps });
+        S.conn.send({ t: 'config', trackId: course.trackId, laps: course.laps, cc: course.cc });
         for (let i = 0; i < course.cpus; i++) addBot();
       }
       if (S.mode === 'solo') S.conn.send({ t: 'start' });
@@ -550,7 +560,7 @@ $('#btn-share').onclick = async () => {
     if (e?.name !== 'AbortError') toast(url, 6000);
   }
 };
-$('#btn-course').onclick = () => { sfx.ok(); S.courseMode = 'lobby'; course.trackId = S.lobby.trackId; course.laps = S.lobby.laps; show('course'); };
+$('#btn-course').onclick = () => { sfx.ok(); S.courseMode = 'lobby'; course.trackId = S.lobby.trackId; course.laps = S.lobby.laps; if (S.lobby.cc) course.cc = S.lobby.cc; show('course'); };
 $('#lob-cpu-minus').onclick = () => { sfx.move(); S.conn?.send({ t: 'remove-bot' }); };
 $('#lob-cpu-plus').onclick = () => { sfx.move(); addBot(); };
 $('#btn-start').onclick = () => { sound.unlock(); sfx.ok(); S.conn?.send({ t: 'start' }); };
@@ -564,7 +574,7 @@ function renderLobby() {
   $('#code-card').style.display = S.code ? '' : 'none';
   $('#big-code').innerHTML = [...(S.code || '····')].map((c, i) => `<i style="animation-delay:${i * 60}ms">${esc(c)}</i>`).join('');
   $('#btn-share').style.display = isHost ? '' : 'none';
-  $('#course-chip').innerHTML = `<span>${esc(def.name)} · ${L.laps} lap${L.laps > 1 ? 's' : ''}</span>`;
+  $('#course-chip').innerHTML = `<span>${esc(def.name)} · ${L.laps} lap${L.laps > 1 ? 's' : ''} · ${classById(L.cc).name}</span>`;
   $('#host-tools').style.display = isHost ? '' : 'none';
   $('#btn-start').style.display = isHost ? '' : 'none';
   const humans = L.players.filter((p) => !p.isBot).length;
@@ -592,8 +602,8 @@ function startRace(m) {
   stopAttract();
   const track = getTrack(m.trackId);
   view.load(track);
-  const client = new RaceClient({ myId: S.myId, track, laps: m.laps, grid: m.grid, send: (o) => S.conn?.send(o) });
-  S.race = { client, track, laps: m.laps, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false };
+  const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
+  S.race = { client, track, laps: m.laps, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false };
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
   setBanner('');
@@ -955,7 +965,7 @@ function frame(now) {
   const me = karts.find((k) => k.isMe);
   if (me) me.steerInput = R.steer;
   view.render(R.paused ? 0 : dt, time, karts, me, R.client.hazards, R.client.inactiveBoxes);
-  if (me && !R.paused) sound.engine(Math.abs(me.speed) / 360, me.boost > 0);
+  if (me && !R.paused) sound.engine(Math.abs(me.speed) / (360 * (R.speedMul || 1)), me.boost > 0);
   updateHud(R, now);
   drawMinimap(karts);
 }

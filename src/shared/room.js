@@ -3,11 +3,11 @@
 // item, hit, lap and finish, then broadcasts snapshots. That keeps every phone in
 // agreement and makes the usual cheats (teleporting, speed hacks, fake laps or
 // finishes, spawning items you don't have) impossible for guests.
-import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, byId } from './data.js';
+import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './data.js';
 import { buildTrack } from './track.js';
-import { TICK, makeKart, stepKart, packKart, botInput, trackEffects, collide } from './physics.js';
+import { TICK, makeKart, stepKart, packKart, botInput, botProfile, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
@@ -19,7 +19,6 @@ const SHIELD_TIME = 8; // seconds a bubble lasts
 const MAGNET_TIME = 2.5;
 const CLOUD_TIME = 4;
 const BEE_SPEED = 560;
-const RUBBER_MAX = 0.05; // bots far from the lead human speed up / ease off by up to 5%
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -44,6 +43,7 @@ export class Room {
     this.phase = 'lobby'; // lobby | countdown | race | results
     this.trackId = TRACKS[0].id;
     this.laps = 3;
+    this.cc = DEFAULT_CC;
     this.nextId = 1;
     this.race = null;
     this.timer = null;
@@ -78,6 +78,7 @@ export class Room {
         if (!isHost || !this.idle()) return;
         if (validId(TRACKS, m.trackId)) this.trackId = m.trackId;
         if (Number.isInteger(m.laps)) this.laps = Math.max(1, Math.min(5, m.laps));
+        if (CLASSES.some((c) => c.id === m.cc)) this.cc = m.cc;
         return this.sendLobby();
       case 'add-bot': {
         if (!isHost || !this.idle() || this.players.size >= MAX_PLAYERS) return;
@@ -163,7 +164,7 @@ export class Room {
 
   sendLobby() {
     this.broadcast({
-      t: 'lobby', hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps,
+      t: 'lobby', hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps, cc: this.cc,
       players: [...this.players.values()].map((p) => this.publicPlayer(p)),
     });
   }
@@ -179,7 +180,7 @@ export class Room {
     order.forEach((id, slot) => {
       const p = this.players.get(id);
       const g = track.gridSlot(slot);
-      const k = makeKart({ ...p, x: g.x, y: g.y, angle: g.angle, idx: g.idx, isBot: p.isBot });
+      const k = makeKart({ ...p, cc: this.cc, x: g.x, y: g.y, angle: g.angle, idx: g.idx, isBot: p.isBot });
       k.prog = g.idx - track.N;
       k.queue = []; k.lastSeq = 0; k.ack = 0;
       k.input = { steer: 0, gas: false, brake: false, drift: false, item: false };
@@ -187,14 +188,14 @@ export class Room {
       karts.set(id, k);
     });
     this.race = {
-      track, laps: this.laps, karts, order,
+      track, laps: this.laps, cc: this.cc, speed: classById(this.cc).speed, karts, order,
       tick: 0, raceTick: 0, hazards: new Map(), hazardSeq: 1,
       boxes: track.itemBoxes.map(() => 0), // tick when the box comes back (0 = active)
       finishes: [], graceUntil: Infinity, events: [],
     };
     this.phase = 'countdown';
     this.broadcast({
-      t: 'race-start', trackId: this.trackId, laps: this.laps, countdown: COUNTDOWN,
+      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN,
       grid: order.map((id) => this.publicPlayer(this.players.get(id))),
     });
     this.sendLobby();
@@ -254,11 +255,11 @@ export class Room {
       if (!racing) continue;
       let inp = k.input;
       if (k.isBot || k.finished) {
-        if (!k.ai) k.ai = { lane: 0, skill: 0.8, itemDelay: 2, wobble: 0, rubber: 1 };
+        if (!k.ai) k.ai = { ...botProfile(1), lane: 0, skill: 0.8 }; // a finished human: cruise home
         if (k.isBot && !k.finished && humanLead !== null) {
           const gap = humanLead - k.prog; // samples; >0 means the bot is behind
           const over = Math.sign(gap) * Math.max(0, Math.abs(gap) - 12) / 48;
-          k.ai.rubber = 1 + RUBBER_MAX * clamp(over, -1, 1);
+          k.ai.rubber = 1 + k.ai.rubberMax * clamp(over, -1, 1);
         } else k.ai.rubber = 1;
         inp = botInput(k, track, t);
       }
@@ -331,7 +332,7 @@ export class Room {
         k.ai.itemDelay -= TICK; k.ai.hold = (k.ai.hold || 0) + TICK;
         if (k.ai.itemDelay <= 0) {
           use = this.botWants(k, k.item, inp) || k.ai.hold > 9;
-          k.ai.itemDelay = use ? 0.5 + Math.random() * 1.5 : 0.25;
+          k.ai.itemDelay = use ? k.ai.react * (0.5 + Math.random()) : 0.25;
         }
       }
     } else if (!k.finished) {
@@ -352,7 +353,7 @@ export class Room {
       this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, z: 0, vx: 0, vy: 0, owner: k.id, life: 40 });
       k.item = null;
     } else if (it === 'zap') {
-      const sp = 760 + Math.max(0, k.speed);
+      const sp = 760 * R.speed + Math.max(0, k.speed);
       this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, z: 14, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2 });
       k.item = null;
       R.events.push({ e: 'zap', id: k.id });
@@ -360,7 +361,7 @@ export class Room {
       k.shield = SHIELD_TIME; k.item = null;
       R.events.push({ e: 'shield', id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
     } else if (it === 'bee') {
-      this.addHazard({ kind: 'bee', x: k.x + Math.cos(k.angle) * 40, y: k.y + Math.sin(k.angle) * 40, z: 24, vx: Math.cos(k.angle) * BEE_SPEED, vy: Math.sin(k.angle) * BEE_SPEED, owner: k.id, target: ahead ? ahead.id : null, life: 7 });
+      this.addHazard({ kind: 'bee', x: k.x + Math.cos(k.angle) * 40, y: k.y + Math.sin(k.angle) * 40, z: 24, vx: Math.cos(k.angle) * BEE_SPEED * R.speed, vy: Math.sin(k.angle) * BEE_SPEED * R.speed, owner: k.id, target: ahead ? ahead.id : null, life: 7 });
       k.item = null;
       R.events.push({ e: 'bee', id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
     } else if (it === 'magnet') {
@@ -416,7 +417,7 @@ export class Room {
         const tg = h.target ? R.karts.get(h.target) : null;
         let ang = Math.atan2(h.vy, h.vx);
         if (tg && !tg.finished) ang += clamp(angDiff(Math.atan2(tg.y - h.y, tg.x - h.x), ang), -5 * TICK, 5 * TICK);
-        h.vx = Math.cos(ang) * BEE_SPEED; h.vy = Math.sin(ang) * BEE_SPEED;
+        h.vx = Math.cos(ang) * BEE_SPEED * R.speed; h.vy = Math.sin(ang) * BEE_SPEED * R.speed;
       }
       if (h.kind === 'cloud') {
         const tg = R.karts.get(h.target);

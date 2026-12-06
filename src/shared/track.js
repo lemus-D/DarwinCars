@@ -1,6 +1,19 @@
 // Builds a playable track from control points: smooth centerline, lookup helpers, scenery.
 
 const SPACING = 14; // px between centerline samples
+export const RAMP_H = 22; // launch ramp lip height (the scenery builds the ramp to match)
+
+/**
+ * Height of a glider at progress t (0..1) through a glide zone: a quick climb off the ramp lip,
+ * then a long, gentle descent that steepens only near the landing. Most of the gap is spent high up.
+ */
+export function glideHeight(zone, t) {
+  const L = 0.14, peak = zone.peak || 150;
+  t = Math.max(0, Math.min(1, t));
+  if (t < L) return RAMP_H + (peak - RAMP_H) * Math.sin((t / L) * Math.PI / 2);
+  const u = (t - L) / (1 - L);
+  return peak * (1 - Math.pow(u, 2.2));
+}
 
 function catmull(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
@@ -111,8 +124,8 @@ export function buildTrack(def) {
     for (const [f0, f1] of (def.zones && def.zones[kind]) || []) {
       const from = Math.round(f0 * N), to = Math.round(f1 * N);
       const z = { kind, from, to, len: (to - from) * SPACING };
-      // peak height ~90..140 units, scaled with the length of the gap
-      if (kind === 'glide') z.peak = 90 + 50 * Math.max(0, Math.min(1, (z.len - 300) / 500));
+      // peak height ~130..190 units, scaled with the length of the gap
+      if (kind === 'glide') z.peak = 130 + 60 * Math.max(0, Math.min(1, (z.len - 600) / 900));
       zones.push(z);
     }
   }
@@ -123,6 +136,12 @@ export function buildTrack(def) {
     return null;
   };
   track.zoneT = (idx, zone) => Math.max(0, Math.min(1, (idx - zone.from) / (zone.to - zone.from)));
+  // like zoneT but continuous: the position between samples is projected onto the centerline
+  track.zoneTf = (x, y, idx, zone) => {
+    const a = tangents[idx];
+    const f = Math.max(-0.5, Math.min(0.5, ((x - pts[idx][0]) * Math.cos(a) + (y - pts[idx][1]) * Math.sin(a)) / SPACING));
+    return Math.max(0, Math.min(1, (idx + f - zone.from) / (zone.to - zone.from)));
+  };
   // is this sample index inside (or right next to) a glide gap?
   const inGap = (idx, margin = 3) => zones.some((z) => z.kind === 'glide' && idx >= z.from - margin && idx <= z.to + margin);
 

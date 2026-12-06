@@ -110,6 +110,11 @@ export class RaceView {
         if (m.userData.nextRipple <= 0) { m.userData.nextRipple = 0.16; this.ripples.emit(k.x, 0.9, k.y, 22 + Math.min(20, sp * 0.1), 1.0); }
       } else if (was === 'water') this.splash(k.x, k.y, 10);
       if (was === 'air' && mode !== 'air') this.burst(k.x, k.y, 0xffffff, 18);
+      // gliding: wind streams off the wing tips
+      if (mode === 'air' && Math.random() < (k.isMe ? 0.9 : 0.35)) {
+        const sx = Math.cos(k.angle), sy = Math.sin(k.angle), s = Math.random() < 0.5 ? 1 : -1;
+        this.particles.emit(new THREE.Vector3(k.x - sx * 14 - sy * s * 44, gz + 52, k.y - sy * 14 + sx * s * 44), 0xffffff, 1, 18, 0.55);
+      }
       if (gz > 0) m.userData.airborne = true;
     }
     for (const [id, m] of this.karts) if (!seen.has(id)) { this.scene.remove(m); this.karts.delete(id); }
@@ -134,12 +139,16 @@ export class RaceView {
     this.airLift += ((me.mode === 'air' ? 1 : 0) - this.airLift) * Math.min(1, dt * (me.mode === 'air' ? 1.8 : 2.6));
     const lift = this.airLift * this.airLift * (3 - 2 * this.airLift);
     // follow the kart's height (glides, ramps) so it stays in the same spot on screen
-    this.camZ = (this.camZ ?? 0) + ((me.z || 0) - (this.camZ ?? 0)) * Math.min(1, dt * 6);
+    // (lags a little more in the air, so the glider floats up and down on screen instead of feeling bolted on)
+    this.camZ = (this.camZ ?? 0) + ((me.z || 0) - (this.camZ ?? 0)) * Math.min(1, dt * (me.mode === 'air' ? 2.6 : 6));
     const gz = this.camZ;
-    const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a), back = CAM.back + lift * 26;
-    this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 30 + gz, this.cam.y - fy * back);
-    this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 20), CAM.lookY + gz - lift * 6, this.cam.y + fy * (CAM.ahead + lift * 20));
-    const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0) + lift * 4;
+    const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a), back = CAM.back + lift * 40;
+    this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 26 + gz, this.cam.y - fy * back);
+    this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 40), CAM.lookY + gz - lift * 14, this.cam.y + fy * (CAM.ahead + lift * 40));
+    // gliding: the view rolls gently with the bank
+    this.camRoll = (this.camRoll || 0) + ((lift * -(me.steerInput || 0) * 0.07) - (this.camRoll || 0)) * Math.min(1, dt * 3);
+    if (this.camRoll) this.camera.rotateZ(this.camRoll);
+    const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0) + lift * 7;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
     this.camera.updateProjectionMatrix();
   }

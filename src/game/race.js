@@ -8,13 +8,13 @@ const INTERP_TICKS = 6; // show remote karts ~100 ms behind the newest snapshot
 const SEND_EVERY = 2; // ticks per input packet (30/s)
 
 export class RaceClient {
-  constructor({ myId, track, laps, grid, send }) {
+  constructor({ myId, track, laps, cc, grid, send }) {
     this.myId = myId;
     this.track = track;
     this.laps = laps;
     this.send = send;
     this.players = new Map(grid.map((p) => [p.id, p]));
-    this.me = makeKart({ ...grid.find((p) => p.id === myId), x: 0, y: 0, angle: 0 });
+    this.me = makeKart({ ...grid.find((p) => p.id === myId), cc, x: 0, y: 0, angle: 0 });
     this.seq = 0;
     this.pending = []; // inputs not yet confirmed by the host
     this.recent = [];

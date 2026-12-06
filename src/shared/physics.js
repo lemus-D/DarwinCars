@@ -1,7 +1,8 @@
 // Arcade kart handling + bot driver. Shared by the race host (authoritative)
 // and by each phone (to predict its own kart between host updates).
 // Everything in stepKart is deterministic (no Math.random, no clocks) so host and client agree.
-import { CHARACTERS, KARTS } from './data.js';
+import { CHARACTERS, KARTS, classById } from './data.js';
+import { glideHeight } from './track.js';
 
 export const TICK = 1 / 60;
 const MAX_PROGRESS_STEP = 4;
@@ -32,8 +33,9 @@ export const TUNE = {
   waterTurn: 0.94,
   waterGrip: 0.5, // multiplier on track grip: boats are floaty
   airMinSpeed: 250,
-  airTurn: 0.9,
-  airGrip: 2.6,
+  airCruise: 1.06, // gliders settle toward this share of top speed, gas or not
+  airTurn: 0.8, // wide, banking turns
+  airGrip: 2.2, // lower grip than the road: the glider swings a little wide through turns
   slowMul: 0.7, // under a rain cloud
 };
 
@@ -51,22 +53,26 @@ const CLASS_WEIGHT = { light: 1.5, medium: 3, heavy: 4.4 };
  * Heavy: more top speed and mass, slower to accelerate and a bit wider turning.
  * Light: quick off the line and agile, lower top speed, gets shoved around.
  */
-export function kartStats(characterId, kartId) {
+export function kartStats(characterId, kartId, cc) {
   const ch = CHARACTERS.find((c) => c.id === characterId);
   const kt = KARTS.find((k) => k.id === kartId) || KARTS[0];
   const racerW = RACER_WEIGHT[characterId] ?? CLASS_WEIGHT[ch?.weight] ?? 3;
   const s = kt.stats;
   const w = (racerW + s.weight) / 2; // 1..5 combined
+  // engine class: faster classes scale speed and acceleration; turning grows a little less than speed,
+  // so corners get harder (drift and brake!) without becoming impossible
+  const m = classById(cc).speed;
   return {
+    cls: m,
     weight: w, racerWeight: racerW, kartWeight: s.weight,
     mass: 0.6 + 0.4 * w, // 1.0 .. 2.6
-    maxSpeed: TUNE.maxSpeed + 5 * (s.speed - 3) + 3.5 * (w - 3),
-    accel: TUNE.accel + 45 * (s.accel - 3) - 20 * (w - 3),
-    turnRate: TUNE.turnRate + 0.22 * (s.handling - 3) - 0.1 * (w - 3),
+    maxSpeed: (TUNE.maxSpeed + 5 * (s.speed - 3) + 3.5 * (w - 3)) * m,
+    accel: (TUNE.accel + 45 * (s.accel - 3) - 20 * (w - 3)) * m,
+    turnRate: (TUNE.turnRate + 0.22 * (s.handling - 3) - 0.1 * (w - 3)) * Math.pow(m, 0.65),
     gripMul: 1 + 0.06 * (s.handling - 3),
     driftRate: 0.8 + 0.1 * s.drift,
     driftTurnMul: 1.15 + 0.05 * (s.drift - 3),
-    offroadMax: TUNE.offroadMax + 10 * (w - 3),
+    offroadMax: (TUNE.offroadMax + 10 * (w - 3)) * m,
   };
 }
 const DEFAULT_STATS = kartStats('ziggy', 'buggy');
@@ -78,7 +84,8 @@ export function makeKart(opts) {
   const kart = KARTS.some((k) => k.id === opts.kart) ? opts.kart : KARTS[0].id;
   return {
     id: opts.id, name: opts.name, character: opts.character, kart, skin: opts.skin,
-    stats: kartStats(opts.character, kart),
+    cc: classById(opts.cc).id,
+    stats: kartStats(opts.character, kart, opts.cc),
     isBot: !!opts.isBot, local: !!opts.local,
     x: opts.x, y: opts.y, angle: opts.angle,
     vx: 0, vy: 0, speed: 0, z: 0, mode: 'road',
@@ -87,7 +94,31 @@ export function makeKart(opts) {
     item: null, rolling: 0, tripleLeft: 0, itemCooldown: 0, shield: 0, magnet: 0,
     finished: false, finishTime: 0, place: 0,
     wrongWay: false, offroad: false,
-    ai: opts.isBot ? { lane: (Math.random() - 0.5) * 0.8, skill: 0.86 + Math.random() * 0.1, itemDelay: 1 + Math.random() * 3, wobble: Math.random() * 10, rubber: 1 } : null,
+    ai: opts.isBot ? botProfile(classById(opts.cc).cpu) : null,
+  };
+}
+
+/**
+ * CPU driver settings for a skill level 0..3 (50cc .. 200cc).
+ * skill: share of top speed; line: how much it takes the inside of corners; drift: corner sharpness
+ * it drifts at (Infinity = never); react: seconds before it thinks about using an item.
+ */
+export function botProfile(level, rnd = Math.random) {
+  const L = clamp(Math.round(level), 0, 3);
+  return {
+    level: L,
+    lane: (rnd() - 0.5) * [0.9, 0.7, 0.5, 0.4][L],
+    skill: [0.84, 0.9, 0.95, 0.975][L] + rnd() * [0.06, 0.05, 0.035, 0.03][L],
+    wobble: rnd() * 10,
+    wobbleAmp: [0.3, 0.16, 0.08, 0.04][L],
+    line: [0, 0.35, 0.7, 0.9][L],
+    gain: [1.8, 2.2, 2.6, 2.8][L],
+    drift: [Infinity, 1.0, 0.6, 0.5][L],
+    brakeAt: [1.3, 1.4, 1.8, 2.0][L],
+    react: [2.4, 1.4, 0.8, 0.45][L],
+    rubberMax: [0.03, 0.05, 0.06, 0.07][L],
+    itemDelay: 1 + rnd() * 3,
+    rubber: 1, lineLane: 0, drifting: false, dDir: 0,
   };
 }
 
@@ -150,13 +181,13 @@ export function stepKart(k, input, dt, track) {
   const zone = track.zoneAt(k.idx);
   if (k.mode === 'air') {
     if (zone && zone.kind === 'glide') {
-      k.z = zone.peak * 4 * track.zoneT(k.idx, zone) * (1 - track.zoneT(k.idx, zone));
+      k.z = glideHeight(zone, track.zoneTf(k.x, k.y, k.idx, zone));
     } else { k.z = 0; k.mode = 'road'; }
   } else if (zone && zone.kind === 'glide' && consistent) {
     if (k.idx - zone.from <= 8) {
-      k.mode = 'air'; k.z = 0; ev = 'glide';
+      k.mode = 'air'; k.z = glideHeight(zone, 0); ev = 'glide';
       k.drifting = false; k.driftCharge = 0; k.driftT = 0;
-      if (k.speed < TUNE.airMinSpeed) k.speed = TUNE.airMinSpeed;
+      if (k.speed < TUNE.airMinSpeed * S.cls) k.speed = TUNE.airMinSpeed * S.cls;
     } else {
       // drove into the gap from the wrong side: back to the ramp
       placeAt(k, track, zone.from - 4);
@@ -190,28 +221,32 @@ export function stepKart(k, input, dt, track) {
   max *= sm;
   const accel = S.accel * (water ? TUNE.waterAccel : 1) * (slowed ? 0.8 : 1);
 
-  if (k.boost > 0) {
+  if (air && k.boost <= 0 && k.spin <= 0) {
+    // gliding: no engine, the wing carries you. Speed settles smoothly toward a cruise speed.
+    const cruise = S.maxSpeed * TUNE.airCruise * sm * (k.ai ? k.ai.skill * (k.ai.rubber || 1) : 1);
+    k.speed += (cruise - k.speed) * (1 - Math.exp(-0.9 * dt));
+  } else if (k.boost > 0) {
     k.speed = Math.min(max, k.speed + accel * 3 * dt);
   } else if (gas) {
     if (k.speed < max) k.speed = Math.min(max, k.speed + accel * dt * (k.speed < 0 ? 2 : 1));
-    else k.speed = Math.max(max, k.speed - TUNE.brake * 0.8 * dt);
+    else k.speed = Math.max(max, k.speed - TUNE.brake * S.cls * 0.8 * dt);
   } else if (brake) {
-    k.speed = Math.max(-TUNE.reverseMax, k.speed - TUNE.brake * dt);
+    k.speed = Math.max(-TUNE.reverseMax, k.speed - TUNE.brake * S.cls * dt);
   } else {
     const c = TUNE.coast * dt;
     k.speed = Math.abs(k.speed) <= c ? 0 : k.speed - Math.sign(k.speed) * c;
     if (k.speed > max) k.speed = Math.max(max, k.speed - TUNE.brake * 0.8 * dt);
   }
-  if (air && k.speed < TUNE.airMinSpeed) k.speed = TUNE.airMinSpeed; // the glider keeps flying
+  if (air && k.speed < TUNE.airMinSpeed * S.cls) k.speed = TUNE.airMinSpeed * S.cls; // the glider keeps flying
 
   // drifting: hold drift while turning at speed; release for a mini-turbo.
   // Entry eases in over driftEase seconds from your own steering to the drift arc.
-  if (input.drift && !k.drifting && Math.abs(steer) > 0.3 && k.speed > 160 && k.spin <= 0 && !air) {
+  if (input.drift && !k.drifting && Math.abs(steer) > 0.3 && k.speed > 160 * S.cls && k.spin <= 0 && !air) {
     k.drifting = true; k.driftDir = Math.sign(steer); k.driftCharge = 0; k.driftT = 0;
   }
   let driftMul = 1, driftEase = 0;
   if (k.drifting) {
-    if (!input.drift || k.speed < 120 || air) {
+    if (!input.drift || k.speed < 120 * S.cls || air) {
       if (k.driftCharge > TUNE.driftOrange) k.boost = Math.max(k.boost, 1.2);
       else if (k.driftCharge > TUNE.driftBlue) k.boost = Math.max(k.boost, 0.7);
       k.drifting = false; k.driftCharge = 0; k.driftT = 0;
@@ -227,8 +262,27 @@ export function stepKart(k, input, dt, track) {
     }
   }
 
+  // glide assist: steering works freely over the middle of the gap, but a glider drifting toward the edge
+  // is eased back so it always lines up with the landing (deterministic: host and phone agree)
+  if (air) {
+    const ta = track.tangents[k.idx], p = track.pts[k.idx];
+    const lat = (-(k.x - p[0]) * Math.sin(ta) + (k.y - p[1]) * Math.cos(ta)) / track.half; // + = left of the road
+    // aim at a point down the gap, keeping your own line while it stays within the middle of the road
+    const j = (k.idx + 8 + Math.floor(Math.abs(k.speed) / 40)) % track.N, aj = track.tangents[j];
+    const keep = clamp(lat, -0.4, 0.4) * track.half;
+    const want = Math.atan2(track.pts[j][1] + Math.cos(aj) * keep - k.y, track.pts[j][0] - Math.sin(aj) * keep - k.x);
+    // ...and squares up with the road over the last stretch, so you touch down pointing down the track
+    const landing = zone && zone.kind === 'glide' ? clamp((track.zoneT(k.idx, zone) - 0.7) / 0.3, 0, 1) : 0;
+    const pull = Math.max(clamp((Math.abs(lat) - 0.4) / 0.6, 0, 1), landing * 0.6);
+    const da = angleDiff(want, k.angle) * (1 - Math.exp(-(1.2 + 4 * pull) * dt));
+    k.angle += da;
+    // turn the momentum with it, so the correction isn't lost to the glider's slide
+    const c = Math.cos(da), sn = Math.sin(da), vx = k.vx;
+    k.vx = vx * c - k.vy * sn; k.vy = vx * sn + k.vy * c;
+  }
+
   const speedFactor = Math.min(1, Math.abs(k.speed) / 140);
-  const hs = 1 - TUNE.highSpeedCut * clamp((Math.abs(k.speed) - 180) / 220, 0, 1);
+  const hs = 1 - TUNE.highSpeedCut * clamp((Math.abs(k.speed) - 180 * S.cls) / (220 * S.cls), 0, 1);
   const modeTurn = water ? TUNE.waterTurn : air ? TUNE.airTurn : 1;
   const turn = steer * S.turnRate * speedFactor * hs * modeTurn * driftMul * Math.sign(k.speed || 1);
   k.angle += turn * dt;
@@ -258,22 +312,45 @@ export function stepKart(k, input, dt, track) {
   return ev;
 }
 
-// bot: aim at a point ahead on the centerline
+// bot: aim at a point ahead, taking the inside of corners and drifting through them by skill level
 export function botInput(k, track, time) {
+  const ai = k.ai, m = k.stats ? k.stats.cls : 1, N = track.N;
   const look = 7 + Math.floor(Math.abs(k.speed) / 40);
-  const i = (k.idx + look) % track.N;
+  const i = (k.idx + look) % N;
   const a = track.tangents[i];
-  const lane = k.ai.lane + Math.sin(time * 0.5 + k.ai.wobble) * 0.15;
+  // how much the road bends over the next stretch (+ = left)
+  const bend = angleDiff(track.tangents[(k.idx + look * 2) % N], track.tangents[(k.idx + 3) % N]);
+  // where the kart is across the road right now (-1 right edge .. +1 left edge)
+  const ta = track.tangents[k.idx], p = track.pts[k.idx];
+  const lat = (-(k.x - p[0]) * Math.sin(ta) + (k.y - p[1]) * Math.cos(ta)) / track.half;
+  // ...and where it will be in a moment at its current heading
+  const latF = lat + Math.sin(angleDiff(k.angle, ta)) * Math.abs(k.speed) * 0.3 / track.half;
+  // take the inside of bends; while drifting aim a bit wide instead (the slide already tightens the line)
+  const lineTarget = ai.drifting ? -ai.dDir * 0.25 : clamp(bend * 0.8, -0.45, 0.45) * (ai.line || 0);
+  ai.lineLane = (ai.lineLane || 0) + (lineTarget - (ai.lineLane || 0)) * (ai.drifting ? 0.15 : 0.05);
+  let lane = ai.lane * (1 - 0.6 * (ai.line || 0)) + ai.lineLane + Math.sin(time * 0.5 + ai.wobble) * (ai.wobbleAmp ?? 0.15);
+  // close to an edge: aim back toward the middle so cutting a corner never leaves the road
+  lane -= Math.sign(latF) * Math.max(0, Math.abs(latF) - 0.7) * 2.5;
+  lane = clamp(lane, -0.7, 0.7);
   const tx = track.pts[i][0] - Math.sin(a) * lane * track.half;
   const ty = track.pts[i][1] + Math.cos(a) * lane * track.half;
   const want = Math.atan2(ty - k.y, tx - k.x);
   const diff = angleDiff(want, k.angle);
-  const steer = Math.max(-1, Math.min(1, diff * 2.2));
+  const steer = clamp(diff * (ai.gain || 2.2), -1, 1);
+  // drift through bends sharp enough for this driver; let go as the road straightens (mini-turbo)
+  // or when the slide is about to carry it off the road
+  const canDrift = k.mode === 'road' && !k.offroad && k.spin <= 0;
+  if (ai.drifting) {
+    const edge = latF * ai.dDir; // + toward the inside of the bend
+    if (!canDrift || Math.abs(bend) < 0.22 || Math.sign(bend) !== ai.dDir || k.speed < 130 * m || edge < -0.6 || edge > 0.6) { ai.drifting = false; ai.driftAgain = time + 0.8; }
+  } else if (canDrift && time >= (ai.driftAgain || 0) && Math.abs(bend) > (ai.drift ?? Infinity) && k.speed > 175 * m && Math.sign(steer) === Math.sign(bend) && Math.abs(steer) > 0.35) {
+    ai.drifting = true; ai.dDir = Math.sign(bend);
+  }
   // brake for sharp turns ahead
-  const far = track.tangents[(k.idx + look * 2) % track.N];
+  const far = track.tangents[(k.idx + look * 2) % N];
   const sharp = Math.abs(angleDiff(far, track.tangents[k.idx]));
-  const brake = sharp > 1.4 && k.speed > 240 && k.mode !== 'air';
-  return { steer, gas: !brake, brake, drift: false };
+  const brake = sharp > (ai.brakeAt || 1.4) && k.speed > 240 * m && k.mode !== 'air' && !ai.drifting;
+  return { steer, gas: !brake, brake, drift: !!ai.drifting };
 }
 
 // Boost pads: shared so the host and the predicting phone agree.

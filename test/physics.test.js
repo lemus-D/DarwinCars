@@ -1,9 +1,9 @@
 // Physics tests: stats, drifting, zones (water / glide), track layouts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACKS, CHARACTERS, KARTS } from '../src/shared/data.js';
+import { TRACKS, CHARACTERS, KARTS, CLASSES } from '../src/shared/data.js';
 import { buildTrack } from '../src/shared/track.js';
-import { TICK, TUNE, kartStats, makeKart, stepKart, botInput, packKart, unpackKart, collide } from '../src/shared/physics.js';
+import { TICK, TUNE, kartStats, makeKart, stepKart, botInput, botProfile, packKart, unpackKart, collide, trackEffects } from '../src/shared/physics.js';
 
 const tracks = Object.fromEntries(TRACKS.map((d) => [d.id, buildTrack(d)]));
 const kartAt = (track, idx, extra = {}) => {
@@ -130,18 +130,39 @@ test('glide: launches at the ramp, flies, lands with z back to 0', () => {
     const t = tracks[id];
     for (const zone of t.zones.filter((z) => z.kind === 'glide')) {
       const k = kartAt(t, zone.from - 25); k.speed = 330; k.vx = Math.cos(k.angle) * 330; k.vy = Math.sin(k.angle) * 330;
-      let launched = 0, maxZ = 0, airTicks = 0, landed = false;
+      let launched = 0, maxZ = 0, airTicks = 0, landed = false, high = 0;
       for (let i = 0; i < 60 * 12 && !landed; i++) {
         const ev = stepKart(k, botInput(Object.assign(k, { ai: { lane: 0, wobble: 0, skill: 0.95, rubber: 1 } }), t, i * TICK), TICK, t);
         if (ev === 'glide') launched++;
-        if (k.mode === 'air') { airTicks++; maxZ = Math.max(maxZ, k.z); assert.equal(k.offroad, false); }
+        if (k.mode === 'air') { airTicks++; maxZ = Math.max(maxZ, k.z); if (k.z > zone.peak * 0.5) high++; assert.equal(k.offroad, false); }
         if (airTicks > 0 && k.mode !== 'air') landed = true;
       }
       assert.equal(launched, 1, `${id}: one launch`);
       assert.ok(landed, `${id}: landed`);
       assert.equal(k.z, 0);
-      assert.ok(maxZ >= 85 && maxZ <= 142, `${id}: peak ${maxZ}`);
+      assert.ok(maxZ >= 125 && maxZ <= 195, `${id}: peak ${maxZ}`);
+      // a glide, not a hop: a few seconds in the air, most of it up high
+      assert.ok(airTicks * TICK > 2.5, `${id}: ${airTicks * TICK}s in the air`);
+      assert.ok(high / airTicks > 0.6, `${id}: high share ${high / airTicks}`);
       assert.ok(k.idx >= zone.to - 1, 'landed on the far side');
+    }
+  }
+});
+
+test('glide assist: a glider that never steers still lands on the road, in every class', () => {
+  for (const id of ['canyon', 'frosty', 'sky']) {
+    const t = tracks[id];
+    for (const zone of t.zones.filter((z) => z.kind === 'glide')) for (const c of CLASSES) {
+      const k = kartAt(t, zone.from - 6, { cc: c.id });
+      const sp = k.stats.maxSpeed;
+      k.speed = sp; k.vx = Math.cos(k.angle) * sp; k.vy = Math.sin(k.angle) * sp;
+      let air = 0;
+      for (let i = 0; i < 60 * 10 && !(air && k.mode !== 'air'); i++) {
+        stepKart(k, { steer: 0, gas: true, brake: false, drift: false }, TICK, t);
+        if (k.mode === 'air') air++;
+      }
+      assert.ok(air > 0 && k.mode !== 'air', `${id} ${c.name}: landed`);
+      assert.equal(k.offroad, false, `${id} ${c.name}: landed on the road`);
     }
   }
 });
@@ -217,5 +238,37 @@ test('bots finish every course at a reasonable lap time', () => {
     for (; s < 60 * 90 && k.prog < t.N; s++) stepKart(k, botInput(k, t, s * TICK), TICK, t);
     assert.ok(k.prog >= t.N, `${id}: bot finished a lap`);
     assert.ok(s * TICK > 28 && s * TICK < 55, `${id}: lap ${s * TICK}`);
+  }
+});
+
+test('engine classes: faster classes give faster karts', () => {
+  const speeds = CLASSES.map((c) => kartStats('ziggy', 'buggy', c.id).maxSpeed);
+  for (let i = 1; i < speeds.length; i++) assert.ok(speeds[i] > speeds[i - 1] * 1.1, `class ${CLASSES[i].name}`);
+  assert.equal(kartStats('ziggy', 'buggy').maxSpeed, kartStats('ziggy', 'buggy', 100).maxSpeed, 'default is 100cc');
+  assert.equal(makeKart({ character: 'ziggy', kart: 'buggy', cc: 999 }).cc, 100, 'unknown class falls back');
+});
+
+test('CPU skill: higher classes lap faster, drift, and stay on the road', () => {
+  const t = tracks.meadow;
+  let prev = Infinity;
+  for (const c of CLASSES) {
+    const g = t.gridSlot(0);
+    const k = makeKart({ id: 'b', character: 'ziggy', kart: 'buggy', cc: c.id, x: g.x, y: g.y, angle: g.angle, idx: g.idx, isBot: true });
+    k.ai = botProfile(c.cpu, () => 0.5); k.prog = g.idx - t.N;
+    let s = 0, off = 0, drifts = 0, was = false;
+    for (; s < 120 / TICK && k.prog < 0; s++) { stepKart(k, botInput(k, t, s * TICK), TICK, t); trackEffects(k, t); }
+    const start = s;
+    for (; s < 240 / TICK && k.prog < t.N; s++) {
+      stepKart(k, botInput(k, t, s * TICK), TICK, t); trackEffects(k, t);
+      if (k.offroad) off++;
+      if (k.drifting && !was) drifts++;
+      was = k.drifting;
+    }
+    const lap = (s - start) * TICK;
+    assert.ok(lap < prev, `${c.name} lap ${lap} faster than ${prev}`);
+    assert.ok(off * TICK < 0.5, `${c.name}: ${off * TICK}s off road`);
+    if (c.cpu >= 2) assert.ok(drifts >= 3, `${c.name} drifts (${drifts})`);
+    if (c.cpu === 0) assert.equal(drifts, 0, '50cc CPUs do not drift');
+    prev = lap;
   }
 });

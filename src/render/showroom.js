@@ -36,8 +36,14 @@ export class Turntable {
     this.scene.add(this.model);
     const spec = KART_SPEC[kartId] || KART_SPEC.buggy;
     this.dist = Math.max(1, spec.L / 46) * (characterId === 'clover' ? 1.1 : 1);
-    this.camera.position.set(84 * this.dist, 56 * this.dist, 84 * this.dist);
-    this.camera.lookAt(0, 22 + (characterId === 'clover' ? 4 : 0), 0);
+    this.lookY = 22 + (characterId === 'clover' ? 4 : 0);
+    this.place();
+  }
+  /** Camera distance: back off in tall, narrow viewports (phones) so the whole kart stays in frame. */
+  place() {
+    const d = this.dist * Math.max(1, 1.05 / (this.camera.aspect || 1));
+    this.camera.position.set(84 * d, 56 * d, 84 * d);
+    this.camera.lookAt(0, this.lookY ?? 22, 0);
   }
   /** Optional: preview a transformation ('road' | 'water' | 'air') or the shield. */
   setMode(mode, shield = false) { this.state.mode = mode; this.state.shield = shield; }
@@ -49,6 +55,7 @@ export class Turntable {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
+      this.place();
     }
     this.angle += dt * 0.6;
     this.model.rotation.y = this.angle;

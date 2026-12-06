@@ -71,7 +71,7 @@ export const TRACKS = [
     points: [[0, 0], [920, -140], [1720, 70], [2470, -110], [3050, 340], [3050, 1040], [2530, 1320], [1950, 1090], [1440, 1440], [1720, 2070], [1150, 2470], [460, 2180], [-110, 2470], [-690, 1950], [-520, 1260], [-800, 690], [-460, 230]],
     boostPads: [0.1, 0.5, 0.8],
     itemRows: [0.2, 0.4, 0.62, 0.9],
-    zones: { water: [[0.27, 0.31]], glide: [] },
+    zones: { water: [[0.25, 0.37]], glide: [] },
     theme: { bg: '#a9e49c', road: '#a39db8', roadLine: '#fff8fc', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
   {
@@ -80,7 +80,7 @@ export const TRACKS = [
     points: [[0, 0], [920, -170], [1720, 170], [2240, -290], [3050, -230], [3510, 340], [3050, 980], [2300, 920], [1950, 1380], [2420, 1900], [1720, 2420], [800, 2240], [400, 1550], [-290, 1320], [-520, 520]],
     boostPads: [0.06, 0.52, 0.8],
     itemRows: [0.18, 0.36, 0.64, 0.88],
-    zones: { water: [], glide: [[0.42, 0.47]] },
+    zones: { water: [], glide: [[0.4, 0.5]] },
     theme: { bg: '#f5d2a2', road: '#c4a08a', roadLine: '#fff8ec', curbA: '#ffa27c', curbB: '#fff8fc' },
   },
   {
@@ -89,7 +89,7 @@ export const TRACKS = [
     points: [[0, 0], [1040, 0], [1720, -460], [2530, -460], [2930, 170], [2420, 690], [2820, 1320], [2240, 1840], [1440, 1720], [1210, 1150], [750, 1150], [460, 1670], [-170, 1440], [-520, 630]],
     boostPads: [0.14, 0.6],
     itemRows: [0.22, 0.4, 0.7, 0.9],
-    zones: { water: [], glide: [[0.045, 0.1]] },
+    zones: { water: [], glide: [[0.035, 0.145]] },
     theme: { bg: '#f4f9ff', road: '#bccbe8', roadLine: '#ffffff', curbA: '#8fd3ff', curbB: '#ffffff' },
   },
   {
@@ -108,7 +108,7 @@ export const TRACKS = [
     points: [[0, 0], [1150, 0], [2180, 170], [2760, 690], [2640, 1380], [1950, 1670], [2180, 2300], [1490, 2700], [800, 2470], [1040, 1840], [460, 1440], [-340, 1720], [-750, 1150], [-580, 460]],
     boostPads: [0.1, 0.6],
     itemRows: [0.2, 0.4, 0.7, 0.9],
-    zones: { water: [[0.12, 0.2], [0.5, 0.58]], glide: [] },
+    zones: { water: [[0.09, 0.24], [0.46, 0.62]], glide: [] },
     theme: { bg: '#fbe7bd', road: '#b9aaae', roadLine: '#fff8fc', curbA: '#7fe0c0', curbB: '#ffffff' },
   },
   {
@@ -117,10 +117,22 @@ export const TRACKS = [
     points: [[0, 0], [800, 0], [1720, 0], [2640, 0], [3450, 170], [3910, 750], [3620, 1320], [2990, 1440], [2640, 1950], [3100, 2470], [2530, 2880], [1720, 2700], [920, 2700], [110, 2700], [-580, 2420], [-690, 1720], [-230, 1260], [-800, 800], [-580, 230]],
     boostPads: [0.08, 0.7],
     itemRows: [0.2, 0.4, 0.58, 0.9],
-    zones: { water: [], glide: [[0.1, 0.16], [0.58, 0.64]] },
+    zones: { water: [], glide: [[0.09, 0.18], [0.57, 0.68]] },
     theme: { bg: '#e6f2ff', road: '#cfc2ec', roadLine: '#ffffff', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
 ];
+
+// ---------------------------------------------------------------- ENGINE CLASSES (difficulty)
+// speed: multiplier on every kart's top speed / acceleration (and the hazards that chase them).
+// cpu: CPU skill level 0..3 (top-speed share, racing line, drifting, item timing; see physics.js botProfile()).
+export const CLASSES = [
+  { id: 50, name: '50cc', blurb: 'Relaxed speed, easygoing CPU racers.', speed: 0.86, cpu: 0 },
+  { id: 100, name: '100cc', blurb: 'The standard race.', speed: 1.0, cpu: 1 },
+  { id: 150, name: '150cc', blurb: 'Faster karts, CPU racers drift and take the inside line.', speed: 1.15, cpu: 2 },
+  { id: 200, name: '200cc', blurb: 'Blistering speed and sharp CPU racers. Brake into corners!', speed: 1.3, cpu: 3 },
+];
+export const DEFAULT_CC = 100;
+export const classById = (id) => CLASSES.find((c) => c.id === id) || CLASSES.find((c) => c.id === DEFAULT_CC);
 
 export const BOT_NAMES = ['Zoomer', 'Skid', 'Nitro', 'Wobble', 'Turbo Tim', 'Drifty', 'Bumper', 'Sprout', 'Biscuit'];
 
