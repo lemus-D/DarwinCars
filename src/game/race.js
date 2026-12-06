@@ -26,10 +26,11 @@ export class RaceClient {
     this.countdown = 4;
     this.raceMs = 0;
     this.lastSnapAt = 0;
-    this.hud = { rank: 1, place: 0, item: null, rolling: false, triple: 0, finished: false };
+    this.hud = { rank: 1, place: 0, item: null, rolling: false, triple: 0, finished: false, shield: false };
     this.hazards = [];
     this.inactiveBoxes = new Set();
     this.acc = 0;
+    this.steerInput = 0;
     this.ready = false;
     this.events = [];
   }
@@ -48,8 +49,8 @@ export class RaceClient {
     for (const row of s.k) {
       const id = row[0];
       const state = row.slice(1, 1 + PACK_LEN);
-      const [item, rolling, triple, rank, place, ack] = row.slice(1 + PACK_LEN);
-      karts.set(id, { state, item, rolling, triple, rank, place, ack });
+      const [item, rolling, triple, rank, place, ack, shield] = row.slice(1 + PACK_LEN);
+      karts.set(id, { state, item, rolling, triple, rank, place, ack, shield: !!shield });
     }
     this.snaps.push({ tick: s.tick, karts });
     while (this.snaps.length > 30) this.snaps.shift();
@@ -61,7 +62,7 @@ export class RaceClient {
 
     const mine = karts.get(this.myId);
     if (!mine) return;
-    this.hud = { rank: mine.rank, place: mine.place, item: mine.item || null, rolling: !!mine.rolling, triple: mine.triple, finished: mine.place > 0 };
+    this.hud = { rank: mine.rank, place: mine.place, item: mine.item || null, rolling: !!mine.rolling, triple: mine.triple, finished: mine.place > 0, shield: mine.shield };
     this.reconcile(mine);
     this.ready = true;
   }
@@ -84,13 +85,14 @@ export class RaceClient {
   }
 
   simulate(inp) {
-    stepKart(this.me, inp, TICK, this.track);
+    stepKart(this.me, inp, TICK, this.track); // (zone events come from the host's snapshot)
     trackEffects(this.me, this.track);
   }
 
   // -------------------------------------------------------- per frame
   /** input: { steer, gas, brake, drift, item } sampled from controls */
   update(dt, input) {
+    this.steerInput = input.steer;
     this.acc += Math.min(dt, 0.1);
     while (this.acc >= TICK) {
       this.acc -= TICK;
@@ -129,7 +131,7 @@ export class RaceClient {
       if (!p) continue;
       if (id === this.myId && !this.hud.finished) {
         const k = this.me;
-        out.push({ ...p, isMe: true, x: k.x + this.err.x, y: k.y + this.err.y, angle: k.angle + this.err.a, speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, offroad: k.offroad });
+        out.push({ ...p, isMe: true, x: k.x + this.err.x, y: k.y + this.err.y, z: k.z, angle: k.angle + this.err.a, speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, offroad: k.offroad, mode: k.mode, shield: this.hud.shield, rank: this.hud.rank, steerInput: this.steerInput });
         continue;
       }
       const ka = {}, kb = {};
@@ -140,9 +142,9 @@ export class RaceClient {
       da = Math.atan2(Math.sin(da), Math.cos(da));
       out.push({
         ...p, isMe: id === this.myId,
-        x: ka.x + (kb.x - ka.x) * alpha, y: ka.y + (kb.y - ka.y) * alpha, angle: ka.angle + da * alpha,
-        speed: kb.speed, spin: kb.spin, boost: kb.boost, drifting: kb.drifting, driftDir: kb.driftDir, driftCharge: kb.driftCharge,
-        rank: cur.rank,
+        x: ka.x + (kb.x - ka.x) * alpha, y: ka.y + (kb.y - ka.y) * alpha, z: ka.z + (kb.z - ka.z) * alpha, angle: ka.angle + da * alpha,
+        speed: kb.speed, spin: kb.spin, boost: kb.boost, drifting: kb.drifting, driftDir: kb.driftDir, driftCharge: kb.driftCharge, offroad: false,
+        mode: kb.mode, shield: cur.shield, rank: cur.rank,
       });
     }
     return out;

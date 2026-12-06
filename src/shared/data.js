@@ -1,84 +1,127 @@
-// Characters, kart skins and tracks.
+// Racers, kart bodies, paints, items and courses.
+// This file is shared by several builders. Edit only the section you own, with small edits
+// (never rewrite the whole file). Ids, names and `weight`/`stats` are the gameplay contract.
 
+// ---------------------------------------------------------------- RACERS
+// weight: 'light' | 'medium' | 'heavy'
+//   light  = quick to accelerate, gets bumped around, lower top speed
+//   heavy  = high top speed, pushes others, slow to get going
+// Visual fields (colors, flags) belong to the character models and may be changed freely.
 export const CHARACTERS = [
-  { id: 'ziggy', name: 'Ziggy', species: 'Fox', face: '#ff8a3d', accent: '#fff3e6', dark: '#3b2416', ears: 'pointy', earInner: '#ffd2b0', muzzle: true },
-  { id: 'bao', name: 'Bao', species: 'Panda', face: '#ffffff', accent: '#ffffff', dark: '#222222', ears: 'round', earColor: '#222222', patches: true },
-  { id: 'ribbit', name: 'Ribbit', species: 'Frog', face: '#5cc85a', accent: '#e9ffd9', dark: '#1d4d1c', ears: 'frog', bigSmile: true },
-  { id: 'bolt', name: 'Bolt', species: 'Robot', face: '#9fb3c8', accent: '#ffd23f', dark: '#26323f', ears: 'antenna', square: true },
-  { id: 'pip', name: 'Pip', species: 'Penguin', face: '#2b2f3a', accent: '#ffffff', dark: '#111111', ears: 'none', beak: true, whiteFace: true },
-  { id: 'rexy', name: 'Rexy', species: 'Dino', face: '#9b6bff', accent: '#ffd6f0', dark: '#2a1650', ears: 'spikes', spikeColor: '#ffcf3f', snout: true },
-  { id: 'mochi', name: 'Mochi', species: 'Cat', face: '#ffb3c7', accent: '#ffffff', dark: '#4a2030', ears: 'pointy', earInner: '#ff7fa0', whiskers: true },
-  { id: 'hoot', name: 'Hoot', species: 'Owl', face: '#8d6e4f', accent: '#f5deb3', dark: '#2e2216', ears: 'tufts', bigEyes: true, beak: true },
+  { id: 'ribbit', name: 'Ribbit', species: 'Frog', weight: 'light', body: '#86e07a', belly: '#f6ffdc', accent: '#ff8fc7', mark: '#5fc46c' },
+  { id: 'pip', name: 'Pip', species: 'Penguin', weight: 'light', body: '#6272b0', belly: '#ffffff', accent: '#ffb38a', mark: '#ffb347' },
+  { id: 'clover', name: 'Clover', species: 'Bunny', weight: 'light', body: '#fbf1ea', belly: '#ffffff', accent: '#ff9ec4', mark: '#ffbcd6' },
+  { id: 'ziggy', name: 'Ziggy', species: 'Fox', weight: 'medium', body: '#ffa45e', belly: '#fff6e8', accent: '#7fe0c0', mark: '#7a5266' },
+  { id: 'mochi', name: 'Mochi', species: 'Cat', weight: 'medium', body: '#ffc6d8', belly: '#ffffff', accent: '#b9a2ff', mark: '#c4a6f4' },
+  { id: 'hoot', name: 'Hoot', species: 'Owl', weight: 'medium', body: '#c39d7a', belly: '#f9e8c8', accent: '#ffe36e', mark: '#8d6c55' },
+  { id: 'bandit', name: 'Bandit', species: 'Raccoon', weight: 'medium', body: '#bcc1d3', belly: '#f4f0f3', accent: '#ff8a7a', mark: '#5b5373' },
+  { id: 'bao', name: 'Bao', species: 'Panda', weight: 'heavy', body: '#ffffff', belly: '#ffffff', accent: '#8be08a', mark: '#4a3d58' },
+  { id: 'rumble', name: 'Rumble', species: 'Hippo', weight: 'heavy', body: '#c9aef2', belly: '#f8dcef', accent: '#8fd3ff', mark: '#f3a9cb' },
+  { id: 'shelby', name: 'Shelby', species: 'Turtle', weight: 'heavy', body: '#a2e48c', belly: '#fcedb4', accent: '#ff8fc7', mark: '#dca468' },
 ];
 
+// ---------------------------------------------------------------- KART BODIES
+// stats are 1..5 (higher is better, except weight which is just heavier).
+// The physics combines racer weight class + kart stats (see physics.js kartStats()).
+export const KARTS = [
+  { id: 'buggy', name: 'Bumble Buggy', blurb: 'Even all-rounder.', stats: { speed: 3, accel: 3, handling: 3, drift: 3, weight: 3 } },
+  { id: 'zipper', name: 'Zipper', blurb: 'Light and nimble. Quick off the line.', stats: { speed: 2, accel: 5, handling: 4, drift: 4, weight: 1 } },
+  { id: 'comet', name: 'Comet', blurb: 'Blazing top speed, wide turns.', stats: { speed: 5, accel: 2, handling: 2, drift: 3, weight: 4 } },
+  { id: 'tubby', name: 'Tubby Tub', blurb: 'Heavy bruiser. Shrugs off bumps.', stats: { speed: 4, accel: 2, handling: 3, drift: 2, weight: 5 } },
+];
+
+// ---------------------------------------------------------------- PAINTS (any racer, any kart)
 export const SKINS = [
-  { id: 'cherry', name: 'Cherry', base: '#e63946', trim: '#ffffff', pattern: 'solid' },
-  { id: 'ocean', name: 'Ocean', base: '#1d7fe0', trim: '#bde0ff', pattern: 'stripes' },
-  { id: 'lime', name: 'Lime Zest', base: '#7ed321', trim: '#ffffff', pattern: 'polka' },
-  { id: 'sunset', name: 'Sunset', base: '#ff7a00', trim: '#ff2d95', pattern: 'gradient' },
-  { id: 'flames', name: 'Hot Rod', base: '#1b1b1f', trim: '#ff8c00', pattern: 'flames' },
-  { id: 'checker', name: 'Checkers', base: '#ffffff', trim: '#111111', pattern: 'checker' },
-  { id: 'galaxy', name: 'Galaxy', base: '#2a1155', trim: '#8f6bff', pattern: 'galaxy' },
-  { id: 'gold', name: 'Gold Rush', base: '#f2c230', trim: '#fff6c8', pattern: 'shine' },
+  { id: 'cherry', name: 'Cherry', base: '#ff5d73', trim: '#ffffff', pattern: 'solid' },
+  { id: 'ocean', name: 'Lagoon', base: '#4fb3f2', trim: '#d9f2ff', pattern: 'stripes' },
+  { id: 'lime', name: 'Lime Fizz', base: '#8fdc4a', trim: '#ffffff', pattern: 'polka' },
+  { id: 'sunset', name: 'Peach Sunset', base: '#ffa45c', trim: '#ff7eb6', pattern: 'gradient' },
+  { id: 'flames', name: 'Hot Rod', base: '#4a3a5c', trim: '#ff9a3c', pattern: 'flames' },
+  { id: 'checker', name: 'Checkers', base: '#ffffff', trim: '#4a3a5c', pattern: 'checker' },
+  { id: 'galaxy', name: 'Stardust', base: '#7a5cff', trim: '#ffe36e', pattern: 'galaxy' },
+  { id: 'gold', name: 'Honey', base: '#ffd23f', trim: '#fff6c8', pattern: 'shine' },
   { id: 'bubblegum', name: 'Bubblegum', base: '#ff8fd0', trim: '#7ff3ff', pattern: 'stripes' },
-  { id: 'camo', name: 'Jungle', base: '#4f6b3a', trim: '#2f4224', pattern: 'camo' },
+  { id: 'camo', name: 'Mint Leaf', base: '#7fe0c0', trim: '#3f9d86', pattern: 'camo' },
 ];
 
-// Tracks: closed loop of control points (smoothed into a spline), road width, theme.
-export const TRACKS = [
-  {
-    id: 'meadow', name: 'Sunny Meadow', blurb: 'Wide and friendly. Great first race.',
-    width: 210, grip: 10,
-    points: [[0, 0], [800, -60], [1500, 0], [1900, 300], [1900, 800], [1500, 1100], [1000, 1000], [700, 1220], [200, 1150], [-200, 800], [-260, 300]],
-    boostPads: [0.12, 0.62],
-    itemRows: [0.3, 0.55, 0.85],
-    theme: {
-      bg: '#6cc24a', bgDot: '#5db23c', road: '#5b5f66', roadLine: '#f4f4f4', curbA: '#e63946', curbB: '#ffffff',
-      decor: ['tree', 'tree', 'flower', 'bush'],
-    },
-  },
-  {
-    id: 'canyon', name: 'Dusty Canyon', blurb: 'Twisty desert switchbacks.',
-    width: 180, grip: 9,
-    points: [[0, 0], [600, -100], [1100, 100], [1450, -200], [1950, -150], [2250, 250], [1950, 650], [1450, 620], [1220, 920], [1520, 1230], [1050, 1560], [450, 1460], [220, 1000], [-200, 820], [-320, 320]],
-    boostPads: [0.08, 0.47, 0.78],
-    itemRows: [0.22, 0.5, 0.72, 0.92],
-    theme: {
-      bg: '#e8b86d', bgDot: '#d9a65a', road: '#9a7552', roadLine: '#ffe9c2', curbA: '#ff7f2a', curbB: '#fff3dc',
-      decor: ['cactus', 'rock', 'cactus', 'skull'],
-    },
-  },
-  {
-    id: 'frosty', name: 'Frosty Peaks', blurb: 'Slippery ice. Drift early!',
-    width: 190, grip: 4.5,
-    points: [[0, 0], [700, 0], [1100, -300], [1600, -300], [1850, 100], [1560, 450], [1800, 820], [1420, 1180], [900, 1120], [760, 760], [470, 760], [300, 1060], [-120, 920], [-320, 420]],
-    boostPads: [0.1, 0.56],
-    itemRows: [0.25, 0.48, 0.8],
-    theme: {
-      bg: '#eef6ff', bgDot: '#d8e8f7', road: '#a9c3da', roadLine: '#ffffff', curbA: '#2f7fd1', curbB: '#ffffff',
-      decor: ['pine', 'pine', 'snowman', 'rock'],
-    },
-  },
-  {
-    id: 'neon', name: 'Neon City', blurb: 'Night circuit with tight corners.',
-    width: 190, grip: 10,
-    points: [[0, 0], [1000, 0], [1300, 100], [1420, 400], [1420, 1000], [1260, 1300], [960, 1380], [840, 1060], [560, 1060], [440, 1380], [100, 1360], [-160, 1100], [-160, 300]],
-    boostPads: [0.05, 0.36, 0.7],
-    itemRows: [0.2, 0.47, 0.83],
-    theme: {
-      bg: '#141428', bgDot: '#1f1f3d', road: '#2b2b45', roadLine: '#ff3df2', curbA: '#00e5ff', curbB: '#ff3df2',
-      decor: ['building', 'building', 'lamp', 'building'], dark: true,
-    },
-  },
-];
-
+// ---------------------------------------------------------------- ITEMS
+// Logic lives in room.js; icons in ui/icons.js; hazard visuals in render/view.js.
+// odds: relative weight by race position bucket [front, middle, back].
 export const ITEMS = {
-  turbo: { name: 'Turbo', icon: '🚀' },
-  oil: { name: 'Oil Slick', icon: '🛢️' },
-  zap: { name: 'Zap Orb', icon: '⚡' },
-  triple: { name: 'Triple Turbo', icon: '🔥' },
+  turbo: { name: 'Turbo', desc: 'A quick burst of speed.', odds: [3, 4, 3] },
+  triple: { name: 'Triple Turbo', desc: 'Three bursts, use them one at a time.', odds: [0, 2, 4] },
+  oil: { name: 'Oil Slick', desc: 'Drop behind you. Spins out whoever drives through.', odds: [5, 3, 1] },
+  zap: { name: 'Zap Orb', desc: 'Fires straight ahead and spins out the first racer it hits.', odds: [3, 4, 2] },
+  bubble: { name: 'Bubble Shield', desc: 'Blocks the next hit for 8 seconds.', odds: [4, 3, 1] },
+  bee: { name: 'Buzzy Bee', desc: 'Flies after the racer just ahead of you.', odds: [0, 3, 4] },
+  magnet: { name: 'Magnet', desc: 'Pulls you toward the racer ahead with a speed boost.', odds: [0, 2, 4] },
+  cloud: { name: 'Rain Cloud', desc: 'Rains on the leader and slows them down.', odds: [0, 1, 3] },
 };
 
-export const BOT_NAMES = ['Zoomer', 'Skid', 'Nitro', 'Wobble', 'Turbo Tim', 'Drifty', 'Bumper'];
+// ---------------------------------------------------------------- COURSES
+// Gameplay geometry (points, width, pads, item rows, zones) belongs to the physics builder.
+// zones: fractions of the lap where the kart transforms.
+//   water: [[from, to], ...]  the road becomes a river; karts turn into boats
+//   glide: [[from, to], ...]  a ramp at `from` launches karts over a gap; they glide and land at `to`
+// Scenery (what's around the track) lives in render/world.js, keyed by course id.
+export const TRACKS = [
+  {
+    id: 'meadow', name: 'Sunny Meadow', blurb: 'Wide and friendly, with a creek crossing. Great first race.',
+    width: 250, grip: 10,
+    points: [[0, 0], [920, -140], [1720, 70], [2470, -110], [3050, 340], [3050, 1040], [2530, 1320], [1950, 1090], [1440, 1440], [1720, 2070], [1150, 2470], [460, 2180], [-110, 2470], [-690, 1950], [-520, 1260], [-800, 690], [-460, 230]],
+    boostPads: [0.1, 0.5, 0.8],
+    itemRows: [0.2, 0.4, 0.62, 0.9],
+    zones: { water: [[0.27, 0.31]], glide: [] },
+    theme: { bg: '#a9e49c', road: '#a39db8', roadLine: '#fff8fc', curbA: '#ff8fc7', curbB: '#ffffff' },
+  },
+  {
+    id: 'canyon', name: 'Dusty Canyon', blurb: 'Twisty desert switchbacks and a big jump over the gorge.',
+    width: 220, grip: 9,
+    points: [[0, 0], [920, -170], [1720, 170], [2240, -290], [3050, -230], [3510, 340], [3050, 980], [2300, 920], [1950, 1380], [2420, 1900], [1720, 2420], [800, 2240], [400, 1550], [-290, 1320], [-520, 520]],
+    boostPads: [0.06, 0.52, 0.8],
+    itemRows: [0.18, 0.36, 0.64, 0.88],
+    zones: { water: [], glide: [[0.42, 0.47]] },
+    theme: { bg: '#f5d2a2', road: '#c4a08a', roadLine: '#fff8ec', curbA: '#ffa27c', curbB: '#fff8fc' },
+  },
+  {
+    id: 'frosty', name: 'Frosty Peaks', blurb: 'Slippery ice and a ski-jump glide. Drift early!',
+    width: 230, grip: 4.5,
+    points: [[0, 0], [1040, 0], [1720, -460], [2530, -460], [2930, 170], [2420, 690], [2820, 1320], [2240, 1840], [1440, 1720], [1210, 1150], [750, 1150], [460, 1670], [-170, 1440], [-520, 630]],
+    boostPads: [0.14, 0.6],
+    itemRows: [0.22, 0.4, 0.7, 0.9],
+    zones: { water: [], glide: [[0.045, 0.1]] },
+    theme: { bg: '#f4f9ff', road: '#bccbe8', roadLine: '#ffffff', curbA: '#8fd3ff', curbB: '#ffffff' },
+  },
+  {
+    id: 'neon', name: 'Neon City', blurb: 'Night circuit through glowing streets.',
+    width: 230, grip: 10,
+    points: [[0, 0], [1260, 0], [2180, 0], [2470, 290], [2470, 860], [2180, 1150], [1550, 1150], [1260, 1440], [1260, 1900], [1550, 2180], [2180, 2180], [2470, 2470], [2180, 2760], [1150, 2760], [630, 2470], [630, 1900], [230, 1610], [-400, 1610], [-630, 1260], [-630, 340]],
+    boostPads: [0.05, 0.4, 0.72],
+    itemRows: [0.2, 0.47, 0.8],
+    zones: { water: [], glide: [] },
+    theme: { bg: '#352e66', road: '#4a4380', roadLine: '#ffa8dc', curbA: '#8fe9ff', curbB: '#ff9fd6' },
+    dark: true,
+  },
+  {
+    id: 'lagoon', name: 'Coral Lagoon', blurb: 'Beaches, boardwalks and a long splash through the lagoon.',
+    width: 250, grip: 9,
+    points: [[0, 0], [1150, 0], [2180, 170], [2760, 690], [2640, 1380], [1950, 1670], [2180, 2300], [1490, 2700], [800, 2470], [1040, 1840], [460, 1440], [-340, 1720], [-750, 1150], [-580, 460]],
+    boostPads: [0.1, 0.6],
+    itemRows: [0.2, 0.4, 0.7, 0.9],
+    zones: { water: [[0.12, 0.2], [0.5, 0.58]], glide: [] },
+    theme: { bg: '#fbe7bd', road: '#b9aaae', roadLine: '#fff8fc', curbA: '#7fe0c0', curbB: '#ffffff' },
+  },
+  {
+    id: 'sky', name: 'Cloudtop Gardens', blurb: 'Floating islands linked by bridges and long glides.',
+    width: 240, grip: 10,
+    points: [[0, 0], [800, 0], [1720, 0], [2640, 0], [3450, 170], [3910, 750], [3620, 1320], [2990, 1440], [2640, 1950], [3100, 2470], [2530, 2880], [1720, 2700], [920, 2700], [110, 2700], [-580, 2420], [-690, 1720], [-230, 1260], [-800, 800], [-580, 230]],
+    boostPads: [0.08, 0.7],
+    itemRows: [0.2, 0.4, 0.58, 0.9],
+    zones: { water: [], glide: [[0.1, 0.16], [0.58, 0.64]] },
+    theme: { bg: '#e6f2ff', road: '#cfc2ec', roadLine: '#ffffff', curbA: '#ff8fc7', curbB: '#ffffff' },
+  },
+];
+
+export const BOT_NAMES = ['Zoomer', 'Skid', 'Nitro', 'Wobble', 'Turbo Tim', 'Drifty', 'Bumper', 'Sprout', 'Biscuit'];
 
 export const byId = (list, id) => list.find((x) => x.id === id) || list[0];

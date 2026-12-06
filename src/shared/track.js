@@ -104,17 +104,47 @@ export function buildTrack(def) {
     return { x: pts[i][0] - Math.sin(a) * lat * half, y: pts[i][1] + Math.cos(a) * lat * half, angle: a, idx: i };
   };
 
-  // boost pads and item boxes
-  track.boostPads = (def.boostPads || []).map((f) => track.at(f, 0));
+  // zones: def.zones holds lap fractions; here they become sample indices.
+  // water: the road is a river (karts become boats). glide: a ramp at `from`, no road until `to`.
+  const zones = [];
+  for (const kind of ['water', 'glide']) {
+    for (const [f0, f1] of (def.zones && def.zones[kind]) || []) {
+      const from = Math.round(f0 * N), to = Math.round(f1 * N);
+      const z = { kind, from, to, len: (to - from) * SPACING };
+      // peak height ~90..140 units, scaled with the length of the gap
+      if (kind === 'glide') z.peak = 90 + 50 * Math.max(0, Math.min(1, (z.len - 300) / 500));
+      zones.push(z);
+    }
+  }
+  zones.sort((a, b) => a.from - b.from);
+  track.zones = zones;
+  track.zoneAt = (idx) => {
+    for (const z of zones) if (idx >= z.from && idx < z.to) return z;
+    return null;
+  };
+  track.zoneT = (idx, zone) => Math.max(0, Math.min(1, (idx - zone.from) / (zone.to - zone.from)));
+  // is this sample index inside (or right next to) a glide gap?
+  const inGap = (idx, margin = 3) => zones.some((z) => z.kind === 'glide' && idx >= z.from - margin && idx <= z.to + margin);
+
+  // boost pads and item boxes (never inside a glide gap: they slide to just past the landing)
+  const place = (f, lat) => {
+    let p = track.at(f, lat);
+    if (inGap(p.idx, 4)) {
+      const z = zones.find((q) => q.kind === 'glide' && p.idx >= q.from - 4 && p.idx <= q.to + 4);
+      p = track.at((z.to + 8) / N, lat);
+    }
+    return p;
+  };
+  track.boostPads = (def.boostPads || []).map((f) => place(f, 0));
   track.itemBoxes = [];
   (def.itemRows || []).forEach((f) => {
-    for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...track.at(f, lat), i: track.itemBoxes.length });
+    for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...place(f, lat), i: track.itemBoxes.length });
   });
 
   // scenery: seeded so every phone sees the same world
   const rnd = mulberry32(def.id.split('').reduce((s, c) => s * 31 + c.charCodeAt(0), 7));
   const decor = [];
-  const types = def.theme.decor;
+  const types = def.theme.decor || ['tree'];
   for (let tries = 0; tries < 2600 && decor.length < 320; tries++) {
     const x = bounds.minX + rnd() * (bounds.maxX - bounds.minX);
     const y = bounds.minY + rnd() * (bounds.maxY - bounds.minY);

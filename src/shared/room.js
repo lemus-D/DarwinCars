@@ -3,11 +3,11 @@
 // item, hit, lap and finish, then broadcasts snapshots. That keeps every phone in
 // agreement and makes the usual cheats (teleporting, speed hacks, fake laps or
 // finishes, spawning items you don't have) impossible for guests.
-import { TRACKS, CHARACTERS, SKINS, byId } from './data.js';
+import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, byId } from './data.js';
 import { buildTrack } from './track.js';
 import { TICK, makeKart, stepKart, packKart, botInput, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
@@ -15,6 +15,15 @@ const FINISH_GRACE = 20; // seconds left for others after the first finisher
 const MAX_QUEUE = 8; // buffered inputs per player
 const MAX_MSG = 4096; // bytes
 const BOX_RESPAWN = 3; // seconds
+const SHIELD_TIME = 8; // seconds a bubble lasts
+const MAGNET_TIME = 2.5;
+const CLOUD_TIME = 4;
+const BEE_SPEED = 560;
+const RUBBER_MAX = 0.05; // bots far from the lead human speed up / ease off by up to 5%
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 const clean = (s, n) => String(s ?? '').replace(/[<>&"']/g, '').trim().slice(0, n);
 const validId = (list, id) => list.some((x) => x.id === id);
@@ -73,7 +82,7 @@ export class Room {
       case 'add-bot': {
         if (!isHost || !this.idle() || this.players.size >= MAX_PLAYERS) return;
         const id = 'b' + this.nextId++;
-        const bot = { id, clientId: null, isBot: true, name: 'Bot', character: 'bolt', skin: 'ocean' };
+        const bot = { id, clientId: null, isBot: true, name: 'Bot', character: pick(CHARACTERS).id, kart: pick(KARTS).id, skin: pick(SKINS).id };
         this.applyProfile(bot, m);
         this.players.set(id, bot);
         return this.sendLobby();
@@ -130,7 +139,7 @@ export class Room {
     if (m.v !== PROTOCOL) return this.sendTo(clientId, { t: 'error', msg: 'This phone has a different game version than the host. Update the app.' });
     if (this.players.size >= MAX_PLAYERS) return this.sendTo(clientId, { t: 'error', msg: 'Lobby is full (8 racers max).' });
     const id = 'p' + this.nextId++;
-    const p = { id, clientId, isBot: false, name: 'Racer', character: CHARACTERS[0].id, skin: SKINS[0].id };
+    const p = { id, clientId, isBot: false, name: 'Racer', character: CHARACTERS[0].id, kart: KARTS[0].id, skin: SKINS[0].id };
     this.applyProfile(p, m);
     this.players.set(id, p);
     this.clients.set(clientId, id);
@@ -143,11 +152,13 @@ export class Room {
   applyProfile(p, m) {
     if (m.name !== undefined) p.name = clean(m.name, 14) || p.name;
     if (validId(CHARACTERS, m.character)) p.character = m.character;
+    if (validId(KARTS, m.kart)) p.kart = m.kart;
+    else if (!KARTS.some((x) => x.id === p.kart)) p.kart = KARTS[0].id;
     if (validId(SKINS, m.skin)) p.skin = m.skin;
   }
 
   publicPlayer(p) {
-    return { id: p.id, name: p.name, character: p.character, skin: p.skin, isBot: p.isBot };
+    return { id: p.id, name: p.name, character: p.character, kart: p.kart, skin: p.skin, isBot: p.isBot };
   }
 
   sendLobby() {
@@ -233,16 +244,26 @@ export class Room {
     const t = R.raceTick * TICK;
     const track = R.track;
 
+    // rubber band: bots far behind the leading human speed up a little, bots far ahead ease off
+    let humanLead = null;
+    for (const k of R.karts.values()) if (!k.isBot && !k.finished && (humanLead === null || k.prog > humanLead)) humanLead = k.prog;
+
     for (const k of R.karts.values()) {
       // consume one buffered input per tick (or repeat the last one if none arrived)
       if (k.queue.length) { const inp = k.queue.shift(); k.input = inp; k.ack = inp.seq; }
       if (!racing) continue;
       let inp = k.input;
       if (k.isBot || k.finished) {
-        if (!k.ai) k.ai = { lane: 0, skill: 0.8, itemDelay: 2, wobble: 0 };
+        if (!k.ai) k.ai = { lane: 0, skill: 0.8, itemDelay: 2, wobble: 0, rubber: 1 };
+        if (k.isBot && !k.finished && humanLead !== null) {
+          const gap = humanLead - k.prog; // samples; >0 means the bot is behind
+          const over = Math.sign(gap) * Math.max(0, Math.abs(gap) - 12) / 48;
+          k.ai.rubber = 1 + RUBBER_MAX * clamp(over, -1, 1);
+        } else k.ai.rubber = 1;
         inp = botInput(k, track, t);
       }
-      stepKart(k, inp, TICK, track);
+      const ev = stepKart(k, inp, TICK, track);
+      if (ev === 'glide' || ev === 'splash') R.events.push({ e: ev, id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
       if (trackEffects(k, track) === 'pad') R.events.push({ e: 'boost', id: k.id });
       this.items(k, inp, t);
     }
@@ -258,18 +279,47 @@ export class Room {
     if (R.tick % SNAP_EVERY === 0) this.snapshot();
   }
 
+  /** The unfinished racer standing just ahead of k (or null). */
+  ahead(k) {
+    const order = this.standingsOrder();
+    for (let i = order.indexOf(k) - 1; i >= 0; i--) if (!order[i].finished) return order[i];
+    return null;
+  }
+
+  /** Is anything useful to do with this item right now? (bots only) */
+  botWants(k, it, inp) {
+    const R = this.race;
+    const others = [...R.karts.values()].filter((o) => o !== k && !o.finished);
+    const fwd = (o) => (o.x - k.x) * Math.cos(k.angle) + (o.y - k.y) * Math.sin(k.angle);
+    const side = (o) => Math.abs(-(o.x - k.x) * Math.sin(k.angle) + (o.y - k.y) * Math.cos(k.angle));
+    const ahead = this.ahead(k);
+    switch (it) {
+      case 'turbo': case 'triple': return Math.abs(inp.steer) < 0.35 && k.boost <= 0.2;
+      case 'oil': return others.some((o) => o.prog < k.prog && k.prog - o.prog < 22);
+      case 'zap': return others.some((o) => fwd(o) > 40 && fwd(o) < 650 && side(o) < 55);
+      case 'bubble': return others.some((o) => o.prog < k.prog && k.prog - o.prog < 30) || [...R.hazards.values()].some((h) => h.kind !== 'oil' && h.owner !== k.id && Math.hypot(h.x - k.x, h.y - k.y) < 450);
+      case 'bee': return !!ahead && ahead.prog - k.prog < 90;
+      case 'magnet': return !!ahead && ahead.prog - k.prog < 70 && ahead.prog - k.prog > 4;
+      case 'cloud': return !!ahead && this.standingsOrder().find((o) => !o.finished) !== k;
+      default: return true;
+    }
+  }
+
   items(k, inp, t) {
     const R = this.race;
     if (k.itemCooldown > 0) k.itemCooldown -= TICK;
+    if (k.shield > 0) k.shield = Math.max(0, k.shield - TICK);
+    if (k.magnet > 0) this.magnet(k);
     if (k.rolling > 0) {
       k.rolling -= TICK;
       if (k.rolling <= 0) {
         k.item = this.rollItem(k);
         if (k.item === 'triple') k.tripleLeft = 3;
+        if (k.ai) k.ai.hold = 0;
       }
     }
-    // pick up boxes
-    R.track.itemBoxes.forEach((b, i) => {
+    // pick up boxes (not while gliding)
+    if (k.mode !== 'air') R.track.itemBoxes.forEach((b, i) => {
       if (R.boxes[i] > R.tick || Math.hypot(k.x - b.x, k.y - b.y) > 30) return;
       R.boxes[i] = R.tick + BOX_RESPAWN / TICK;
       if (!k.item && k.rolling <= 0) { k.rolling = 1.0; R.events.push({ e: 'roll', id: k.id }); }
@@ -277,7 +327,13 @@ export class Room {
     // use item: only on a fresh press, only if you actually hold one
     let use = false;
     if (k.isBot) {
-      if (k.item && k.rolling <= 0) { k.ai.itemDelay -= TICK; if (k.ai.itemDelay <= 0) { use = true; k.ai.itemDelay = 0.6 + Math.random() * 3; } }
+      if (k.item && k.rolling <= 0) {
+        k.ai.itemDelay -= TICK; k.ai.hold = (k.ai.hold || 0) + TICK;
+        if (k.ai.itemDelay <= 0) {
+          use = this.botWants(k, k.item, inp) || k.ai.hold > 9;
+          k.ai.itemDelay = use ? 0.5 + Math.random() * 1.5 : 0.25;
+        }
+      }
     } else if (!k.finished) {
       use = inp.item && !k.itemHeld;
       k.itemHeld = inp.item;
@@ -285,6 +341,7 @@ export class Room {
     if (!use || !k.item || k.rolling > 0 || k.itemCooldown > 0 || k.spin > 0) return;
     k.itemCooldown = 0.25;
     const it = k.item;
+    const ahead = ['bee', 'magnet'].includes(it) ? this.ahead(k) : null;
     if (it === 'turbo') { k.boost = Math.max(k.boost, 1.3); k.item = null; R.events.push({ e: 'boost', id: k.id }); }
     else if (it === 'triple') {
       k.boost = Math.max(k.boost, 1.1);
@@ -292,24 +349,57 @@ export class Room {
       if (k.tripleLeft <= 0) { k.item = null; k.tripleLeft = 0; }
       R.events.push({ e: 'boost', id: k.id });
     } else if (it === 'oil') {
-      this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, vx: 0, vy: 0, owner: k.id, life: 40 });
+      this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, z: 0, vx: 0, vy: 0, owner: k.id, life: 40 });
       k.item = null;
     } else if (it === 'zap') {
       const sp = 760 + Math.max(0, k.speed);
-      this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2 });
+      this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, z: 14, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2 });
       k.item = null;
       R.events.push({ e: 'zap', id: k.id });
+    } else if (it === 'bubble') {
+      k.shield = SHIELD_TIME; k.item = null;
+      R.events.push({ e: 'shield', id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
+    } else if (it === 'bee') {
+      this.addHazard({ kind: 'bee', x: k.x + Math.cos(k.angle) * 40, y: k.y + Math.sin(k.angle) * 40, z: 24, vx: Math.cos(k.angle) * BEE_SPEED, vy: Math.sin(k.angle) * BEE_SPEED, owner: k.id, target: ahead ? ahead.id : null, life: 7 });
+      k.item = null;
+      R.events.push({ e: 'bee', id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
+    } else if (it === 'magnet') {
+      k.magnet = MAGNET_TIME; k.boost = Math.max(k.boost, 1.0); k.item = null;
+      R.events.push({ e: 'magnet', id: k.id, to: ahead ? ahead.id : null, x: Math.round(k.x), y: Math.round(k.y) });
+    } else if (it === 'cloud') {
+      const order = this.standingsOrder().filter((o) => !o.finished && o !== k);
+      const target = order[0];
+      k.item = null;
+      if (target) {
+        this.addHazard({ kind: 'cloud', x: target.x, y: target.y, z: 90, vx: 0, vy: 0, owner: k.id, target: target.id, life: CLOUD_TIME });
+        R.events.push({ e: 'cloud', id: target.id, by: k.id, x: Math.round(target.x), y: Math.round(target.y) });
+      }
     }
+  }
+
+  // magnet: pull toward the racer just ahead while it lasts (the speed comes from the boost)
+  magnet(k) {
+    k.magnet = Math.max(0, k.magnet - TICK);
+    if (k.spin > 0 || k.mode === 'air') return;
+    k.boost = Math.max(k.boost, 0.1);
+    const o = this.ahead(k);
+    if (!o || o.mode === 'air' || Math.hypot(o.x - k.x, o.y - k.y) > 1400) return;
+    const d = angDiff(Math.atan2(o.y - k.y, o.x - k.x), k.angle);
+    if (Math.abs(d) < 1.3) k.angle += clamp(d, -1.6 * TICK, 1.6 * TICK);
   }
 
   rollItem(k) {
     const total = this.race.karts.size;
-    const back = total > 1 ? (this.rank(k) - 1) / (total - 1) : 0.5; // 0 = leader, 1 = last
-    const r = Math.random();
-    if (back > 0.6 && r < 0.35) return 'triple';
-    if (r < 0.3 + back * 0.15) return 'turbo';
-    if (r < 0.62) return 'zap';
-    return back < 0.3 || r < 0.85 ? 'oil' : 'turbo';
+    const rank = this.rank(k);
+    const back = total > 1 ? (rank - 1) / (total - 1) : 0.5; // 0 = leader, 1 = last
+    const bucket = back < 0.34 ? 0 : back < 0.67 ? 1 : 2;
+    const needsRival = ['bee', 'magnet', 'cloud'];
+    const entries = Object.entries(ITEMS).filter(([id]) => !(needsRival.includes(id) && (rank === 1 || total < 2)));
+    let sum = 0;
+    for (const [, it] of entries) sum += it.odds[bucket];
+    let r = Math.random() * sum;
+    for (const [id, it] of entries) { r -= it.odds[bucket]; if (r < 0) return id; }
+    return 'turbo';
   }
 
   addHazard(h) {
@@ -321,12 +411,27 @@ export class Room {
     const R = this.race;
     for (const [id, h] of R.hazards) {
       h.age += TICK;
-      h.x += h.vx * TICK; h.y += h.vy * TICK;
       if (h.age > h.life) { R.hazards.delete(id); continue; }
+      if (h.kind === 'bee') {
+        const tg = h.target ? R.karts.get(h.target) : null;
+        let ang = Math.atan2(h.vy, h.vx);
+        if (tg && !tg.finished) ang += clamp(angDiff(Math.atan2(tg.y - h.y, tg.x - h.x), ang), -5 * TICK, 5 * TICK);
+        h.vx = Math.cos(ang) * BEE_SPEED; h.vy = Math.sin(ang) * BEE_SPEED;
+      }
+      if (h.kind === 'cloud') {
+        const tg = R.karts.get(h.target);
+        if (!tg || tg.finished) { R.hazards.delete(id); continue; }
+        h.x += (tg.x - h.x) * 0.2; h.y += (tg.y - h.y) * 0.2;
+        if (tg.shield > 0) { this.block(tg, h, id); continue; }
+        tg.slow = Math.max(tg.slow, 0.2);
+        continue;
+      }
+      h.x += h.vx * TICK; h.y += h.vy * TICK;
       for (const k of R.karts.values()) {
-        if (k.spin > 0) continue;
-        if (h.owner === k.id && (h.kind === 'zap' || h.age < 0.6)) continue;
-        if (Math.hypot(k.x - h.x, k.y - h.y) < (h.kind === 'zap' ? 30 : 32)) {
+        if (k.spin > 0 || k.mode === 'air') continue; // gliding racers can't be hit
+        if (h.owner === k.id && (h.kind === 'zap' || h.kind === 'bee' || h.age < 0.6)) continue;
+        if (Math.hypot(k.x - h.x, k.y - h.y) < (h.kind === 'oil' ? 32 : 30)) {
+          if (k.shield > 0) { this.block(k, h, id); break; }
           k.spin = 1.1; k.speed *= 0.35; k.boost = 0; k.drifting = false; k.driftCharge = 0;
           R.hazards.delete(id);
           R.events.push({ e: 'hit', id: k.id, x: Math.round(h.x), y: Math.round(h.y), kind: h.kind });
@@ -334,6 +439,13 @@ export class Room {
         }
       }
     }
+  }
+
+  // a bubble shield soaks up one hit and pops
+  block(k, h, hid) {
+    k.shield = 0;
+    this.race.hazards.delete(hid);
+    this.race.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: h.kind });
   }
 
   rank(k) {
@@ -375,10 +487,20 @@ export class Room {
     const R = this.race;
     if (!R || this.phase === 'results') return;
     this.snapshot();
-    const standings = this.standingsOrder().map((k, i) => ({
-      id: k.id, name: k.name, character: k.character, skin: k.skin,
-      place: i + 1, time: k.finished ? k.finishTime : null,
-    }));
+    // CPU racers still on track get a projected time from their pace so far (no wall of "DNF" when you win);
+    // humans who didn't finish keep null.
+    const nowMs = R.raceTick * TICK * 1000;
+    let prev = 0;
+    const standings = this.standingsOrder().map((k, i) => {
+      let time = k.finished ? k.finishTime : null;
+      if (time == null && k.isBot && nowMs > 0) {
+        const done = k.prog + 8; // prog starts a few samples behind the line
+        const pace = Math.max(1, done) / nowMs;
+        time = Math.max(prev + 120, Math.round(nowMs + Math.max(0, R.laps * R.track.N - k.prog) / pace));
+      }
+      if (time != null) prev = time;
+      return { id: k.id, name: k.name, character: k.character, kart: k.kart, skin: k.skin, place: i + 1, time };
+    });
     this.phase = 'results';
     this.stopLoop();
     this.broadcast({ t: 'results', standings });
@@ -391,9 +513,9 @@ export class Room {
     const k = order.map((kart, i) => [
       kart.id, ...packKart(kart),
       kart.item || 0, kart.rolling > 0 ? 1 : 0, kart.tripleLeft || 0,
-      i + 1, kart.finished ? kart.place : 0, kart.ack,
+      i + 1, kart.finished ? kart.place : 0, kart.ack, kart.shield > 0 ? 1 : 0,
     ]);
-    const h = [...R.hazards.entries()].map(([id, hz]) => [id, hz.kind, Math.round(hz.x), Math.round(hz.y)]);
+    const h = [...R.hazards.entries()].map(([id, hz]) => [id, hz.kind, Math.round(hz.x), Math.round(hz.y), Math.round(hz.z || 0)]);
     const b = [];
     R.boxes.forEach((until, i) => { if (until > R.tick) b.push(i); });
     this.broadcast({
