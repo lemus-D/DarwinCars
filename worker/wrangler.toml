@@ -3,6 +3,9 @@
 name = "darwincars-turn"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+# Serve at https://darwincars-turn.<subdomain>.workers.dev; no per-version preview URLs.
+workers_dev = true
+preview_urls = false
 
 [vars]
 # Sites allowed to ask for credentials, comma separated (scheme + host, no path).
