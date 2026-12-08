@@ -3,3 +3,5 @@ dist/
 .DS_Store
 plugins/lan-race/android/build/
 android/local.properties
+.wrangler/
+.dev.vars

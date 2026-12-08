@@ -14,6 +14,7 @@ src/
   net/net.js         room codes, host / join connections (PeerJS / WebRTC)
   ui/                sound effects, item icons
   public/            icons and web-app manifest
+worker/            Cloudflare Worker that hands out relay (TURN) credentials
 server/peer-server.js  optional self-hosted matchmaking server (offline LAN parties, tests)
 test/                race-host tests (npm test)
 .github/workflows/pages.yml  build + deploy to GitHub Pages
@@ -25,9 +26,39 @@ The host's browser tab runs the race (`src/shared/room.js`). The free public Pee
 browsers to each other using the room code; race data then goes directly browser-to-browser over WebRTC.
 
 - The host must keep the tab open and in front. Closing it ends the room.
-- Some strict networks (some school/office Wi-Fi, some mobile carriers) block direct WebRTC connections.
-  There is no relay (TURN) server, so those players can't join.
+- Some networks (most cell data, some school/office Wi-Fi) block direct WebRTC connections. Those players
+  connect through a relay (TURN) server that forwards the race data. Without your own relay set up (below),
+  PeerJS's free public relay is used, which is often slow or full.
+- Playing in the same room? One phone's hotspot puts everyone on one local network, so no relay is needed.
 - For a LAN party without internet: `npm run peer` on one computer, then open the game with `?peer=<that-computer's-ip>:9000`.
+
+### Relay for cell data (Cloudflare TURN)
+
+`worker/` is a small Cloudflare Worker. It keeps your TURN API token secret and gives each player temporary
+relay credentials (valid 24 h). One-time setup:
+
+1. Cloudflare dashboard → **Realtime → TURN Server → Create**. Note the **Key ID** and **API token**.
+2. In `worker/wrangler.toml`, add your game's site to `ALLOWED_ORIGINS`, e.g.
+   `"https://<owner>.github.io,http://localhost:5173"`.
+3. Deploy:
+   ```
+   cd worker
+   npm install
+   npx wrangler login
+   npx wrangler secret put TURN_KEY_ID
+   npx wrangler secret put TURN_KEY_API_TOKEN
+   npx wrangler deploy        # prints https://darwincars-turn.<you>.workers.dev
+   ```
+4. GitHub repo → **Settings → Secrets and variables → Actions → Variables** → add `TURN_URL` =
+   `https://darwincars-turn.<you>.workers.dev/ice`, then push to `main` (or re-run the Pages workflow).
+
+Check it: open the `/ice` URL from the game's page console with `fetch(...)`; it should list `turn:` servers.
+To try it locally without rebuilding: `npm run dev`, then open the game with `?turn=<that /ice URL>`.
+If the Worker can't be reached, the game falls back to PeerJS's defaults.
+
+Cost (Cloudflare pricing, checked Dec 2026): the first 1,000 GB each month are free (shared with Cloudflare's
+Realtime SFU), then $0.05 per GB sent from Cloudflare to players. Only blocked players use the relay, and a race
+sends small snapshots, so a few friends should stay well inside the free allowance.
 
 ### Cheat protection and keeping everyone in sync
 
