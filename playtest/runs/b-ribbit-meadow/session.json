@@ -1993,6 +1993,30 @@
    "brake": false,
    "drift": false,
    "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
   }
  ],
  "notes": [
@@ -2017,5 +2041,5 @@
    "text": "Oil puddle hit at 539 speed: dropped to ~0 in 0.65s and spun out; I failed to dodge oil because I used item (triple mushroom) and didn't steer. Check accel recovery next."
   }
  ],
- "steps": 139
+ "steps": 140
 }

@@ -125,7 +125,7 @@ export function observe(sim, stepStart = null) {
   const total = R.karts.size;
   const lapShown = Math.min(R.laps, Math.max(1, me.lap));
   if (room.phase === 'results' || me.finished) {
-    lines.push(`RACE OVER. You finished ${me.finished ? `#${me.place} of ${total} in ${(me.finishTime / 1000).toFixed(2)}s` : 'did not finish'}.`);
+    lines.push(me.finished ? `RACE OVER. You finished #${me.place} of ${total} in ${(me.finishTime / 1000).toFixed(2)}s.` : `RACE OVER. You did not finish (the race ends ${20}s after the first finisher); you were #${room.rank(me)} of ${total}, on lap ${Math.min(R.laps, me.lap)}.`);
     const order = room.standingsOrder();
     lines.push('Standings: ' + order.map((k, i) => `${i + 1}. ${k.id === me.id ? 'YOU' : k.name}${k.finished ? ` ${(k.finishTime / 1000).toFixed(1)}s` : ''}`).join(', '));
     return lines.join('\n');
