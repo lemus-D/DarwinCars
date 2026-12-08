@@ -162,3 +162,66 @@ export function makeRipples(scene, n = 24) {
     },
   };
 }
+
+// Boom Bomb: a round candy bomb with a sparkling fuse; it swells and blinks while the fuse burns
+export function boomBomb() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  body.add(new THREE.Mesh(new THREE.SphereGeometry(13, 22, 16), basic('#6b4887')));
+  const band = new THREE.Mesh(new THREE.TorusGeometry(13.2, 1.8, 8, 30), basic('#ff8fc7'));
+  band.rotation.x = Math.PI / 2;
+  body.add(band);
+  const shine = new THREE.Mesh(new THREE.SphereGeometry(3.2, 10, 8), basic('#ffffff', 0.85));
+  shine.position.set(-5, 6, 6);
+  body.add(shine);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5, 4, 12), basic('#ffe36e'));
+  cap.position.y = 13.5;
+  body.add(cap);
+  const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 7, 6), basic('#4a2d5c'));
+  fuse.position.set(1.5, 18, 0); fuse.rotation.z = -0.4;
+  body.add(fuse);
+  const spark = new THREE.Mesh(SPL, basic('#ffe36e'));
+  spark.position.set(3.2, 22, 0);
+  body.add(spark);
+  for (const s of [1, -1]) { // a cheeky face
+    const eye = new THREE.Mesh(SPL, basic('#ffffff'));
+    eye.scale.set(1.6, 2.4, 1); eye.position.set(s * 4, 2, 12.3);
+    body.add(eye);
+  }
+  g.add(body);
+  const flash = basic('#ff5d73');
+  const base = body.children[0].material;
+  g.userData.update = (t) => {
+    spark.scale.setScalar(2 + Math.sin(t * 40) * 0.8);
+    spark.rotation.y = t * 9;
+    const lit = g.userData.landed;
+    const blink = lit && Math.sin(t * 28) > 0;
+    body.children[0].material = blink ? flash : base;
+    body.scale.setScalar(lit ? 1 + Math.abs(Math.sin(t * 14)) * 0.12 : 1);
+    if (!lit) body.rotation.x = t * 7;
+  };
+  return g;
+}
+
+// expanding shock ring for explosions
+const shockGeo = new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
+export function makeShocks(scene, n = 6) {
+  const list = [];
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(shockGeo, new THREE.MeshBasicMaterial({ color: 0xffe36e, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    m.visible = false; scene.add(m); list.push({ m, life: 0 });
+  }
+  let next = 0;
+  return {
+    emit(x, y, z, size = 110) { const s = list[next]; next = (next + 1) % n; s.life = 0.5; s.size = size; s.m.position.set(x, y, z); s.m.visible = true; },
+    update(dt) {
+      for (const s of list) {
+        if (s.life <= 0) { s.m.visible = false; continue; }
+        s.life -= dt;
+        const t = 1 - Math.max(0, s.life) / 0.5;
+        s.m.scale.setScalar(10 + s.size * Math.sqrt(t));
+        s.m.material.opacity = 0.9 * (1 - t);
+      }
+    },
+  };
+}

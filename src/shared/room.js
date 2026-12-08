@@ -4,10 +4,10 @@
 // agreement and makes the usual cheats (teleporting, speed hacks, fake laps or
 // finishes, spawning items you don't have) impossible for guests.
 import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './data.js';
-import { buildTrack } from './track.js';
-import { TICK, makeKart, stepKart, packKart, botInput, botProfile, trackEffects, collide } from './physics.js';
+import { buildTrack, glideHeight } from './track.js';
+import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
@@ -19,6 +19,12 @@ const SHIELD_TIME = 8; // seconds a bubble lasts
 const MAGNET_TIME = 2.5;
 const CLOUD_TIME = 4;
 const BEE_SPEED = 560;
+const RUSH_TIME = 6; // Sugar Rush
+const BOMB_RADIUS = 100;
+const BOMB_FUSE = 0.55; // seconds on the ground before it goes off
+// slipstream: tuck in behind a racer (on the road or in the air) to charge a boost
+const DRAFT_TIME = 1.1;
+const DRAFT_RANGE = 190;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -265,14 +271,23 @@ export class Room {
       }
       const ev = stepKart(k, inp, TICK, track);
       if (ev === 'glide' || ev === 'splash') R.events.push({ e: ev, id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
-      if (trackEffects(k, track) === 'pad') R.events.push({ e: 'boost', id: k.id });
+      else if (ev === 'trick-land' || ev === 'spring-land') R.events.push({ e: 'boost', id: k.id });
+      const fx = trackEffects(k, track);
+      if (fx === 'pad') R.events.push({ e: 'boost', id: k.id });
+      else if (fx === 'ring') R.events.push({ e: 'ring', id: k.id });
       this.items(k, inp, t);
     }
     if (racing) {
       const list = [...R.karts.values()];
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        if (collide(list[i], list[j])) R.events.push({ e: 'bump', a: list[i].id, b: list[j].id });
+        const a = list[i], b = list[j];
+        if (!collide(a, b)) continue;
+        R.events.push({ e: 'bump', a: a.id, b: b.id });
+        // a Sugar Rush kart spins out whoever it touches
+        if (a.rush > 0 && !(b.rush > 0)) this.knock(b, a.x, a.y, 'rush');
+        else if (b.rush > 0 && !(a.rush > 0)) this.knock(a, b.x, b.y, 'rush');
       }
+      this.slipstream(list);
       this.hazards();
       this.finishes();
       if (R.raceTick * TICK >= R.graceUntil) return this.endRace();
@@ -302,6 +317,9 @@ export class Room {
       case 'bee': return !!ahead && ahead.prog - k.prog < 90;
       case 'magnet': return !!ahead && ahead.prog - k.prog < 70 && ahead.prog - k.prog > 4;
       case 'cloud': return !!ahead && this.standingsOrder().find((o) => !o.finished) !== k;
+      case 'bomb': return others.some((o) => fwd(o) > 120 && fwd(o) < 700 && side(o) < 120);
+      case 'rush': return Math.abs(inp.steer) < 0.5 && this.rank(k) > 1;
+      case 'spring': return k.mode !== 'air' && (Math.abs(inp.steer) < 0.3 || [...R.hazards.values()].some((h) => h.kind === 'oil' && Math.hypot(h.x - k.x, h.y - k.y) < 160));
       default: return true;
     }
   }
@@ -320,7 +338,7 @@ export class Room {
       }
     }
     // pick up boxes (not while gliding)
-    if (k.mode !== 'air') R.track.itemBoxes.forEach((b, i) => {
+    if (k.mode !== 'air' && k.z < 30) R.track.itemBoxes.forEach((b, i) => {
       if (R.boxes[i] > R.tick || Math.hypot(k.x - b.x, k.y - b.y) > 30) return;
       R.boxes[i] = R.tick + BOX_RESPAWN / TICK;
       if (!k.item && k.rolling <= 0) { k.rolling = 1.0; R.events.push({ e: 'roll', id: k.id }); }
@@ -354,19 +372,33 @@ export class Room {
       k.item = null;
     } else if (it === 'zap') {
       const sp = 760 * R.speed + Math.max(0, k.speed);
-      this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, z: 14, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2 });
+      this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, z: 14, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2, idx: k.idx });
       k.item = null;
       R.events.push({ e: 'zap', id: k.id });
     } else if (it === 'bubble') {
       k.shield = SHIELD_TIME; k.item = null;
       R.events.push({ e: 'shield', id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
     } else if (it === 'bee') {
-      this.addHazard({ kind: 'bee', x: k.x + Math.cos(k.angle) * 40, y: k.y + Math.sin(k.angle) * 40, z: 24, vx: Math.cos(k.angle) * BEE_SPEED * R.speed, vy: Math.sin(k.angle) * BEE_SPEED * R.speed, owner: k.id, target: ahead ? ahead.id : null, life: 7 });
+      this.addHazard({ kind: 'bee', x: k.x + Math.cos(k.angle) * 40, y: k.y + Math.sin(k.angle) * 40, z: 24, vx: Math.cos(k.angle) * BEE_SPEED * R.speed, vy: Math.sin(k.angle) * BEE_SPEED * R.speed, owner: k.id, target: ahead ? ahead.id : null, life: 7, idx: k.idx });
       k.item = null;
       R.events.push({ e: 'bee', id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
     } else if (it === 'magnet') {
       k.magnet = MAGNET_TIME; k.boost = Math.max(k.boost, 1.0); k.item = null;
       R.events.push({ e: 'magnet', id: k.id, to: ahead ? ahead.id : null, x: Math.round(k.x), y: Math.round(k.y) });
+    } else if (it === 'bomb') {
+      // lobbed ahead in an arc; it bursts on landing (after a short fuse) or on a direct hit
+      const sp = 520 * R.speed + Math.max(0, k.speed);
+      this.addHazard({ kind: 'bomb', x: k.x + Math.cos(k.angle) * 30, y: k.y + Math.sin(k.angle) * 30, z: (k.z || 0) + 20, vz: 330, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 4, idx: k.idx });
+      k.item = null;
+      R.events.push({ e: 'bomb', id: k.id });
+    } else if (it === 'rush') {
+      k.rush = RUSH_TIME; k.boost = Math.max(k.boost, 1.0); k.item = null;
+      R.events.push({ e: 'rush', id: k.id });
+    } else if (it === 'spring') {
+      if (k.mode === 'air') { k.boost = Math.max(k.boost, 1.0); } // no ground to push off: a boost instead
+      else { k.spring = TUNE.springTime; k.hop = 0; k.drifting = false; k.boost = Math.max(k.boost, 0.5); }
+      k.item = null;
+      R.events.push({ e: 'spring', id: k.id });
     } else if (it === 'cloud') {
       const order = this.standingsOrder().filter((o) => !o.finished && o !== k);
       const target = order[0];
@@ -394,7 +426,7 @@ export class Room {
     const rank = this.rank(k);
     const back = total > 1 ? (rank - 1) / (total - 1) : 0.5; // 0 = leader, 1 = last
     const bucket = back < 0.34 ? 0 : back < 0.67 ? 1 : 2;
-    const needsRival = ['bee', 'magnet', 'cloud'];
+    const needsRival = ['bee', 'magnet', 'cloud', 'rush'];
     const entries = Object.entries(ITEMS).filter(([id]) => !(needsRival.includes(id) && (rank === 1 || total < 2)));
     let sum = 0;
     for (const [, it] of entries) sum += it.odds[bucket];
@@ -427,17 +459,93 @@ export class Room {
         tg.slow = Math.max(tg.slow, 0.2);
         continue;
       }
-      h.x += h.vx * TICK; h.y += h.vy * TICK;
+      if (h.kind === 'bomb') { if (this.bomb(h, id)) continue; }
+      else {
+        h.x += h.vx * TICK; h.y += h.vy * TICK;
+        // flying hazards follow the course's height, so they reach gliders too
+        if (h.kind === 'zap') h.z = this.groundAt(h) + 14;
+        if (h.kind === 'bee') {
+          const tg = h.target ? R.karts.get(h.target) : null;
+          const want = (tg ? tg.z || 0 : this.groundAt(h)) + 6;
+          h.z += (want - h.z) * 0.12;
+        }
+      }
+      const hz = h.kind === 'oil' ? 0 : h.kind === 'bomb' ? h.z : h.z - 14; // height of the hazard's middle
       for (const k of R.karts.values()) {
-        if (k.spin > 0 || k.mode === 'air') continue; // gliding racers can't be hit
+        if (k.spin > 0) continue;
         if (h.owner === k.id && (h.kind === 'zap' || h.kind === 'bee' || h.age < 0.6)) continue;
+        if (h.kind === 'oil' ? (k.z || 0) > 12 : Math.abs((k.z || 0) - hz) > 42) continue; // hopped or flew over it
         if (Math.hypot(k.x - h.x, k.y - h.y) < (h.kind === 'oil' ? 32 : 30)) {
+          if (h.kind === 'bomb') { this.explode(h, id); break; }
+          if (k.rush > 0) { R.hazards.delete(id); R.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: h.kind }); break; }
           if (k.shield > 0) { this.block(k, h, id); break; }
-          k.spin = 1.1; k.speed *= 0.35; k.boost = 0; k.drifting = false; k.driftCharge = 0;
           R.hazards.delete(id);
-          R.events.push({ e: 'hit', id: k.id, x: Math.round(h.x), y: Math.round(h.y), kind: h.kind });
+          this.knock(k, h.x, h.y, h.kind);
           break;
         }
+      }
+    }
+  }
+
+  /** Spin a kart out (in the air too: a glider keeps flying, just slower). */
+  knock(k, x, y, kind) {
+    if (k.spin > 0) return;
+    if (k.shield > 0 && kind === 'rush') { k.shield = 0; this.race.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind }); return; }
+    k.spin = 1.1; k.speed *= 0.35; k.boost = 0; k.drifting = false; k.driftCharge = 0; k.trickDone = 0;
+    this.race.events.push({ e: 'hit', id: k.id, x: Math.round(x), y: Math.round(y), kind, air: k.mode === 'air' ? 1 : 0 });
+  }
+
+  /** Height of the course under a hazard (the glide path over gaps, else 0). */
+  groundAt(h) {
+    const t = this.race.track;
+    const n = t.nearest(h.x, h.y, h.idx ?? -1);
+    h.idx = n.idx;
+    const z = t.zoneAt(n.idx);
+    return z && z.kind === 'glide' ? glideHeight(z, t.zoneT(n.idx, z)) : 0;
+  }
+
+  /** Bomb flight. Returns true once it has gone off (the hazard is gone). */
+  bomb(h, id) {
+    if (h.fuse === undefined) {
+      h.x += h.vx * TICK; h.y += h.vy * TICK;
+      h.vz -= 900 * TICK; h.z += h.vz * TICK;
+      const g = this.groundAt(h);
+      if (h.z <= g && h.vz < 0) { h.z = g; h.fuse = BOMB_FUSE; h.vx = 0; h.vy = 0; }
+      return false;
+    }
+    h.z = this.groundAt(h);
+    h.fuse -= TICK;
+    if (h.fuse <= 0) { this.explode(h, id); return true; }
+    return false;
+  }
+
+  explode(h, id) {
+    const R = this.race;
+    R.hazards.delete(id);
+    R.events.push({ e: 'boom', x: Math.round(h.x), y: Math.round(h.y), z: Math.round(h.z || 0) });
+    for (const k of R.karts.values()) {
+      if (k.finished || Math.hypot(k.x - h.x, k.y - h.y) > BOMB_RADIUS || Math.abs((k.z || 0) - (h.z || 0)) > 70) continue;
+      if (k.rush > 0) continue;
+      if (k.shield > 0) { k.shield = 0; R.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: 'bomb' }); continue; }
+      this.knock(k, h.x, h.y, 'bomb');
+    }
+  }
+
+  /** Slipstream: sitting close behind another racer charges a boost. */
+  slipstream(list) {
+    for (const k of list) {
+      if (k.finished || k.spin > 0 || k.speed < 150) { k.draft = 0; continue; }
+      const ca = Math.cos(k.angle), sa = Math.sin(k.angle);
+      const behind = list.some((o) => {
+        if (o === k || o.spin > 0 || Math.abs((o.z || 0) - (k.z || 0)) > 40) return false;
+        const dx = o.x - k.x, dy = o.y - k.y, f = dx * ca + dy * sa, side = Math.abs(-dx * sa + dy * ca);
+        return f > 45 && f < DRAFT_RANGE && side < 34;
+      });
+      if (!behind) { k.draft = Math.max(0, k.draft - TICK * 2); continue; }
+      k.draft += TICK;
+      if (k.draft >= DRAFT_TIME) {
+        k.draft = 0; k.boost = Math.max(k.boost, 0.8);
+        this.race.events.push({ e: 'draft', id: k.id });
       }
     }
   }
@@ -514,7 +622,7 @@ export class Room {
     const k = order.map((kart, i) => [
       kart.id, ...packKart(kart),
       kart.item || 0, kart.rolling > 0 ? 1 : 0, kart.tripleLeft || 0,
-      i + 1, kart.finished ? kart.place : 0, kart.ack, kart.shield > 0 ? 1 : 0,
+      i + 1, kart.finished ? kart.place : 0, kart.ack, kart.shield > 0 ? 1 : 0, kart.draft > 0.25 ? 1 : 0,
     ]);
     const h = [...R.hazards.entries()].map(([id, hz]) => [id, hz.kind, Math.round(hz.x), Math.round(hz.y), Math.round(hz.z || 0)]);
     const b = [];
