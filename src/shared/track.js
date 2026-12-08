@@ -155,6 +155,15 @@ export function buildTrack(def) {
     return p;
   };
   track.boostPads = (def.boostPads || []).map((f) => place(f, 0));
+  // boost rings hanging in each glide gap, staggered left and right: steer through them to pull ahead
+  track.glideRings = [];
+  zones.filter((z) => z.kind === 'glide').forEach((z, zi) => {
+    const lats = zi % 2 ? [0.48, -0.45, 0.5, -0.46] : [-0.48, 0.45, -0.5, 0.46];
+    [0.24, 0.43, 0.62, 0.8].forEach((t, k) => {
+      const p = track.at((z.from + (z.to - z.from) * t) / N, lats[k]);
+      track.glideRings.push({ x: p.x, y: p.y, z: glideHeight(z, t), angle: p.angle, idx: p.idx });
+    });
+  });
   track.itemBoxes = [];
   (def.itemRows || []).forEach((f) => {
     for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...place(f, lat), i: track.itemBoxes.length });
@@ -164,7 +173,7 @@ export function buildTrack(def) {
   const rnd = mulberry32(def.id.split('').reduce((s, c) => s * 31 + c.charCodeAt(0), 7));
   const decor = [];
   const types = def.theme.decor || ['tree'];
-  for (let tries = 0; tries < 2600 && decor.length < 320; tries++) {
+  for (let tries = 0; tries < 3600 && decor.length < 460; tries++) {
     const x = bounds.minX + rnd() * (bounds.maxX - bounds.minX);
     const y = bounds.minY + rnd() * (bounds.maxY - bounds.minY);
     const { dist } = track.nearest(x, y);

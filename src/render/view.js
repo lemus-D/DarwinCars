@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { buildWorld } from './world.js';
 import { buildKart, poseKart, setDetail } from './models.js';
 import { canvasTexture } from './toon.js';
-import { oilSlick, zapOrb, buzzyBee, rainCloud, makeRipples } from './hazards.js';
+import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShocks } from './hazards.js';
 
 // Chase camera: raised and pulled back so the road ahead is easy to read.
 export const CAM = { back: 165, up: 100, ahead: 50, lookY: 6 };
@@ -28,6 +28,7 @@ export class RaceView {
     this.scene.add(this.hazardGroup);
     this.particles = new Particles(this.scene);
     this.ripples = makeRipples(this.scene);
+    this.shocks = makeShocks(this.scene);
     this.cam = null;
     this.airLift = 0;
   }
@@ -81,6 +82,10 @@ export class RaceView {
       const steerTarget = k.isMe && k.steerInput !== undefined ? k.steerInput : Math.max(-1, Math.min(1, turn / (dt || 0.016) / 2.5));
       k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * Math.min(1, dt * 12);
       poseKart(m, k, dt, time);
+      // air trick: one full twirl
+      if (k.trick > 0) m.rotation.y -= (1 - k.trick / 0.45) * Math.PI * 2;
+      // spring jump: a forward somersault
+      m.rotation.z = k.spring > 0 ? (1 - k.spring / 1.05) * Math.PI * 2 : 0;
       const camDist = Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z);
       setDetail(m, camDist > 250);
       // other karts passing right under the chase camera would fill the screen: hide them there
@@ -98,6 +103,13 @@ export class RaceView {
         for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s), col, 2, 60, 0.25);
       }
       if (k.boost > 0) this.particles.emit(rearWheel(k, 0, 30), Math.random() < 0.5 ? 0xffb38a : 0xffe36e, 1, 40, 0.3);
+      // Sugar Rush: a rainbow trail
+      if (k.rush > 0) for (let r = 0; r < 2; r++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 2, 22), RAINBOW[Math.floor(Math.random() * RAINBOW.length)], 1, 90, 0.55);
+      // slipstream: wind streaks around a kart that is tucked in behind someone
+      if (k.draft && Math.random() < 0.7) {
+        const fx = Math.cos(k.angle), fy = Math.sin(k.angle), s = Math.random() < 0.5 ? 1 : -1;
+        this.particles.emit(new THREE.Vector3(k.x + fx * 30 - fy * s * 26, gzOf(k) + 18, k.y + fy * 30 + fx * s * 26), 0xe8f6ff, 1, 12, 0.3);
+      }
       if (k.offroad && Math.abs(k.speed) > 60 && mode === 'road') this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), 0xe8cfa0, 1, 30, 0.5);
       if (mode === 'water') {
         if (was !== 'water') this.splash(k.x, k.y, 14);
@@ -123,6 +135,7 @@ export class RaceView {
     this.world.update(time, inactiveBoxes);
     this.particles.update(dt);
     this.ripples.update(dt);
+    this.shocks.update(dt);
     if (me) this.updateCamera(dt, me, time);
     this.renderer.render(this.scene, this.camera);
   }
@@ -176,7 +189,7 @@ export class RaceView {
       live.add(id);
       let m = this.hazMeshes.get(id);
       if (!m) {
-        m = kind === 'oil' ? oilSlick() : kind === 'bee' ? buzzyBee() : kind === 'cloud' ? rainCloud() : zapOrb();
+        m = kind === 'oil' ? oilSlick() : kind === 'bee' ? buzzyBee() : kind === 'cloud' ? rainCloud() : kind === 'bomb' ? boomBomb() : zapOrb();
         m.userData.kind = kind;
         g.add(m);
         this.hazMeshes.set(id, m);
@@ -192,6 +205,10 @@ export class RaceView {
         }
         m.userData.px = x; m.userData.py = y;
         m.position.set(x, 17 + h, y);
+      } else if (kind === 'bomb') {
+        m.userData.landed = m.userData.prevZ !== undefined && Math.abs(h - m.userData.prevZ) < 0.5;
+        m.userData.prevZ = h;
+        m.position.set(x, 13 + h, y);
       } else if (kind === 'cloud') {
         m.rotation.y = Math.atan2(-(cz - y), cx - x); // face the camera
         m.position.set(x, (h > 24 ? h : 54 + h), y);
@@ -208,12 +225,27 @@ export class RaceView {
     for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 12, y), color, 1, 220, 0.6);
   }
 
+  /** Boom Bomb explosion. */
+  boom(x, y, z = 0) {
+    const p = new THREE.Vector3(x, z + 14, y);
+    for (let i = 0; i < 40; i++) this.particles.emit(p, [0xffe36e, 0xff8fc7, 0xffb38a, 0xffffff][i % 4], 1, 420, 0.7);
+    this.shocks.emit(x, z + 3, y, 120);
+  }
+
+  /** Boost ring flown through. */
+  ringBurst(x, y, z) {
+    for (let i = 0; i < 16; i++) this.particles.emit(new THREE.Vector3(x, z + 20, y), RAINBOW[i % RAINBOW.length], 1, 200, 0.5);
+  }
+
   /** Water splash where a kart enters or leaves a river. */
   splash(x, y, n = 14) {
     for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 6, y), i % 3 ? 0xdff4ff : 0xffffff, 1, 200, 0.7);
     this.ripples.emit(x, 0.9, y, 46, 1.1);
   }
 }
+
+const RAINBOW = [0xff8fc7, 0xffb38a, 0xffe36e, 0x8fdc4a, 0x8fd3ff, 0xb9a2ff];
+const gzOf = (k) => k.z || 0;
 
 function rearWheel(k, side, back = 18) {
   const fx = Math.cos(k.angle), fy = Math.sin(k.angle);

@@ -37,6 +37,17 @@ export const TUNE = {
   airTurn: 0.8, // wide, banking turns
   airGrip: 2.2, // lower grip than the road: the glider swings a little wide through turns
   slowMul: 0.7, // under a rain cloud
+  // hops: tapping drift bunny-hops; holding it while steering turns the hop into a drift
+  hopTime: 0.3,
+  hopHeight: 11,
+  springTime: 1.05, // Boing Spring item: a big jump over hazards and karts
+  springHeight: 78,
+  // gliding: holding gas tucks the wing (faster, lower); a trick off the ramp pays out a boost on landing
+  airTuck: 1.1,
+  airFloat: 0.97,
+  trickBoost: 1.0,
+  ringBoost: 0.9,
+  rushBoost: 0.15, // Sugar Rush keeps a little boost topped up the whole time
 };
 
 // ---------------------------------------------------------------- stats
@@ -91,7 +102,8 @@ export function makeKart(opts) {
     vx: 0, vy: 0, speed: 0, z: 0, mode: 'road',
     idx: opts.idx ?? 0, prog: 0, lap: 0,
     spin: 0, boost: 0, slow: 0, drifting: false, driftDir: 0, driftCharge: 0, driftT: 0,
-    item: null, rolling: 0, tripleLeft: 0, itemCooldown: 0, shield: 0, magnet: 0,
+    hop: 0, spring: 0, trick: 0, trickDone: 0, driftHeld: false, rush: 0,
+    item: null, rolling: 0, tripleLeft: 0, itemCooldown: 0, shield: 0, magnet: 0, draft: 0,
     finished: false, finishTime: 0, place: 0,
     wrongWay: false, offroad: false,
     ai: opts.isBot ? botProfile(classById(opts.cc).cpu) : null,
@@ -123,19 +135,21 @@ export function botProfile(level, rnd = Math.random) {
 }
 
 // Everything stepKart reads or writes, in a fixed order, for network snapshots.
-const FIELDS = ['x', 'y', 'z', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'slow', 'driftDir', 'driftCharge', 'driftT'];
+const FIELDS = ['x', 'y', 'z', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'slow', 'driftDir', 'driftCharge', 'driftT', 'hop', 'spring', 'trick', 'trickDone', 'rush'];
 export function packKart(k) {
-  const a = FIELDS.map((f) => Math.round(k[f] * 1000) / 1000);
+  const a = FIELDS.map((f) => Math.round((k[f] || 0) * 1000) / 1000);
   a.push(k.drifting ? 1 : 0);
   a.push(MODE_CODE[k.mode] || 0);
+  a.push(k.driftHeld ? 1 : 0);
   return a;
 }
 export function unpackKart(k, a) {
   FIELDS.forEach((f, i) => { k[f] = a[i]; });
   k.drifting = !!a[FIELDS.length];
   k.mode = MODE_NAME[a[FIELDS.length + 1]] || 'road';
+  k.driftHeld = !!a[FIELDS.length + 2];
 }
-export const PACK_LEN = FIELDS.length + 2;
+export const PACK_LEN = FIELDS.length + 3;
 
 function angleDiff(a, b) {
   let d = a - b;
@@ -157,8 +171,11 @@ function placeAt(k, track, idx) {
   k.x = track.pts[i][0]; k.y = track.pts[i][1];
   k.angle = track.tangents[i];
   k.vx = 0; k.vy = 0; k.speed = 0; k.z = 0; k.mode = 'road';
-  k.drifting = false; k.driftCharge = 0; k.driftT = 0; k.boost = 0;
+  k.drifting = false; k.driftCharge = 0; k.driftT = 0; k.boost = 0; k.hop = 0; k.spring = 0;
 }
+
+/** Height of a hop (or spring jump) that has `left` seconds to go out of `total`. */
+const arc = (left, total, h) => (left > 0 ? h * Math.sin(Math.PI * (1 - left / total)) : 0);
 
 // input: { steer: -1..1, gas: bool, brake: bool, drift: bool }
 // returns an event name ('glide' | 'splash' | 'respawn') when something just happened, else null
@@ -182,11 +199,16 @@ export function stepKart(k, input, dt, track) {
   if (k.mode === 'air') {
     if (zone && zone.kind === 'glide') {
       k.z = glideHeight(zone, track.zoneTf(k.x, k.y, k.idx, zone));
-    } else { k.z = 0; k.mode = 'road'; }
+    } else {
+      k.z = 0; k.mode = 'road';
+      if (k.trickDone > 0) { k.boost = Math.max(k.boost, TUNE.trickBoost); ev = 'trick-land'; }
+      k.trick = 0; k.trickDone = 0;
+    }
   } else if (zone && zone.kind === 'glide' && consistent) {
     if (k.idx - zone.from <= 8) {
       k.mode = 'air'; k.z = glideHeight(zone, 0); ev = 'glide';
       k.drifting = false; k.driftCharge = 0; k.driftT = 0;
+      k.hop = 0; k.spring = 0; k.trick = 0; k.trickDone = 0;
       if (k.speed < TUNE.airMinSpeed * S.cls) k.speed = TUNE.airMinSpeed * S.cls;
     } else {
       // drove into the gap from the wrong side: back to the ramp
@@ -195,7 +217,24 @@ export function stepKart(k, input, dt, track) {
       return ev;
     }
   }
-  k.offroad = k.mode !== 'air' && near.dist > track.half;
+  // hops and spring jumps (road and water only; gliders have their own height)
+  const fresh = !!input.drift && !k.driftHeld;
+  k.driftHeld = !!input.drift;
+  if (k.mode !== 'air') {
+    if (fresh && k.hop <= 0 && k.spring <= 0 && k.spin <= 0 && !k.drifting) { k.hop = TUNE.hopTime; if (!ev) ev = 'hop'; }
+    if (k.hop > 0) k.hop = Math.max(0, k.hop - dt);
+    if (k.spring > 0) {
+      k.spring = Math.max(0, k.spring - dt);
+      if (k.spring <= 0) { k.boost = Math.max(k.boost, 0.7); if (!ev) ev = 'spring-land'; }
+    }
+    k.z = Math.max(arc(k.hop, TUNE.hopTime, TUNE.hopHeight), arc(k.spring, TUNE.springTime, TUNE.springHeight));
+  } else if (fresh && k.trickDone <= 0 && k.spin <= 0) {
+    // a trick in the air: a quick flip now, a boost when you land
+    k.trick = 0.45; k.trickDone = 1; if (!ev) ev = 'trick';
+  }
+  if (k.trick > 0) k.trick = Math.max(0, k.trick - dt);
+  if (k.rush > 0) { k.rush = Math.max(0, k.rush - dt); k.boost = Math.max(k.boost, TUNE.rushBoost); }
+  k.offroad = k.mode !== 'air' && near.dist > track.half && k.spring <= 0;
   if (k.mode !== 'air') {
     k.mode = zone && zone.kind === 'water' && !k.offroad ? 'water' : 'road';
     if (k.mode === 'water' && wasMode !== 'water') ev = 'splash';
@@ -223,7 +262,8 @@ export function stepKart(k, input, dt, track) {
 
   if (air && k.boost <= 0 && k.spin <= 0) {
     // gliding: no engine, the wing carries you. Speed settles smoothly toward a cruise speed.
-    const cruise = S.maxSpeed * TUNE.airCruise * sm * (k.ai ? k.ai.skill * (k.ai.rubber || 1) : 1);
+    const tuck = gas ? TUNE.airTuck : brake ? TUNE.airFloat * 0.92 : TUNE.airFloat;
+    const cruise = S.maxSpeed * TUNE.airCruise * tuck * sm * (k.ai ? k.ai.skill * (k.ai.rubber || 1) : 1);
     k.speed += (cruise - k.speed) * (1 - Math.exp(-0.9 * dt));
   } else if (k.boost > 0) {
     k.speed = Math.min(max, k.speed + accel * 3 * dt);
@@ -241,7 +281,7 @@ export function stepKart(k, input, dt, track) {
 
   // drifting: hold drift while turning at speed; release for a mini-turbo.
   // Entry eases in over driftEase seconds from your own steering to the drift arc.
-  if (input.drift && !k.drifting && Math.abs(steer) > 0.3 && k.speed > 160 * S.cls && k.spin <= 0 && !air) {
+  if (input.drift && !k.drifting && k.hop > 0 && Math.abs(steer) > 0.3 && k.speed > 160 * S.cls && k.spin <= 0 && !air) {
     k.drifting = true; k.driftDir = Math.sign(steer); k.driftCharge = 0; k.driftT = 0;
   }
   let driftMul = 1, driftEase = 0;
@@ -331,6 +371,14 @@ export function botInput(k, track, time) {
   let lane = ai.lane * (1 - 0.6 * (ai.line || 0)) + ai.lineLane + Math.sin(time * 0.5 + ai.wobble) * (ai.wobbleAmp ?? 0.15);
   // close to an edge: aim back toward the middle so cutting a corner never leaves the road
   lane -= Math.sign(latF) * Math.max(0, Math.abs(latF) - 0.7) * 2.5;
+  // gliding: better drivers line up with the next boost ring
+  if (k.mode === 'air' && (ai.level ?? 1) >= 1) {
+    const r = (track.glideRings || []).find((q) => { const d = (q.idx - k.idx + N) % N; return d > 2 && d < 70; });
+    if (r) {
+      const rl = (-(r.x - track.pts[r.idx][0]) * Math.sin(track.tangents[r.idx]) + (r.y - track.pts[r.idx][1]) * Math.cos(track.tangents[r.idx])) / track.half;
+      lane += (rl - lane) * [0, 0.5, 0.8, 0.95][ai.level ?? 1];
+    }
+  }
   lane = clamp(lane, -0.7, 0.7);
   const tx = track.pts[i][0] - Math.sin(a) * lane * track.half;
   const ty = track.pts[i][1] + Math.cos(a) * lane * track.half;
@@ -350,12 +398,25 @@ export function botInput(k, track, time) {
   const far = track.tangents[(k.idx + look * 2) % N];
   const sharp = Math.abs(angleDiff(far, track.tangents[k.idx]));
   const brake = sharp > (ai.brakeAt || 1.4) && k.speed > 240 * m && k.mode !== 'air' && !ai.drifting;
-  return { steer, gas: !brake, brake, drift: !!ai.drifting };
+  // a trick off the ramp: a tap of the drift button soon after launch
+  const trick = k.mode === 'air' && !k.trickDone && (ai.level ?? 1) >= 1 && !k.driftHeld && ((ai.wobble * 7) % 1) < [0, 0.5, 0.8, 0.95][ai.level ?? 1];
+  return { steer, gas: !brake, brake, drift: !!ai.drifting || trick };
 }
 
 // Boost pads: shared so the host and the predicting phone agree.
 export function trackEffects(k, track) {
-  if (k.mode === 'air') return null;
+  if (k.mode === 'air') {
+    for (const r of track.glideRings || []) {
+      if (Math.abs(r.idx - k.idx) > 3 && Math.abs(r.idx - k.idx) < track.N - 3) continue;
+      if (Math.hypot(k.x - r.x, k.y - r.y) < 42) {
+        const fresh = k.boost < 0.5;
+        k.boost = Math.max(k.boost, TUNE.ringBoost);
+        if (fresh) return 'ring';
+      }
+    }
+    return null;
+  }
+  if (k.z > 20) return null; // springing over the pad
   for (const p of track.boostPads) {
     if (Math.hypot(k.x - p.x, k.y - p.y) < track.half * 0.45) {
       const fresh = k.boost < 0.5;
@@ -368,7 +429,8 @@ export function trackEffects(k, track) {
 
 // Push two overlapping karts apart (host only). Heavier karts move less and shove lighter ones harder.
 export function collide(a, b) {
-  if (a.mode === 'air' || b.mode === 'air') return false;
+  // karts at the same height bump, in the air too (a hopping or springing kart sails over)
+  if ((a.mode === 'air') !== (b.mode === 'air') || Math.abs((a.z || 0) - (b.z || 0)) > 26) return false;
   const dx = a.x - b.x, dy = a.y - b.y;
   const dist = Math.hypot(dx, dy);
   const min = TUNE.kartRadius * 2;

@@ -12,7 +12,7 @@ src/
   game/race.js       client side: sends inputs, predicts your kart, smooths other karts
   render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera, menu turntable
   net/net.js         room codes, host / join connections (PeerJS / WebRTC)
-  ui/                sound effects, item icons
+  ui/                sound effects, music, item icons
   public/            icons and web-app manifest
 worker/            Cloudflare Worker that hands out relay (TURN) credentials
 server/peer-server.js  optional self-hosted matchmaking server (offline LAN parties, tests)
@@ -95,7 +95,7 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 |---|---|---|---|
 | automatic | ↑ / W | A | Accelerate |
 | drag on the left half | ← → / A D | stick / d-pad | Steer |
-| DRIFT (hold through a turn) | Space / Shift | R / RT | Drift; release for a blue, then orange mini-turbo |
+| DRIFT | Space / Shift | R / RT | Tap to hop; hold while steering to drift (release for a blue, then orange mini-turbo); tap mid-glide for a trick |
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
 | ⏸ | Esc / P | Start | Pause |
@@ -103,7 +103,7 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
 
 Content: 10 racers in three weight classes, 4 kart bodies, 10 paints, 6 courses (Sunny Meadow, Dusty Canyon, Frosty Peaks,
-Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 8 items, boost pads.
+Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 11 items, boost pads, slipstream boosts, and per-course synthesized music.
 
 Engine classes (picked on the course screen, by the host for online rooms):
 
@@ -115,3 +115,4 @@ Engine classes (picked on the course screen, by the host for online rooms):
 | 200cc | 130% | Near-perfect lines, drift for mini-turbos, react fast |
 
 Glides last about 3 to 5 seconds. You can steer the whole way; a light assist keeps the glider over the gap so it lands on the road.
+Hold gas to tuck (faster), fly through the staggered boost rings, and tap drift for a trick that boosts you on landing. Gliders can be hit by items and bump each other.

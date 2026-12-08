@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, PROTOCOL } from '../src/shared/room.js';
 import { TICK } from '../src/shared/physics.js';
+import * as physics from '../src/shared/physics.js';
+const stepKartOnce = (room, k) => physics.stepKart(k, { steer: 0, gas: true, brake: false, drift: false }, TICK, room.race.track);
 
 function harness(fixedHost) {
   const inbox = {};
@@ -28,7 +30,7 @@ test('full 1-lap race with bots ends with results', () => {
   assert.equal(room.phase, 'countdown');
   // Ann holds the gas but doesn't steer, so she won't finish; bots should
   let seq = 0;
-  for (let s = 0; s < 70 / TICK && room.phase !== 'results'; s++) {
+  for (let s = 0; s < 110 / TICK && room.phase !== 'results'; s++) {
     if (s % 2 === 0) send(room, 'a', { t: 'in', i: [[++seq, 0, 1], [++seq, 0, 1]] });
     room.step();
   }
@@ -166,7 +168,7 @@ test('airborne karts cannot be hit', () => {
   assert.equal(R.hazards.size, 1);
 });
 
-test('all eight items work, and rolls only use items from the odds table', () => {
+test('all items work, and rolls only use items from the odds table', () => {
   const { room, R, me, last, inbox } = racing({ bots: 2 });
   let seq = 0;
   const use = (item) => { me.item = item; me.rolling = 0; me.itemCooldown = 0; me.itemHeld = false; send(room, 'a', { t: 'in', i: [[++seq, 0, 8]] }); room.step(); send(room, 'a', { t: 'in', i: [[++seq, 0, 0]] }); room.step(); };
@@ -190,9 +192,47 @@ test('all eight items work, and rolls only use items from the odds table', () =>
   // rolls
   const seen = new Set();
   for (let i = 0; i < 400; i++) seen.add(room.rollItem(me));
-  for (const it of seen) assert.ok(['turbo', 'triple', 'oil', 'zap', 'bubble', 'bee', 'magnet', 'cloud'].includes(it));
+  for (const it of seen) assert.ok(['turbo', 'triple', 'oil', 'zap', 'bubble', 'bee', 'magnet', 'cloud', 'bomb', 'rush', 'spring'].includes(it));
   me.prog = R.karts.size * 100 + 1e6; // leader: no rival items
-  for (let i = 0; i < 300; i++) assert.ok(!['bee', 'magnet', 'cloud', 'triple'].includes(room.rollItem(me)));
+  for (let i = 0; i < 300; i++) assert.ok(!['bee', 'magnet', 'cloud', 'triple', 'rush'].includes(room.rollItem(me)));
+});
+
+test('new items: the bomb bursts and spins out racers nearby, Sugar Rush shrugs off hits, the spring jumps', () => {
+  const { room, R, me } = racing({ bots: 1 });
+  const bot = [...R.karts.values()].find((k) => k !== me);
+  // bomb: lands next to the bot and goes off after its fuse
+  room.addHazard({ kind: 'bomb', x: bot.x, y: bot.y, z: 30, vz: 0, vx: 0, vy: 0, owner: me.id, life: 4, idx: bot.idx });
+  for (let i = 0; i < 90 && bot.spin <= 0; i++) { bot.speed = 0; bot.vx = 0; bot.vy = 0; room.hazards(); }
+  assert.ok(bot.spin > 0, 'bomb hit');
+  assert.ok(R.events.some((e) => e.e === 'boom'));
+  // rush: a zap passes through harmlessly
+  bot.spin = 0; bot.rush = 3;
+  room.addHazard({ kind: 'zap', x: bot.x, y: bot.y, z: 14, vx: 0, vy: 0, owner: me.id, life: 2, idx: bot.idx });
+  room.hazards();
+  assert.equal(bot.spin, 0, 'rush is immune');
+  // spring: a big jump that clears oil
+  bot.rush = 0; bot.spring = 1.05;
+  for (let i = 0; i < 20; i++) stepKartOnce(room, bot);
+  assert.ok(bot.z > 10, 'springing kart is off the ground');
+  room.addHazard({ kind: 'oil', x: bot.x, y: bot.y, z: 0, vx: 0, vy: 0, owner: me.id, life: 40 });
+  room.hazards();
+  assert.equal(bot.spin, 0, 'jumped over the oil');
+});
+
+test('gliders can be hit in the air, and bump each other', () => {
+  const { room, R, me } = racing({ track: 'sky', bots: 1 });
+  const bot = [...R.karts.values()].find((k) => k !== me);
+  for (const k of [me, bot]) { k.mode = 'air'; k.z = 120; }
+  bot.x = me.x + 10; bot.y = me.y;
+  room.addHazard({ kind: 'zap', x: bot.x, y: bot.y, z: 134, vx: 0, vy: 0, owner: 'nobody', life: 2 });
+  const hz = R.hazards.get(R.hazardSeq - 1); hz.idx = -1;
+  // keep it at glider height for this check (no glide zone under the start line)
+  room.groundAt = () => 120;
+  room.hazards();
+  assert.ok(bot.spin > 0 || me.spin > 0, 'a glider was hit');
+  const { collide } = physics;
+  me.x = bot.x - 20; me.y = bot.y;
+  assert.ok(collide(me, bot), 'gliders at the same height bump');
 });
 
 test('the bee spins the racer ahead and the cloud slows the leader', () => {

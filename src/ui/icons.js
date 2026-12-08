@@ -60,6 +60,30 @@ export const ICONS = {
     `<path d="M26 31l5 2M44 31l-5 2" fill="none" stroke-width="2.8"/>` +
     `<circle cx="28" cy="35" r="1.8" fill="${INK}" stroke="none"/><circle cx="40" cy="35" r="1.8" fill="${INK}" stroke="none"/>` +
     `<path d="M16 48c-2 3-2 5 0 6 2-1 2-3 0-6zM30 50c-2 3-2 5 0 6 2-1 2-3 0-6zM44 48c-2 3-2 5 0 6 2-1 2-3 0-6z" fill="#8fd3ff" stroke-width="3"/>`),
+  // Boom Bomb: a round plum bomb with a pink band and a sparkling fuse
+  bomb: wrap(
+    `<path d="M38 14c2-5 6-7 10-6" fill="none" stroke-width="3.2"/>` +
+    `<path d="M50 4l1 4 4 1-4 1-1 4-1-4-4-1 4-1z" fill="#ffe36e" stroke-width="2.4"/>` +
+    `<rect x="29" y="12" width="12" height="8" rx="2" fill="#ffe36e" transform="rotate(20 35 16)"/>` +
+    `<circle cx="30" cy="38" r="20" fill="#6b4887"/>` +
+    `<path d="M11 40c6 5 32 5 38 0" fill="none" stroke="#ff8fc7" stroke-width="4.5"/>` +
+    `<circle cx="24" cy="34" r="2.6" fill="#fff" stroke="none"/><circle cx="35" cy="34" r="2.6" fill="#fff" stroke="none"/>` +
+    glint('M17 30c1-4 4-7 8-8', 3.2)),
+  // Sugar Rush: a swirly rainbow lollipop
+  rush: wrap(
+    `<path d="M32 40v20" stroke-width="5"/><path d="M32 40v20" stroke="#fff8fc" stroke-width="2"/>` +
+    `<circle cx="32" cy="25" r="20" fill="#ffe36e"/>` +
+    `<path d="M32 25m-14 0a14 14 0 0 1 28 0" fill="none" stroke="#ff8fc7" stroke-width="5"/>` +
+    `<path d="M32 25m-8 0a8 8 0 0 0 16 0" fill="none" stroke="#7fe0c0" stroke-width="5"/>` +
+    `<circle cx="32" cy="25" r="3" fill="#8fd3ff" stroke-width="2.4"/>` +
+    glint('M17 18c2-4 5-7 9-8', 3.2)),
+  // Boing Spring: a mint coil with a pink pad on top
+  spring: wrap(
+    `<rect x="14" y="50" width="36" height="8" rx="3" fill="#b9a2ff"/>` +
+    `<path d="M18 48 46 42M18 40l28-6M18 32l28-6M18 24l28-6" fill="none" stroke-width="9"/>` +
+    `<path d="M18 48 46 42M18 40l28-6M18 32l28-6M18 24l28-6" fill="none" stroke="#7fe0c0" stroke-width="4.5"/>` +
+    `<rect x="12" y="8" width="40" height="10" rx="4" fill="#ff8fc7"/>` +
+    glint('M17 12h12', 3)),
 };
 
-export const ITEM_ORDER = ['turbo', 'triple', 'oil', 'zap', 'bubble', 'bee', 'magnet', 'cloud'];
+export const ITEM_ORDER = ['turbo', 'triple', 'oil', 'zap', 'bubble', 'bee', 'magnet', 'cloud', 'bomb', 'rush', 'spring'];

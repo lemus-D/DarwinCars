@@ -178,7 +178,7 @@ function stepAttract(dt, time) {
 }
 
 // ---------------------------------------------------------------- title + main menu
-$('#btn-press').onclick = () => { sound.unlock(); sfx.ok(); show('menu'); };
+$('#btn-press').onclick = () => { sound.unlock(); sound.music('menu'); sfx.ok(); show('menu'); };
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   sound.unlock(); sfx.ok();
   const go = b.dataset.go;
@@ -615,6 +615,7 @@ function startRace(m) {
   view.resize();
   buildMinimap(track);
   sound.engineStart();
+  sound.music(m.trackId);
   if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement && !/iPhone|iPad/.test(navigator.userAgent)) {
     document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
   }
@@ -626,6 +627,7 @@ function endRace() {
   if (!S.race) return;
   S.race = null;
   sound.engineStop();
+  sound.music('menu');
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
   if (S.host?.room) S.host.room.paused = false;
@@ -676,9 +678,16 @@ function handleEvents(R) {
   for (const e of R.client.takeEvents()) {
     const mine = e.id === S.myId;
     if (e.e === 'hit') {
-      view.burst(e.x, e.y, e.kind === 'zap' ? 0x8fd3ff : 0xb9a2ff);
-      if (mine) { sound.hit(); buzz(true); }
-    } else if (e.e === 'boost' && mine) sound.boost();
+      if (e.kind !== 'bomb') view.burst(e.x, e.y, e.kind === 'zap' ? 0x8fd3ff : e.kind === 'rush' ? 0xffe36e : 0xb9a2ff);
+      if (mine) { sound.hit(); buzz(true); if (e.air) callout('Shot down!', 'peach'); }
+    } else if (e.e === 'boom') { view.boom(e.x, e.y, e.z); sound.boom(); }
+    else if (e.e === 'hop' && mine) sound.hop();
+    else if (e.e === 'trick' && mine) { sound.trick(); callout('Trick!', 'lemon'); }
+    else if (e.e === 'ring') { if (mine) { sound.ring(); const k = R.client.me; view.ringBurst(k.x, k.y, k.z); } }
+    else if (e.e === 'draft' && mine) { sound.boost(); callout('Slipstream!', 'sky'); }
+    else if (e.e === 'bomb' && mine) sound.lob();
+    else if (e.e === 'rush' && mine) { sound.rush(); callout('Sugar Rush!', 'pink'); }
+    else if (e.e === 'spring' && mine) { sound.spring(); callout('Boing!', 'mint'); } else if (e.e === 'boost' && mine) sound.boost();
     else if (e.e === 'roll' && mine) sound.roll();
     else if (e.e === 'zap' && mine) sound.zap();
     else if (e.e === 'bump' && (e.a === S.myId || e.b === S.myId)) { sound.bump(); buzz(false); }
@@ -811,6 +820,7 @@ function showResults(standings) {
   updateResultsButtons();
   sound.engineStop();
   sound.setPitch(1);
+  sound.music('results');
   setBanner('');
   focusFirst();
   // the winner gets confetti; everyone else gets a light shower
@@ -842,11 +852,19 @@ function setPaused(on) {
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
     ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
     : 'Online races keep going while you’re paused.';
+  sound.duck(on);
   if (on) { sound.engineStop(); focusFirst(); } else sound.engineStart();
 }
 $('#btn-pause').onclick = () => setPaused(true);
 $('#btn-resume').onclick = () => { sfx.ok(); setPaused(false); };
 $('#btn-quit').onclick = () => { sfx.back(); leave(); };
+{
+  const KEY = 'darwincars.music';
+  const label = () => setLabel($('#btn-music'), `Music: ${sound.musicOn ? 'On' : 'Off'}`);
+  sound.setMusicOn(localStorage.getItem(KEY) !== 'off');
+  label();
+  $('#btn-music').onclick = () => { sfx.ok(); sound.setMusicOn(!sound.musicOn); localStorage.setItem(KEY, sound.musicOn ? 'on' : 'off'); label(); };
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls

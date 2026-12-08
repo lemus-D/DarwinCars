@@ -199,7 +199,7 @@ test('water: boat mode in the river with a splash, a bit slower and floatier', (
 });
 
 test('zones: pads and item boxes stay out of glide gaps; counts per course', () => {
-  const want = { meadow: [1, 0], canyon: [0, 1], frosty: [0, 1], neon: [0, 0], lagoon: [2, 0], sky: [0, 2] };
+  const want = { meadow: [1, 1], canyon: [0, 2], frosty: [0, 2], neon: [0, 1], lagoon: [2, 1], sky: [0, 2] };
   for (const [id, t] of Object.entries(tracks)) {
     assert.equal(t.zones.filter((z) => z.kind === 'water').length, want[id][0], `${id} water zones`);
     assert.equal(t.zones.filter((z) => z.kind === 'glide').length, want[id][1], `${id} glide zones`);
@@ -237,7 +237,7 @@ test('bots finish every course at a reasonable lap time', () => {
     let s = 0;
     for (; s < 60 * 90 && k.prog < t.N; s++) stepKart(k, botInput(k, t, s * TICK), TICK, t);
     assert.ok(k.prog >= t.N, `${id}: bot finished a lap`);
-    assert.ok(s * TICK > 28 && s * TICK < 55, `${id}: lap ${s * TICK}`);
+    assert.ok(s * TICK > 40 && s * TICK < 80, `${id}: lap ${s * TICK}`);
   }
 });
 

@@ -49,8 +49,8 @@ export class RaceClient {
     for (const row of s.k) {
       const id = row[0];
       const state = row.slice(1, 1 + PACK_LEN);
-      const [item, rolling, triple, rank, place, ack, shield] = row.slice(1 + PACK_LEN);
-      karts.set(id, { state, item, rolling, triple, rank, place, ack, shield: !!shield });
+      const [item, rolling, triple, rank, place, ack, shield, draft] = row.slice(1 + PACK_LEN);
+      karts.set(id, { state, item, rolling, triple, rank, place, ack, shield: !!shield, draft: !!draft });
     }
     this.snaps.push({ tick: s.tick, karts });
     while (this.snaps.length > 30) this.snaps.shift();
@@ -62,7 +62,7 @@ export class RaceClient {
 
     const mine = karts.get(this.myId);
     if (!mine) return;
-    this.hud = { rank: mine.rank, place: mine.place, item: mine.item || null, rolling: !!mine.rolling, triple: mine.triple, finished: mine.place > 0, shield: mine.shield };
+    this.hud = { rank: mine.rank, place: mine.place, item: mine.item || null, rolling: !!mine.rolling, triple: mine.triple, finished: mine.place > 0, shield: mine.shield, draft: mine.draft };
     this.reconcile(mine);
     this.ready = true;
   }
@@ -75,7 +75,7 @@ export class RaceClient {
     if (this.hud.finished) { this.pending = []; return; }
     // re-apply inputs the host hasn't processed yet
     this.pending = this.pending.filter((p) => p.seq > mine.ack);
-    if (this.phase === 'race') for (const p of this.pending) this.simulate(p);
+    if (this.phase === 'race') for (const p of this.pending) this.simulate(p, true);
     if (!this.ready) return;
     const dx = before.x - k.x, dy = before.y - k.y;
     if (Math.hypot(dx, dy) > 120) { this.err = { x: 0, y: 0, a: 0 }; return; } // big correction: snap
@@ -84,9 +84,12 @@ export class RaceClient {
     this.err.x += dx; this.err.y += dy; this.err.a += da;
   }
 
-  simulate(inp) {
-    stepKart(this.me, inp, TICK, this.track); // (zone events come from the host's snapshot)
+  simulate(inp, replay = false) {
+    // zone events come from the host's snapshot; hops and tricks are your own button presses,
+    // so they sound right away (but not again when inputs are replayed after a correction)
+    const ev = stepKart(this.me, inp, TICK, this.track);
     trackEffects(this.me, this.track);
+    if (!replay && (ev === 'hop' || ev === 'trick')) this.events.push({ e: ev, id: this.myId, local: true });
   }
 
   // -------------------------------------------------------- per frame
@@ -131,7 +134,7 @@ export class RaceClient {
       if (!p) continue;
       if (id === this.myId && !this.hud.finished) {
         const k = this.me;
-        out.push({ ...p, isMe: true, x: k.x + this.err.x, y: k.y + this.err.y, z: k.z, angle: k.angle + this.err.a, speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, offroad: k.offroad, mode: k.mode, shield: this.hud.shield, rank: this.hud.rank, steerInput: this.steerInput });
+        out.push({ ...p, isMe: true, x: k.x + this.err.x, y: k.y + this.err.y, z: k.z, angle: k.angle + this.err.a, speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, offroad: k.offroad, mode: k.mode, shield: this.hud.shield, rank: this.hud.rank, steerInput: this.steerInput, trick: k.trick, rush: k.rush, spring: k.spring, draft: this.hud.draft });
         continue;
       }
       const ka = {}, kb = {};
@@ -144,7 +147,7 @@ export class RaceClient {
         ...p, isMe: id === this.myId,
         x: ka.x + (kb.x - ka.x) * alpha, y: ka.y + (kb.y - ka.y) * alpha, z: ka.z + (kb.z - ka.z) * alpha, angle: ka.angle + da * alpha,
         speed: kb.speed, spin: kb.spin, boost: kb.boost, drifting: kb.drifting, driftDir: kb.driftDir, driftCharge: kb.driftCharge, offroad: false,
-        mode: kb.mode, shield: cur.shield, rank: cur.rank,
+        mode: kb.mode, shield: cur.shield, rank: cur.rank, trick: kb.trick, rush: kb.rush, spring: kb.spring, draft: cur.draft,
       });
     }
     return out;

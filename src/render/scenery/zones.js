@@ -164,11 +164,10 @@ export function glideZone(ctx, look, B, anim, shared) {
       B.sph(PASTELS[(j + (s > 0 ? 3 : 0)) % 6], 11, f.x, 8, f.z, 1, 0.8, 1);
     }
     bunting(ctx, B, z.to + 3, { h: 96, sag: 12, n: 15 });
-    // boost rings
-    for (const t of [0.2, 0.4, 0.6, 0.8]) {
-      const i = Math.round(z.from + (z.to - z.from) * t), f = ctx.frame(i, 0);
-      rings.push({ x: f.x, y: glideHeight(z, t) + 14, z: f.z, ry: Math.PI / 2 - f.a, color: PASTELS[(rings.length * 2) % 6], ph: rings.length * 1.3 });
-    }
+  }
+  // boost rings: the same ones the physics uses (track.glideRings), so flying through one pays out
+  for (const r of ctx.track.glideRings || []) {
+    rings.push({ x: r.x, y: r.z + 16, z: r.y, ry: Math.PI / 2 - r.angle, color: PASTELS[(rings.length * 2) % 6], ph: rings.length * 1.3 });
   }
   if (rings.length) {
     const rg = proto((b) => {
