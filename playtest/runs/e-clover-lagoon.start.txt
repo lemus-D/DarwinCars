@@ -1,0 +1,8 @@
+Racer Clover (Bunny, light) in Tubby Tub [speed 4, accel 2, handling 3, drift 2, weight 5] on Coral Lagoon (Beaches, boardwalks and a long splash through the lagoon.) at 100cc, 2 laps, 5 CPU racers.
+GO! The countdown is over.
+t=0.00s | Lap 1/2 | Place 6/6 | Item: none
+Speed 0 (your top speed 367) | Position across road: 40% right (edges at 100%) | Heading: straight of road direction
+Road ahead (direction vs your heading; where the road center is vs straight ahead) [road width 250u]:
+  100u: road 6° R, center 45u L | 200u: road 11° R, center 29u L | 350u: road 17° R, center dead ahead | 500u: road 21° R, center 59u R | 700u: road 24° R, center 134u R
+Course: nothing special within 900u
+Racers near you: Turbo Tim (#1, bandit) 140u ahead, 40% left | Nitro (#2, bao) 140u ahead, 40% right | Zoomer (#3, ziggy) 70u ahead, 40% left | Wobble (#4, bandit) 70u ahead, 40% right | Skid (#5, mochi) 0u ahead, 40% left

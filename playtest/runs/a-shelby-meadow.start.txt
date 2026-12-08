@@ -1,0 +1,8 @@
+Racer Shelby (Turtle, heavy) in Zipper [speed 2, accel 5, handling 4, drift 4, weight 1] on Sunny Meadow (Wide and friendly, with a creek crossing. Great first race.) at 100cc, 2 laps, 5 CPU racers.
+GO! The countdown is over.
+t=0.00s | Lap 1/2 | Place 6/6 | Item: none
+Speed 0 (your top speed 354) | Position across road: 40% right (edges at 100%) | Heading: straight of road direction
+Road ahead (direction vs your heading; where the road center is vs straight ahead) [road width 250u]:
+  100u: road straight, center 49u L | 200u: road straight, center 48u L | 350u: road straight, center 48u L | 500u: road straight, center 47u L | 700u: road straight, center 44u L
+Course: nothing special within 900u
+Racers near you: Skid (#1, ribbit) 140u ahead, 40% left | Wobble (#2, clover) 140u ahead, 40% right | Nitro (#3, rumble) 70u ahead, 40% left | Zoomer (#4, ziggy) 70u ahead, 40% right | Turbo Tim (#5, ribbit) 0u ahead, 40% left

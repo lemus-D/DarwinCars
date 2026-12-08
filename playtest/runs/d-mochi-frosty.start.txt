@@ -1,0 +1,8 @@
+Racer Mochi (Cat, medium) in Bumble Buggy [speed 3, accel 3, handling 3, drift 3, weight 3] on Frosty Peaks (Slippery ice and a ski-jump glide. Drift early!) at 100cc, 2 laps, 5 CPU racers.
+GO! The countdown is over.
+t=0.00s | Lap 1/2 | Place 4/6 | Item: none
+Speed 0 (your top speed 360) | Position across road: 40% right (edges at 100%) | Heading: straight of road direction
+Road ahead (direction vs your heading; where the road center is vs straight ahead) [road width 230u]:
+  100u: road 5° R, center 42u L | 200u: road 12° R, center 28u L | 350u: road 19° R, center 14u R | 500u: road 22° R, center 68u R | 700u: road 24° R, center 146u R
+Course: glide ramp in 714u (gap 1428u long)
+Racers near you: Zoomer (#1, bao) 70u ahead, 40% left | Wobble (#2, shelby) 70u ahead, 40% right | Turbo Tim (#3, ribbit) 0u ahead, 40% left | Skid (#5, mochi) 70u behind, 40% left | Nitro (#6, clover) 70u behind, 40% right

@@ -5,3 +5,6 @@ plugins/lan-race/android/build/
 android/local.properties
 .wrangler/
 .dev.vars
+
+# playtest replays are regenerated from session.json by tools/playtest/report.mjs
+playtest/runs/**/replay.html

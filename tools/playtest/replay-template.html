@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DarwinCars playtest replay</title>
+<style>
+  :root { --ink: #4a2d5c; --bg: #fff8fc; --pink: #ff8fc7; --blue: #8fd3ff; --orange: #ffa45c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; color: var(--ink); background: var(--bg); display: flex; flex-direction: column; height: 100vh; }
+  header { padding: 8px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-bottom: 2px solid #f0dcea; }
+  header h1 { font-size: 15px; margin: 0; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #wrap { flex: 1; position: relative; min-width: 0; }
+  canvas { width: 100%; height: 100%; display: block; }
+  aside { width: 300px; overflow: auto; padding: 10px; border-left: 2px solid #f0dcea; font-size: 13px; }
+  button { font: inherit; color: var(--ink); background: #fff; border: 2px solid var(--ink); border-radius: 8px; padding: 3px 10px; cursor: pointer; }
+  button.on { background: var(--pink); }
+  input[type=range] { flex: 1; min-width: 160px; }
+  #bar { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-top: 2px solid #f0dcea; flex-wrap: wrap; }
+  #hud { position: absolute; left: 10px; bottom: 10px; background: #fffffff0; border: 2px solid var(--ink); border-radius: 12px; padding: 8px 10px; min-width: 250px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
+  .key { border: 2px solid var(--ink); border-radius: 6px; padding: 1px 6px; font-weight: 700; opacity: .25; }
+  .key.on { opacity: 1; background: var(--pink); }
+  #steer { position: relative; width: 160px; height: 14px; border: 2px solid var(--ink); border-radius: 7px; }
+  #steer i { position: absolute; top: 1px; bottom: 1px; background: var(--ink); border-radius: 4px; }
+  #steer b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: #c9b; }
+  #charge { width: 160px; height: 10px; border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
+  #charge i { display: block; height: 100%; width: 0; }
+  #ev div { padding: 2px 0; border-bottom: 1px solid #f3e6ee; cursor: pointer; }
+  #ev div.cur { background: #ffe3f1; }
+  #ev .note { color: #a03070; }
+  @media (max-width: 760px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><span id="clock"></span></header>
+<main>
+  <div id="wrap"><canvas id="c"></canvas>
+    <div id="hud">
+      <div class="row"><b id="spd">0</b>&nbsp;u/s <span id="top"></span> · <span id="pl"></span> · <span id="it"></span></div>
+      <div class="row">Steer <div id="steer"><b></b><i></i></div> <span id="sv"></span></div>
+      <div class="row"><span class="key" id="kg">GAS</span><span class="key" id="kb">BRAKE</span><span class="key" id="kd">DRIFT</span><span class="key" id="ki">ITEM</span><span class="key" id="ko">OFFROAD</span></div>
+      <div class="row">Drift <div id="charge"><i></i></div></div>
+    </div>
+  </div>
+  <aside><b>Player events and notes</b> (click to jump)<div id="ev"></div></aside>
+</main>
+<div id="bar">
+  <button id="play">⏸</button>
+  <button data-sp="0.25">¼×</button><button data-sp="0.5">½×</button><button data-sp="1" class="on">1×</button><button data-sp="2">2×</button><button data-sp="4">4×</button>
+  <input type="range" id="scrub" min="0" step="0.01">
+  <button id="view">Map view</button>
+  <button id="zin">+</button><button id="zout">−</button>
+</div>
+<script>
+const D = /*DATA*/null;
+const $ = (s) => document.querySelector(s);
+$('#title').textContent = D.title;
+document.title = 'Replay: ' + D.title;
+const cv = $('#c'), cx = cv.getContext('2d');
+const COLORS = ['#ff5d73', '#4fb3f2', '#8fdc4a', '#ffa45c', '#7a5cff', '#ffd23f', '#ff8fd0', '#3f9d86'];
+const kcol = {}; D.karts.forEach((k, i) => (kcol[k.id] = k.me ? '#ff2a8a' : COLORS[(i + 1) % COLORS.length]));
+const endT = D.frames.length ? D.frames[D.frames.length - 1].t : 0;
+const scrub = $('#scrub'); scrub.max = endT;
+let t = 0, speed = 1, playing = true, mapView = false, zoom = 0.55, last = performance.now();
+// events + notes list
+const evList = D.events.map((e) => ({ t: e[0], txt: e[1] })).concat(D.notes.map((n) => ({ t: n.t, txt: '📝 ' + n.text, note: true }))).sort((a, b) => a.t - b.t);
+const evEl = $('#ev');
+evList.forEach((e) => { const d = document.createElement('div'); d.textContent = `${e.t.toFixed(2)}s  ${e.txt}`; if (e.note) d.className = 'note'; d.onclick = () => { t = Math.max(0, e.t - 1.5); }; e.el = d; evEl.appendChild(d); });
+function resize() { const r = cv.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; }
+addEventListener('resize', resize); resize();
+const bounds = D.pts.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [1e9, 1e9, -1e9, -1e9]);
+function frameAt(t) { let lo = 0, hi = D.frames.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (D.frames[mid].t <= t) lo = mid; else hi = mid - 1; } return lo; }
+function inputAt(t) { let lo = 0, hi = D.inputs.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (D.inputs[mid][0] <= t) lo = mid; else hi = mid - 1; } return D.inputs[lo]; }
+function draw() {
+  const W = cv.width, H = cv.height, dpr = devicePixelRatio;
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  cx.fillStyle = D.theme.bg; cx.fillRect(0, 0, W, H);
+  const fi = frameAt(t), f = D.frames[fi], g = D.frames[Math.min(fi + 1, D.frames.length - 1)];
+  const a = g.t > f.t ? Math.min(1, (t - f.t) / (g.t - f.t)) : 0;
+  const pos = {};
+  f.k.forEach((k, i) => { const n = g.k[i] || k; pos[k[0]] = { x: k[1] + (n[1] - k[1]) * a, y: k[2] + (n[2] - k[2]) * a, ang: k[3] + Math.atan2(Math.sin(n[3] - k[3]), Math.cos(n[3] - k[3])) * a, z: k[4], drift: k[5], spin: k[6], boost: k[7], mode: k[8], shield: k[9] }; });
+  const meId = D.karts.find((k) => k.me).id, mp = pos[meId];
+  let s, ox, oy;
+  if (mapView) { s = Math.min(W / (bounds[2] - bounds[0] + D.half * 4), H / (bounds[3] - bounds[1] + D.half * 4)); ox = W / 2 - s * (bounds[0] + bounds[2]) / 2; oy = H / 2 - s * (bounds[1] + bounds[3]) / 2; cx.setTransform(s, 0, 0, s, ox, oy); }
+  else { s = zoom * dpr; cx.setTransform(1, 0, 0, 1, 0, 0); cx.translate(W / 2, H * 0.62); cx.rotate(-mp.ang - Math.PI / 2); cx.scale(s, s); cx.translate(-mp.x, -mp.y); }
+  // road
+  const path = new Path2D(); D.pts.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y))); path.closePath();
+  cx.lineJoin = 'round'; cx.lineCap = 'round';
+  cx.strokeStyle = D.theme.curbA; cx.lineWidth = D.half * 2 + 16; cx.stroke(path);
+  cx.strokeStyle = D.theme.road; cx.lineWidth = D.half * 2; cx.stroke(path);
+  for (const [kind, from, to] of D.zones) {
+    const p = new Path2D(); for (let i = from; i <= to; i++) { const [x, y] = D.pts[i % D.pts.length]; i === from ? p.moveTo(x, y) : p.lineTo(x, y); }
+    cx.strokeStyle = kind === 'water' ? '#6cc6f0' : '#30244a'; cx.lineWidth = D.half * 2; cx.lineCap = 'butt'; cx.stroke(p); cx.lineCap = 'round';
+    if (kind === 'glide') { cx.setLineDash([30, 30]); cx.strokeStyle = '#ffffff55'; cx.lineWidth = 6; cx.stroke(p); cx.setLineDash([]); }
+  }
+  cx.strokeStyle = D.theme.roadLine; cx.lineWidth = 4; cx.setLineDash([40, 40]); cx.stroke(path); cx.setLineDash([]);
+  // start line
+  const [sx, sy] = D.pts[0], [tx, ty] = D.pts[1], ang = Math.atan2(ty - sy, tx - sx);
+  cx.save(); cx.translate(sx, sy); cx.rotate(ang); cx.fillStyle = '#fff'; cx.fillRect(-6, -D.half, 12, D.half * 2); cx.restore();
+  D.pads.forEach(([x, y]) => { cx.fillStyle = '#ffa45c'; cx.beginPath(); cx.arc(x, y, D.half * 0.45, 0, 7); cx.globalAlpha = 0.35; cx.fill(); cx.globalAlpha = 1; });
+  D.rings.forEach(([x, y]) => { cx.strokeStyle = '#ffd23f'; cx.lineWidth = 8; cx.beginPath(); cx.arc(x, y, 42, 0, 7); cx.stroke(); });
+  D.boxes.forEach(([x, y], i) => { if (f.b.includes(i)) return; cx.fillStyle = '#b9a2ff'; cx.fillRect(x - 13, y - 13, 26, 26); cx.strokeStyle = '#fff'; cx.lineWidth = 3; cx.strokeRect(x - 13, y - 13, 26, 26); });
+  f.h.forEach(([kind, x, y]) => { cx.fillStyle = { oil: '#222', zap: '#4ff', bee: '#fd0', cloud: '#99a', bomb: '#f40' }[kind] || '#000'; cx.beginPath(); cx.arc(x, y, kind === 'oil' ? 32 : 14, 0, 7); cx.fill(); });
+  // karts
+  for (const k of D.karts) {
+    const p = pos[k.id]; if (!p) continue;
+    cx.save(); cx.translate(p.x, p.y);
+    if (p.z > 3) { cx.fillStyle = '#0002'; cx.beginPath(); cx.ellipse(0, 0, 22, 14, p.ang, 0, 7); cx.fill(); cx.translate(0, 0); }
+    cx.rotate(p.ang);
+    const sc = 1 + Math.min(p.z, 160) / 200; cx.scale(sc, sc);
+    if (p.mode === 2) { cx.fillStyle = '#fff8'; cx.fillRect(-10, -38, 18, 76); }
+    cx.fillStyle = kcol[k.id]; cx.strokeStyle = k.me ? '#000' : '#4a2d5c'; cx.lineWidth = k.me ? 4 : 2;
+    cx.beginPath(); cx.moveTo(24, 0); cx.lineTo(-18, -15); cx.lineTo(-12, 0); cx.lineTo(-18, 15); cx.closePath(); cx.fill(); cx.stroke();
+    if (p.drift) { cx.fillStyle = '#ffa45c'; cx.beginPath(); cx.arc(-20, 15 * p.drift, 6, 0, 7); cx.fill(); }
+    if (p.boost) { cx.fillStyle = '#4fb3f2'; cx.beginPath(); cx.moveTo(-18, -7); cx.lineTo(-40, 0); cx.lineTo(-18, 7); cx.fill(); }
+    if (p.shield) { cx.strokeStyle = '#8fd3ff'; cx.lineWidth = 3; cx.beginPath(); cx.arc(0, 0, 30, 0, 7); cx.stroke(); }
+    if (p.spin) { cx.strokeStyle = '#ff5d73'; cx.lineWidth = 3; cx.beginPath(); cx.arc(0, 0, 26, 0, 5); cx.stroke(); }
+    cx.restore();
+    // label (screen-upright)
+    cx.save(); cx.translate(p.x, p.y); if (!mapView) cx.rotate(mp.ang + Math.PI / 2); cx.scale(1 / (mapView ? s / dpr : zoom), 1 / (mapView ? s / dpr : zoom));
+    cx.fillStyle = k.me ? '#ff2a8a' : '#4a2d5c'; cx.font = `${k.me ? 'bold ' : ''}${12 * dpr / dpr}px system-ui`; cx.textAlign = 'center'; cx.fillText(k.name + ' · ' + k.character, 0, -26); cx.restore();
+  }
+  // HUD
+  const inp = inputAt(t);
+  const [, st, gas, br, db, ib, spd, dc, offr, item, rank, lap] = inp;
+  $('#spd').textContent = spd; $('#top').textContent = `(top ${D.top})`; $('#pl').textContent = `Lap ${Math.min(D.laps, Math.max(1, lap))}/${D.laps} · P${rank}`; $('#it').textContent = item ? 'Item: ' + item : '';
+  const si = $('#steer i'); si.style.left = (50 + Math.min(0, st) * 50) + '%'; si.style.width = Math.abs(st) * 50 + '%'; $('#sv').textContent = (st > 0 ? 'R ' : st < 0 ? 'L ' : '') + Math.abs(st).toFixed(2);
+  $('#kg').classList.toggle('on', !!gas); $('#kb').classList.toggle('on', !!br); $('#kd').classList.toggle('on', !!db); $('#ki').classList.toggle('on', !!ib); $('#ko').classList.toggle('on', !!offr);
+  const ch = $('#charge i'); ch.style.width = dc < 0 ? '0' : Math.min(100, dc / 1.5 * 100) + '%'; ch.style.background = dc > 1.3 ? '#ffa45c' : dc > 0.7 ? '#4fb3f2' : '#c9b8d6';
+  $('#clock').textContent = `${t.toFixed(2)}s / ${endT.toFixed(1)}s`;
+  scrub.value = t;
+  let cur = null; for (const e of evList) if (e.t <= t) cur = e; evList.forEach((e) => e.el.classList.toggle('cur', e === cur));
+}
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) { t += dt * speed; if (t >= endT) { t = endT; playing = false; $('#play').textContent = '▶'; } }
+  draw(); requestAnimationFrame(loop);
+}
+$('#play').onclick = () => { if (t >= endT) t = 0; playing = !playing; $('#play').textContent = playing ? '⏸' : '▶'; };
+document.querySelectorAll('[data-sp]').forEach((b) => (b.onclick = () => { speed = +b.dataset.sp; document.querySelectorAll('[data-sp]').forEach((x) => x.classList.toggle('on', x === b)); }));
+scrub.oninput = () => { t = +scrub.value; };
+$('#view').onclick = () => { mapView = !mapView; $('#view').classList.toggle('on', mapView); };
+$('#zin').onclick = () => (zoom *= 1.25); $('#zout').onclick = () => (zoom /= 1.25);
+addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); $('#play').click(); } if (e.key === 'ArrowRight') t = Math.min(endT, t + 2); if (e.key === 'ArrowLeft') t = Math.max(0, t - 2); });
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

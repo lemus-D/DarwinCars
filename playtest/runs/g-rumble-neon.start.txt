@@ -1,0 +1,8 @@
+Racer Rumble (Hippo, heavy) in Comet [speed 5, accel 2, handling 2, drift 3, weight 4] on Neon City (Night circuit through glowing streets.) at 200cc, 2 laps, 5 CPU racers.
+GO! The countdown is over.
+t=0.00s | Lap 1/2 | Place 1/6 | Item: none
+Speed 0 (your top speed 487) | Position across road: 40% left (edges at 100%) | Heading: straight of road direction
+Road ahead (direction vs your heading; where the road center is vs straight ahead) [road width 230u]:
+  100u: road 4° R, center 49u R | 200u: road 7° R, center 58u R | 350u: road 10° R, center 81u R | 500u: road 12° R, center 110u R | 700u: road 13° R, center 152u R
+Course: nothing special within 900u
+Racers near you: Skid (#2, pip) 0u ahead, 40% right | Nitro (#3, ribbit) 70u behind, 40% left | Zoomer (#4, pip) 70u behind, 40% right | Wobble (#5, rumble) 140u behind, 40% left | Turbo Tim (#6, shelby) 140u behind, 40% right

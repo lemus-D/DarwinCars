@@ -1,0 +1,8 @@
+Racer Bao (Panda, heavy) in Comet [speed 5, accel 2, handling 2, drift 3, weight 4] on Dusty Canyon (Twisty desert switchbacks and a big jump over the gorge.) at 150cc, 2 laps, 5 CPU racers.
+GO! The countdown is over.
+t=0.00s | Lap 1/2 | Place 1/6 | Item: none
+Speed 0 (your top speed 430) | Position across road: 40% left (edges at 100%) | Heading: straight of road direction
+Road ahead (direction vs your heading; where the road center is vs straight ahead) [road width 220u]:
+  100u: road 3° R, center 47u R | 200u: road 5° R, center 54u R | 350u: road 8° R, center 71u R | 500u: road 10° R, center 94u R | 700u: road 13° R, center 134u R
+Course: nothing special within 900u
+Racers near you: Wobble (#2, rumble) 0u ahead, 40% right | Turbo Tim (#3, bandit) 70u behind, 40% left | Skid (#4, ziggy) 70u behind, 40% right | Zoomer (#5, rumble) 140u behind, 40% left | Nitro (#6, bao) 140u behind, 40% right
