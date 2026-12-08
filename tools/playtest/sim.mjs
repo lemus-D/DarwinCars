@@ -139,7 +139,9 @@ export function observe(sim, stepStart = null) {
   if (me.boost > 0) flags.push('BOOSTING');
   if (me.slow > 0) flags.push('RAIN CLOUD (slowed)');
   if (me.wrongWay) flags.push('WRONG WAY');
-  lines.push(`Speed ${Math.round(me.speed)} (your top speed ${Math.round(S.maxSpeed)}) | Position across road: ${side(lat)} (edges at 100%) | Heading: ${dirTxt(hdg)} of road direction${flags.length ? ' | ' + flags.join(', ') : ''}`);
+  if (me.mode === 'air' && me.trickDone) flags.push('TRICK DONE (boost on landing)');
+  const pl = sim.playerLog, yaw = pl.length > 6 ? deg(angDiff(pl[pl.length - 1].a, pl[pl.length - 7].a) * 10) : 0;
+  lines.push(`Speed ${Math.round(me.speed)} (your top speed ${Math.round(S.maxSpeed)}) | Position across road: ${side(lat)} (edges at 100%) | Heading: ${dirTxt(hdg)} of the road direction here (this changes on bends even when you don't steer) | Your nose is turning ${Math.abs(yaw) < 3 ? 'not at all' : `${Math.abs(yaw)}°/s ${yaw > 0 ? 'R' : 'L'}`}${flags.length ? ' | ' + flags.join(', ') : ''}`);
   if (me.drifting) {
     const c = me.driftCharge;
     lines.push(`DRIFTING ${me.driftDir > 0 ? 'RIGHT' : 'LEFT'} for ${me.driftT.toFixed(1)}s, spark: ${c > 1.3 ? 'ORANGE (big boost ready)' : c > 0.7 ? 'BLUE (small boost ready)' : 'none yet'} (charge ${c.toFixed(2)}; blue at 0.70, orange at 1.30)`);
