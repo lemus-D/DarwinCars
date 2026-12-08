@@ -28,6 +28,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # relay credentials URL (repo Settings → Secrets and variables → Actions → Variables)
+          VITE_TURN_URL: ${{ vars.TURN_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

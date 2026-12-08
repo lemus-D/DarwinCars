@@ -1,7 +1,8 @@
 // Connections to a race host, all in the browser.
 // The host's browser runs the race (Room); friends join with a 4-letter room code.
 // PeerJS's free matchmaking service only introduces the browsers to each other;
-// the race data then goes directly browser-to-browser (WebRTC).
+// the race data then goes directly browser-to-browser (WebRTC). When a direct connection is blocked
+// (common on cell data), it falls back to a TURN relay (Cloudflare, via worker/) that forwards the data.
 // Every connection has the same shape:
 //   conn.send(obj); conn.close(); conn.onmessage = (msg) => {}; conn.onclose = (reason) => {}
 import { Peer } from 'peerjs';
@@ -19,6 +20,30 @@ function peerOptions() {
   return { ...base, host, port: Number(port) || 9000, path: '/', secure: false };
 }
 
+/**
+ * Relay credentials URL: set at build time with VITE_TURN_URL, or per visit with ?turn=<url>.
+ * Without one, PeerJS's built-in defaults (Google STUN + PeerJS's free public relay) are used.
+ */
+const TURN_URL = new URLSearchParams(location.search).get('turn') || import.meta.env?.VITE_TURN_URL || '';
+let iceCache = null; // { iceServers, expires }
+
+async function iceServers() {
+  if (!TURN_URL) return null;
+  if (iceCache && Date.now() < iceCache.expires) return iceCache.iceServers;
+  try {
+    const res = await fetch(TURN_URL, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const { iceServers: list, ttl } = await res.json();
+    if (!Array.isArray(list) || !list.length) throw new Error('no ICE servers');
+    // refresh well before the credentials expire, so a long session never holds stale ones
+    iceCache = { iceServers: list, expires: Date.now() + (Number(ttl) || 3600) * 500 };
+    return list;
+  } catch (e) {
+    console.warn('Relay unavailable, trying direct connections only:', e);
+    return null;
+  }
+}
+
 export function newRoomCode() {
   let s = '';
   for (let i = 0; i < 4; i++) s += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
@@ -31,9 +56,11 @@ class Conn {
   deliver(data) { let m; try { m = JSON.parse(data); } catch { return; } this.onmessage?.(m); }
 }
 
-function openPeer(id) {
+async function openPeer(id) {
+  const ice = await iceServers();
+  const opts = ice ? { ...peerOptions(), config: { iceServers: ice } } : peerOptions();
   return new Promise((resolve, reject) => {
-    const peer = new Peer(id, peerOptions());
+    const peer = new Peer(id, opts);
     const fail = (err) => { peer.destroy(); reject(err); };
     peer.once('open', () => { peer.off('error', fail); resolve(peer); });
     peer.once('error', fail);
