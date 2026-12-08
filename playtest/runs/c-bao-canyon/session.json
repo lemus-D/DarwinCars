@@ -2761,6 +2761,238 @@
    "brake": false,
    "drift": false,
    "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.12,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.08,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": true
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.12,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": true
+  },
+  {
+   "dur": 0.15,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
   }
  ],
  "notes": [
@@ -2788,7 +3020,12 @@
    "t": 68.93,
    "lap": 2,
    "text": "68.4s: got hit by a 'rush' item from behind/near while bumping Zoomer; spun to 4 speed and dropped from 4th to 5th. No warning or counterplay. The panda's weight didn't help avoid it."
+  },
+  {
+   "t": 77.53,
+   "lap": 2,
+   "text": "77.2s: drifting left at 666 (boosting) in a left bend slid me OUT to 136% right and off road even with s=-1. During boosts the drift's outward slide is large; the drift carries too much lateral momentum when speed > top speed."
   }
  ],
- "steps": 143
+ "steps": 154
 }
