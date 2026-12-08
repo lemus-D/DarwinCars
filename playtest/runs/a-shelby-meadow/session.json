@@ -625,6 +625,1566 @@
    "brake": false,
    "drift": true,
    "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.4,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.8,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.7,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -0.7,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.4,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.8,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.12,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.8,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.12,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.4,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.8,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.8,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.8,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 1,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.6,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.6,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.8,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.4,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": true
+  },
+  {
+   "dur": 0.2,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.35,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.4,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": true
+  },
+  {
+   "dur": 1.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.45,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.8,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.4,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.4,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": true
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.4,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.4,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
   }
  ],
  "notes": [
@@ -642,7 +2202,37 @@
    "t": 24.75,
    "lap": 1,
    "text": "Drift right with steer-away (-0.6 then -1.0) still rotated heading 24 -> 62 deg right in 0.75s (partly grass). Even max counter-steer can't straighten the drift: widest arc is still turning INTO the drift. Also a drift button press with s=0.2 did not start a drift at all (needs bigger steer?)."
+  },
+  {
+   "t": 42.95,
+   "lap": 1,
+   "text": "Drift ends by itself ~0.2s after I hold full steer-away (observed twice, t=13.77 and 42.77) - unexpected: I wanted to widen, instead drift cancelled and I got a blue mini-turbo mid-bend. Not communicated."
+  },
+  {
+   "t": 49.75,
+   "lap": 1,
+   "text": "Held right drift ~1.7s for orange in long right bend with mostly steer-away (-0.5..-0.8): heading ended 101 deg off road direction, sideways across road, 62% right. Orange reached but the line was not holdable; to hold orange I must pre-aim away from the corner. At s=-0.3 still rotating ~60deg/s."
+  },
+  {
+   "t": 54.42,
+   "lap": 1,
+   "text": "Analog counter-steer +0.6 held in a left drift gave a controllable ~28deg/s arc (heading 6->31 over 0.9s, stayed on road, blue reached). Keyboard options are 0 (~65deg/s) or full away (~10deg/s) - no soft middle. Soft drift only reachable with analog stick."
+  },
+  {
+   "t": 58.83,
+   "lap": 1,
+   "text": "Repeat of the soft-drift test: left drift with +0.4/+0.5 counter-steer rotated ~70deg/s (heading 0->101 L in 1.4s) and ran off left at 105%. Earlier +0.6 gave ~28deg/s. So soft-drift behaviour is inconsistent/very sensitive: a 0.1 change in stick doubles the turn rate. Cannot reliably hold a line."
+  },
+  {
+   "t": 70.68,
+   "lap": 2,
+   "text": "Mild 20deg right bend, gentle drift attempt: s=1 for 0.1s to start then -0.6 counter-steer. Heading 5L -> 68R in 1.1s (~65deg/s) and hit the edge (98% right). A 20deg bend needs maybe 20deg/s. The drift arc is too tight even at 60% counter-steer. Earlier 28deg/s result at +0.6 was not reproducible (that one was started while boosting; maybe boost or stick-neutral differences)."
+  },
+  {
+   "t": 94.23,
+   "lap": 2,
+   "text": "In a sharp ~90deg left bend (steer -1 start, -0.3 hold, +0.3 end) the drift tracked the road well, stayed at center, got blue. Drift works for tight corners; the harshness only shows on mild bends/straights where the minimum arc is too tight."
   }
  ],
- "steps": 30
+ "steps": 103
 }

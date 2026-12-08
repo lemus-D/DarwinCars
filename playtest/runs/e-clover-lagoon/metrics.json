@@ -1,0 +1,372 @@
+{
+ "cfg": {
+  "character": "clover",
+  "kart": "tubby",
+  "track": "lagoon",
+  "cc": 100,
+  "laps": 2,
+  "seed": 44,
+  "bots": 5,
+  "name": "You"
+ },
+ "setup": {
+  "cls": 1,
+  "weight": 3.5,
+  "racerWeight": 2,
+  "kartWeight": 5,
+  "mass": 2,
+  "maxSpeed": 366.75,
+  "accel": 245,
+  "turnRate": 2.6500000000000004,
+  "gripMul": 1,
+  "driftRate": 1,
+  "driftTurnMul": 1.0999999999999999,
+  "offroadMax": 155
+ },
+ "steps": 104,
+ "segments": 212,
+ "result": {
+  "finished": false,
+  "place": null,
+  "time": null,
+  "raceSeconds": 105.18,
+  "rankAtEnd": 6,
+  "field": [
+   {
+    "name": "Nitro",
+    "character": "bao",
+    "kart": "zipper",
+    "finished": true,
+    "time": 85.183,
+    "bot": true
+   },
+   {
+    "name": "Wobble",
+    "character": "bandit",
+    "kart": "comet",
+    "finished": true,
+    "time": 85.183,
+    "bot": true
+   },
+   {
+    "name": "Skid",
+    "character": "mochi",
+    "kart": "zipper",
+    "finished": true,
+    "time": 85.75,
+    "bot": true
+   },
+   {
+    "name": "Zoomer",
+    "character": "ziggy",
+    "kart": "tubby",
+    "finished": true,
+    "time": 87.317,
+    "bot": true
+   },
+   {
+    "name": "Turbo Tim",
+    "character": "bandit",
+    "kart": "buggy",
+    "finished": true,
+    "time": 87.867,
+    "bot": true
+   },
+   {
+    "name": "PLAYER",
+    "character": "clover",
+    "kart": "tubby",
+    "finished": false,
+    "time": null,
+    "bot": false
+   }
+  ],
+  "lapTimes": [
+   71.32
+  ]
+ },
+ "offroad": {
+  "seconds": 29.58,
+  "shareOfRace": 0.28,
+  "excursions": 18,
+  "afterDrift": 1,
+  "list": [
+   {
+    "t": 4.65,
+    "dur": 0.38,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.05
+   },
+   {
+    "t": 6.15,
+    "dur": 1.12,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.53
+   },
+   {
+    "t": 12.75,
+    "dur": 0.85,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.21
+   },
+   {
+    "t": 14.733,
+    "dur": 0.92,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.31
+   },
+   {
+    "t": 16.683,
+    "dur": 2.2,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 2.1
+   },
+   {
+    "t": 22.433,
+    "dur": 8.27,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 6.22
+   },
+   {
+    "t": 34.383,
+    "dur": 0.9,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.23
+   },
+   {
+    "t": 40.417,
+    "dur": 1.4,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.61
+   },
+   {
+    "t": 43.2,
+    "dur": 2.53,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.74
+   },
+   {
+    "t": 46.333,
+    "dur": 0.35,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.02
+   },
+   {
+    "t": 48.117,
+    "dur": 0.97,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.38
+   },
+   {
+    "t": 50.433,
+    "dur": 0.93,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.25
+   },
+   {
+    "t": 64.217,
+    "dur": 2.6,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.52
+   },
+   {
+    "t": 78.733,
+    "dur": 0.45,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.04
+   },
+   {
+    "t": 84.05,
+    "dur": 1.17,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.42
+   },
+   {
+    "t": 85.583,
+    "dur": 1.02,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.2
+   },
+   {
+    "t": 88.533,
+    "dur": 2.43,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 2.01
+   },
+   {
+    "t": 100.983,
+    "dur": 1.1,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.22
+   }
+  ]
+ },
+ "drift": {
+  "count": 1,
+  "list": [
+   {
+    "t": 21.417,
+    "dur": 1.4,
+    "dir": "R",
+    "kartTurnDeg": 163,
+    "roadTurnDeg": 9,
+    "overRotateDeg": 154,
+    "meanSteerInto": 0.46,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -0.1
+   }
+  ],
+  "summary": {
+   "tiers": {
+    "none": 0,
+    "blue": 1,
+    "orange": 0
+   },
+   "endedOffroad": 1,
+   "meanDur": 1.4,
+   "meanOverRotateDeg": 154,
+   "usedCounterSteer": 0
+  }
+ },
+ "hopsWithoutDrift": 0,
+ "contact": {
+  "bumps": 3,
+  "bumpPartners": [
+   {
+    "t": 1.15,
+    "who": "Skid",
+    "character": "mochi",
+    "theirMass": 1.36,
+    "myMass": 2
+   },
+   {
+    "t": 2.15,
+    "who": "Zoomer",
+    "character": "ziggy",
+    "theirMass": 2.1,
+    "myMass": 2
+   },
+   {
+    "t": 3.05,
+    "who": "Wobble",
+    "character": "bandit",
+    "theirMass": 2.08,
+    "myMass": 2
+   }
+  ],
+  "hitsTaken": [
+   {
+    "t": 60.95,
+    "kind": "oil",
+    "inAir": false
+   }
+  ],
+  "blocked": 0
+ },
+ "items": {
+  "list": [
+   {
+    "item": "magnet",
+    "got": 13.1,
+    "used": null,
+    "heldFor": null
+   }
+  ],
+  "boxes": 1
+ },
+ "boosts": {
+  "pads": 3,
+  "rings": 2,
+  "slipstream": 2,
+  "glides": 1
+ },
+ "wrongWaySeconds": 0,
+ "inputs": {
+  "meanSegmentSec": 0.5,
+  "steerValues": [
+   [
+    0.2,
+    15.2
+   ],
+   [
+    0,
+    15
+   ],
+   [
+    0.3,
+    11.8
+   ],
+   [
+    0.5,
+    7.5
+   ],
+   [
+    -0.2,
+    6.5
+   ],
+   [
+    -1,
+    6.4
+   ],
+   [
+    0.6,
+    5.4
+   ],
+   [
+    -0.5,
+    5.2
+   ]
+  ],
+  "brakeSeconds": 0,
+  "noGasSeconds": 0
+ },
+ "speed": {
+  "meanOnRoad": 342,
+  "shareAtTopSpeed": 0.37
+ },
+ "notes": [
+  {
+   "t": 2.1,
+   "lap": 1,
+   "text": "Start: I got a slipstream boost from the pack and a bump with Skid early. Nothing told me what 'BOOSTING' or 'slipstream' meant from the game itself as a casual player; I'd guess the pack gives speed. Game-start overlay not in harness, so judged from the text state."
+  },
+  {
+   "t": 8.2,
+   "lap": 1,
+   "text": "Around 4.5-8s I went off the road into the river and then spun around. Steering with keyboard (full -1/1) in the boat section felt twitchy: one full-right tap pushed me to 111 degrees off road direction facing the wrong way. Taking 3-4 steps to get pointed back at the road, and the HUD said WRONG WAY, which was a good clue, but I had to guess the fix. Rejoining the road took ~4s. Felt frustrating and not understandable as a casual player."
+  },
+  {
+   "t": 19.6,
+   "lap": 1,
+   "text": "Lost about 12 seconds (t=4.5 to 19.5) bouncing between river, grass and wrong-way. Each full-stick input in the boat turned me 40-100 degrees in ~0.3s and I overshot every time. Wanting small corrections but the game gave me the 'full' behaviour; the harness steer is keyboard-only (-1/0/1) so this may be exaggerated for a keyboard player, but a casual player would feel the same. Being 6th most of this time, it felt hopeless."
+  },
+  {
+   "t": 19.6,
+   "lap": 1,
+   "text": "Picked up a Magnet item box at ~12s by accident (driving to the box on the left) and then could not use it as I was off road. Item box rolling animation ('rolling...') was clear. Item name appears in HUD; I could not tell from text what the magnet does."
+  },
+  {
+   "t": 23.1,
+   "lap": 1,
+   "text": "At 21.4s I started a right drift (s=0.5, held drift ~1.6s) on a gentle right bend. Expected a small arc; instead the kart kept rotating, to 80 degrees at 0.64 charge and 149 degrees (facing backwards) by 1.04 charge, and I went off road. Steering into the drift (I held s=0.5 then 0.4) did not seem to tighten, it just kept rotating. I did not know whether to steer away to widen or into. Casual player would not know this. Possibly the drift is too strong for a heavy kart at 367 speed; will check metrics."
+  },
+  {
+   "t": 43.5,
+   "lap": 1,
+   "text": "Boat section (roughly t=36-44): the river is hard for me. The road ahead wiggles, and any steering input of 0.2-0.5 for 0.4s moved me 20-40 percent of the road width sideways; full left at 41s spun me 108 degrees. I kept overcorrecting. Partly my inexperience reading the road line (I steered right while the road center moved left at 40.9s), but the boat feels twitchy and slippery compared with land. Does not feel like a 'different weight' feel, more like no grip."
+  },
+  {
+   "t": 59.4,
+   "lap": 1,
+   "text": "Glide gap at ~57s: the glide start was easy to read (GLIDING, height, 'lands in Xu'), and the boost ring ahead was a clear reward. I tried a tap-drift trick in the air (0.2s) but the step output shows no trick event or landing bonus message, so I could not tell if it registered. Need to check the metrics. Also the glide gap length ('gap 1036u') helped me plan."
+  },
+  {
+   "t": 61.5,
+   "lap": 1,
+   "text": "Oil slick at ~61s: I saw 'oil 252u ahead at 12% left' and tried to steer around it to the right, but I still got hit and spun out to 16 speed. Speed went from 569 to 16 in about 0.7s. The hazard reads as clear in text but the swerve was too late at 569 speed; a casual player would feel this as an unfair, instant stop, especially right after a boost. Possibly too big a hit area or the oil is wider than the text suggests. Not sure if the oil or my swerve was at fault; I'm inferring."
+  }
+ ]
+}
