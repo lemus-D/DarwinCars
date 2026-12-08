@@ -1,0 +1,374 @@
+{
+ "cfg": {
+  "character": "pip",
+  "kart": "zipper",
+  "track": "sky",
+  "cc": 50,
+  "laps": 2,
+  "seed": 55,
+  "bots": 5,
+  "name": "You"
+ },
+ "setup": {
+  "cls": 0.86,
+  "weight": 1.25,
+  "racerWeight": 1.5,
+  "kartWeight": 1,
+  "mass": 1.1,
+  "maxSpeed": 300.03249999999997,
+  "accel": 365.5,
+  "turnRate": 2.805980487505287,
+  "gripMul": 1.06,
+  "driftRate": 1.2000000000000002,
+  "driftTurnMul": 1.2,
+  "offroadMax": 113.95
+ },
+ "steps": 130,
+ "segments": 264,
+ "result": {
+  "finished": false,
+  "place": null,
+  "time": null,
+  "raceSeconds": 143.25,
+  "rankAtEnd": 6,
+  "field": [
+   {
+    "name": "Turbo Tim",
+    "character": "rumble",
+    "kart": "comet",
+    "finished": true,
+    "time": 123.233,
+    "bot": true
+   },
+   {
+    "name": "Skid",
+    "character": "bao",
+    "kart": "zipper",
+    "finished": true,
+    "time": 126.067,
+    "bot": true
+   },
+   {
+    "name": "Wobble",
+    "character": "bandit",
+    "kart": "zipper",
+    "finished": true,
+    "time": 127.967,
+    "bot": true
+   },
+   {
+    "name": "Zoomer",
+    "character": "rumble",
+    "kart": "zipper",
+    "finished": true,
+    "time": 133.083,
+    "bot": true
+   },
+   {
+    "name": "Nitro",
+    "character": "ribbit",
+    "kart": "zipper",
+    "finished": true,
+    "time": 133.333,
+    "bot": true
+   },
+   {
+    "name": "PLAYER",
+    "character": "pip",
+    "kart": "zipper",
+    "finished": false,
+    "time": null,
+    "bot": false
+   }
+  ],
+  "lapTimes": [
+   76.47
+  ]
+ },
+ "offroad": {
+  "seconds": 43.35,
+  "shareOfRace": 0.3,
+  "excursions": 22,
+  "afterDrift": 0,
+  "list": [
+   {
+    "t": 2.25,
+    "dur": 6.87,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 3.24
+   },
+   {
+    "t": 10.25,
+    "dur": 6.75,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.7
+   },
+   {
+    "t": 22.867,
+    "dur": 2.22,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.55
+   },
+   {
+    "t": 25.6,
+    "dur": 1.03,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.18
+   },
+   {
+    "t": 28.6,
+    "dur": 3.4,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.67
+   },
+   {
+    "t": 36.017,
+    "dur": 0.43,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.03
+   },
+   {
+    "t": 39.983,
+    "dur": 0.42,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.08
+   },
+   {
+    "t": 63.017,
+    "dur": 1.73,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.37
+   },
+   {
+    "t": 71.883,
+    "dur": 2.13,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.31
+   },
+   {
+    "t": 86.867,
+    "dur": 1.48,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.18
+   },
+   {
+    "t": 90.717,
+    "dur": 0.3,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.03
+   },
+   {
+    "t": 93.55,
+    "dur": 0.42,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.06
+   },
+   {
+    "t": 94.917,
+    "dur": 3.3,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.74
+   },
+   {
+    "t": 99.45,
+    "dur": 1.35,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.1
+   },
+   {
+    "t": 104.317,
+    "dur": 1.25,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.08
+   },
+   {
+    "t": 107.467,
+    "dur": 1.28,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.15
+   },
+   {
+    "t": 109.4,
+    "dur": 2.23,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.62
+   },
+   {
+    "t": 114.117,
+    "dur": 0.9,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.03
+   },
+   {
+    "t": 116.367,
+    "dur": 2.32,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.37
+   },
+   {
+    "t": 135.717,
+    "dur": 0.73,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.05
+   },
+   {
+    "t": 139.667,
+    "dur": 1.57,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.28
+   },
+   {
+    "t": 142.033,
+    "dur": 1.23,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.28
+   }
+  ]
+ },
+ "drift": {
+  "count": 0,
+  "list": [],
+  "summary": null
+ },
+ "hopsWithoutDrift": 0,
+ "contact": {
+  "bumps": 1,
+  "bumpPartners": [
+   {
+    "t": 0.65,
+    "who": "Turbo Tim",
+    "character": "rumble",
+    "theirMass": 2.36,
+    "myMass": 1.1
+   }
+  ],
+  "hitsTaken": [],
+  "blocked": 1
+ },
+ "items": {
+  "list": [
+   {
+    "item": "bee",
+    "got": 23.55,
+    "used": 24.617,
+    "heldFor": 1.07
+   },
+   {
+    "item": "bubble",
+    "got": 40.133,
+    "used": 40.817,
+    "heldFor": 0.68
+   },
+   {
+    "item": "cloud",
+    "got": 55.633,
+    "used": 56.267,
+    "heldFor": 0.63
+   },
+   {
+    "item": "bee",
+    "got": 62.05,
+    "used": null,
+    "heldFor": null
+   }
+  ],
+  "boxes": 4
+ },
+ "boosts": {
+  "pads": 7,
+  "rings": 8,
+  "slipstream": 0,
+  "glides": 4
+ },
+ "wrongWaySeconds": 0,
+ "inputs": {
+  "meanSegmentSec": 0.54,
+  "steerValues": [
+   [
+    0,
+    83.05
+   ],
+   [
+    1,
+    14.75
+   ],
+   [
+    -1,
+    11.15
+   ],
+   [
+    0.2,
+    7.8
+   ],
+   [
+    -0.2,
+    4.2
+   ],
+   [
+    0.3,
+    3.8
+   ],
+   [
+    0.5,
+    3.6
+   ],
+   [
+    -0.3,
+    3
+   ]
+  ],
+  "brakeSeconds": 0,
+  "noGasSeconds": 0
+ },
+ "speed": {
+  "meanOnRoad": 303,
+  "shareAtTopSpeed": 0.63
+ },
+ "notes": [
+  {
+   "t": 3,
+   "lap": 1,
+   "text": "Full right (s=1) at 300 speed after only 1.6s of straight driving: heading swung from 8 deg L to 138 deg R, I went off road and ended facing wrong way. Road only bent ~12 deg. Steering felt twitchy/over-sensitive for a beginner at top speed, with a 50cc kart."
+  },
+  {
+   "t": 16.8,
+   "lap": 1,
+   "text": "Recovery from the spin-out took ~12 seconds (3.0s to 15s) and I still wasn't back on road. On grass speed stays pinned at 114 and every small steer changes heading by 20-50 deg, so I kept overshooting from one edge to the other. For a beginner this is the most frustrating moment so far: no clear way to find the road again."
+  },
+  {
+   "t": 19.6,
+   "lap": 1,
+   "text": "Glide ring hit at 18.75s gave a big speed jump (312 to 465) and BOOSTING state; that felt great. But the ring was 45% off to the right and I came in left-of-center, so I reached it via a glide steer I didn't plan. Rings are a clear reward, but I could not tell from the readout how wide their target is."
+  },
+  {
+   "t": 25.6,
+   "lap": 1,
+   "text": "Used the bee item at 24.6s. It fired and the readout listed a bee hazard 14u ahead of me at 286% right, and I didn't see it hit anyone. I could not tell who it was aimed at, and there were no racers near me to hit. Also the item only lasts when I'm on road? Unclear what the bee targets."
+  },
+  {
+   "t": 36.8,
+   "lap": 1,
+   "text": "At full speed (300) even s=0.3 for half a second swings heading ~30-50 deg, so I overshoot every time. At keyboard steering (-1/0/1) I can only pulse, and I'm finding it very hard to hold a line on a gentle curve. Steering feels twitchy rather than weighty, and with 'weight 1' and a light penguin this might be the kart being too responsive at the top end."
+  },
+  {
+   "t": 50.75,
+   "lap": 1,
+   "text": "Tapping drift in the air at 50.45s (a 0.1s tap) produced no visible trick message or landing boost in the readout; the state line only says 'trick available (tap drift)' before the tap. I can't tell whether the trick registered. Also the air phase is long (about 2000u gap) and the glide felt calm and easy to steer, which is pleasant, but there is little to do during it beyond aiming for the ring."
+  },
+  {
+   "t": 59.85,
+   "lap": 1,
+   "text": "With steer 0 on a straight road at full speed, my heading drifted left on its own: 4 deg R at 58.5s to 23 deg L at 59.85s, and I slid from centre to 83% left. I did not steer and the road was not turning there. Either the kart has a built-in pull to the left or there is something (weight/wind?) that makes straight-driving unstable. For a beginner, holding a straight line should be easy."
+  },
+  {
+   "t": 62.85,
+   "lap": 1,
+   "text": "A single 0.15s left pulse at 300 speed at 62.1s was followed by ~50 deg/s of continued left rotation with steer released (16 L at 62.10, 29 L at 62.35, 39 L at 62.85). The kart keeps yawing after I let go of the stick, so every correction overshoots. This is the main reason I keep ending up on the grass; it reads as a handling/yaw-damping problem, not a driving mistake."
+  },
+  {
+   "t": 99.45,
+   "lap": 2,
+   "text": "Lap 2 has been a repeated cycle: I hold straight, the kart yaws left by 10-15 deg per quarter second with no input, I give one full-lock pulse, it overshoots 30-45 deg the other way, and I land on grass. My rough count is about 15 grass excursions in this race. Each recovery takes 2-4 seconds and I lose ~200 units of progress each time. Honest read: the car is hard to keep on a straight line at keyboard steering, which makes it feel out of control rather than hard-but-fair."
+  }
+ ]
+}
