@@ -6,8 +6,8 @@ compatibility_date = "2026-12-01"
 
 [vars]
 # Sites allowed to ask for credentials, comma separated (scheme + host, no path).
-# Add your GitHub Pages origin, e.g. "https://<owner>.github.io".
-ALLOWED_ORIGINS = "http://localhost:5173"
+# GitHub Pages origin (no path: browsers send only scheme + host) and the local dev server.
+ALLOWED_ORIGINS = "https://lemus-d.github.io,http://localhost:5173"
 
 # Secrets (set with `npx wrangler secret put <NAME>`, never commit them):
 #   TURN_KEY_ID         - the TURN key's ID from the Cloudflare dashboard

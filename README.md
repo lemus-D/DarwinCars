@@ -56,8 +56,9 @@ Check it: open the `/ice` URL from the game's page console with `fetch(...)`; it
 To try it locally without rebuilding: `npm run dev`, then open the game with `?turn=<that /ice URL>`.
 If the Worker can't be reached, the game falls back to PeerJS's defaults.
 
-Cost: Cloudflare TURN bills per GB relayed after a free monthly allowance. Only blocked players use it, and a
-race sends small snapshots, so a few friends should stay inside the free allowance. Check current pricing.
+Cost (Cloudflare pricing, checked Dec 2026): the first 1,000 GB each month are free (shared with Cloudflare's
+Realtime SFU), then $0.05 per GB sent from Cloudflare to players. Only blocked players use the relay, and a race
+sends small snapshots, so a few friends should stay well inside the free allowance.
 
 ### Cheat protection and keeping everyone in sync
 
