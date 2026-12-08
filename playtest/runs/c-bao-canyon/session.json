@@ -2993,6 +2993,118 @@
    "brake": false,
    "drift": false,
    "item": false
+  },
+  {
+   "dur": 0.12,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.25,
+   "steer": -1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": -0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
   }
  ],
  "notes": [
@@ -3025,7 +3137,12 @@
    "t": 77.53,
    "lap": 2,
    "text": "77.2s: drifting left at 666 (boosting) in a left bend slid me OUT to 136% right and off road even with s=-1. During boosts the drift's outward slide is large; the drift carries too much lateral momentum when speed > top speed."
+  },
+  {
+   "t": 79.55,
+   "lap": 2,
+   "text": "Steering has noticeable response lag/inertia: s=-1 for 0.12s barely changed heading (27R->25R) but the following 0.25s swung it ~21deg more; makes precise keyboard correction hard in switchbacks, I kept oscillating."
   }
  ],
- "steps": 154
+ "steps": 161
 }
