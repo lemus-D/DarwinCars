@@ -330,6 +330,16 @@ body.deep .shade::after { opacity: 1; }
 .status.error { color: #d6456b; }
 .center { text-align: center; }
 
+/* keyboard open: the join screen shrinks to the part above the keyboard so the code boxes and Join stay in view */
+body.kb #screen-join.active { top: var(--vv-top); bottom: auto; height: var(--vv-h); animation: none; }
+body.kb #screen-join .lead, body.kb #join-status:empty { display: none; }
+body.kb .join-layout { gap: 8px; padding-block: 4px; }
+/* keyboard open: the name field docks just above the keyboard */
+body.kb .name-field:focus-within {
+  position: fixed; z-index: 10; left: calc(var(--safe-l) + 16px); right: calc(var(--safe-r) + 16px); top: calc(var(--vv-top) + var(--vv-h) - 66px);
+  background: var(--white); border: 3px solid var(--ink); border-radius: 999px; box-shadow: var(--lift), var(--soft); padding: 5px 5px 5px 18px;
+}
+
 /* ---------- lobby ---------- */
 .lobby-layout {
   flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 350px) 1fr; gap: 22px;
@@ -632,7 +642,8 @@ body.deep .shade::after { opacity: 1; }
   #lobby-status { font-size: 13px; padding: 2px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 6px) calc(var(--safe-l) + 16px); }
   .lobby-layout { gap: 14px; padding-top: 8px; } .lobby-left { gap: 8px; } .course-chip { font-size: 15px; padding: 2px 14px 4px; }
   .entrants { grid-template-columns: repeat(2, 1fr); gap: 6px; } .entrant img { width: 46px; height: 36px; } .entrant .who { font-size: 17px; } .entrant { border-radius: 20px; padding-right: 10px; }
-  .code-boxes span { width: 64px; height: 76px; font-size: 48px; border-radius: 20px; } .join-layout { gap: 12px; } .lead { font-size: 16px; }
+  .code-boxes span { width: 64px; height: 76px; font-size: 48px; border-radius: 20px; }
+  body.kb .code-boxes span { height: 60px; font-size: 40px; } body.kb .code-boxes span.cur:empty::after { height: 30px; } .join-layout { gap: 12px; } .lead { font-size: 16px; }
   .panel h2 { font-size: 28px; } .panel { padding: 12px 18px 14px; border-radius: 26px; gap: 8px; }
   .podium { min-height: 130px; } .pod img { width: 54px; height: 54px; } .pod.p1 img { width: 66px; height: 66px; } .pod .block { font-size: 24px; }
   .pod.p1 { --h: 62px; } .pod.p2 { --h: 44px; } .pod.p3 { --h: 32px; } .pod .pname { font-size: 12.5px; } .pod .crown { width: 28px; height: 20px; margin-bottom: -10px; }

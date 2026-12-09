@@ -20,6 +20,21 @@ document.body.classList.toggle('touch', isTouch);
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 const setOrientation = () => document.body.classList.toggle('portrait', innerHeight > innerWidth);
 setOrientation();
+// on-screen keyboard: phones keep the page full height and slide the keyboard over it, so track the part
+// left visible (visualViewport) and let the CSS fit what you are typing into that space
+const vv = window.visualViewport;
+const fitKeyboard = () => {
+  if (!vv) return;
+  const covered = innerHeight - vv.height - vv.offsetTop;
+  const typing = document.activeElement?.matches('input');
+  document.body.classList.toggle('kb', !!typing && covered > 80);
+  document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
+  document.documentElement.style.setProperty('--vv-h', vv.height + 'px');
+};
+vv?.addEventListener('resize', fitKeyboard);
+vv?.addEventListener('scroll', fitKeyboard);
+document.addEventListener('focusin', fitKeyboard);
+document.addEventListener('focusout', () => setTimeout(fitKeyboard, 60));
 
 const sound = new Sound();
 const sfx = { move: () => sound.move(), ok: () => sound.ok(), back: () => sound.back(), pick: () => sound.pick() };
