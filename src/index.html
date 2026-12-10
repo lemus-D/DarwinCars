@@ -100,6 +100,12 @@
       </div>
     </div>
     <footer class="hints"><button class="btn ghost" data-nav data-back>Back</button><button class="btn primary" data-nav id="racer-ok">OK</button></footer>
+    <div class="overlay hidden" id="name-sheet">
+      <div class="panel name-panel">
+        <div class="name-display" id="name-display"><span id="name-text"></span><i class="caret"></i></div>
+        <div id="name-pad"></div>
+      </div>
+    </div>
   </section>
 
   <!-- ============ COURSE SELECT ============ -->
@@ -129,6 +135,7 @@
     <div class="join-layout">
       <p class="lead">Type the 4-letter code shown on your friend’s screen.</p>
       <div class="code-boxes" id="code-boxes"><span></span><span></span><span></span><span></span></div>
+      <div id="code-pad"></div>
       <input id="code-input" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">
       <p id="join-status" class="status"></p>
     </div>
@@ -217,7 +224,6 @@
       <button class="tbtn t-drift" data-k="drift">Drift</button>
       <button class="tbtn t-brake" data-k="brake">Brake</button>
     </div>
-    <div class="rotate" id="rotate"><div><b>Turn your phone sideways</b><span>DarwinCars plays in landscape.</span></div></div>
     <div class="overlay hidden" id="pause">
       <div class="panel">
         <h2>Paused</h2>

@@ -9,7 +9,7 @@ import { Peer } from 'peerjs';
 import { Room } from '../shared/room.js';
 
 const ID_PREFIX = 'darwincars-r3-';
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O (look like 1 and 0)
+export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O (look like 1 and 0)
 
 /** Matchmaking server: the free public PeerJS cloud, or your own with ?peer=host:port */
 function peerOptions() {
