@@ -4,12 +4,13 @@
 // Writes metrics.json and replay.html (top-down replay with the player's inputs on screen).
 import fs from 'node:fs';
 import path from 'node:path';
-import { simulate, SPACING, angDiff } from './sim.mjs';
+import { simulate, SPACING, angDiff, codeHash } from './sim.mjs';
 import { CHARACTERS, KARTS, TRACKS, classById } from '../../src/shared/data.js';
 
 const [dir, outDir = dir] = process.argv.slice(2);
 if (!dir) { console.log('usage: report.mjs <session-dir> [out-dir]'); process.exit(1); }
 const S = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8'));
+if (S.code && S.code !== codeHash()) console.error(`WARNING: game code changed since this race was played (${S.code} -> ${codeHash()}); these numbers replay it on the new code and may not match what the tester saw.`);
 const sim = simulate(S.cfg, S.log, { record: true });
 const { R, me, track, playerLog: L, events, frames } = sim;
 const deg = (r) => (r * 180) / Math.PI;

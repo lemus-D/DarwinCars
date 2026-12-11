@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import fsx from 'node:fs';
 // Headless playtest simulator. Runs the real race host (src/shared/room.js) with a seeded
 // Math.random, so a session is just { config, input log } and can be replayed exactly.
 import { Room, PROTOCOL } from '../../src/shared/room.js';
@@ -43,6 +45,12 @@ function lateral(track, idx, x, y) {
  * Replay a session. Returns { room, me, track, frames, events, playerLog, done }.
  * record: keep per-tick telemetry and 20 Hz frames of every kart (for analysis / replays).
  */
+export function codeHash() {
+  const h = crypto.createHash('sha1'), d = new URL('../../src/shared/', import.meta.url);
+  for (const f of fsx.readdirSync(d).filter((f) => f.endsWith('.js')).sort()) h.update(f).update(fsx.readFileSync(new URL(f, d)));
+  return h.digest('hex').slice(0, 12);
+}
+
 export function simulate(cfg, log, { record = false } = {}) {
   Math.random = mulberry32(cfg.seed >>> 0);
   const events = [];
