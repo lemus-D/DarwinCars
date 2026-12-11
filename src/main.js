@@ -24,7 +24,8 @@ setOrientation();
 
 const sound = new Sound();
 const sfx = { move: () => sound.move(), ok: () => sound.ok(), back: () => sound.back(), pick: () => sound.pick() };
-const buzz = (heavy) => navigator.vibrate?.(heavy ? 90 : 25);
+let vibrateOn = true; // set from saved settings below
+const buzz = (heavy) => { if (vibrateOn) navigator.vibrate?.(heavy ? 90 : 25); };
 
 // ---------------------------------------------------------------- profile
 const saved = JSON.parse(localStorage.getItem('darwincars.profile') || '{}');
@@ -89,6 +90,7 @@ function show(id) {
 function goBack() {
   if (S.screen === 'course') return show(S.courseMode === 'lobby' ? 'lobby' : 'menu');
   if (S.screen === 'lobby') return leave();
+  if (S.screen === 'racer' && S.conn) return show('lobby'); // joined a room: Back keeps you in it
   if (BACK[S.screen]) show(BACK[S.screen]);
 }
 
@@ -340,7 +342,7 @@ function renderRacer() {
   previewChar(profile.character);
   pushProfile();
 }
-$('#racer-ok').onclick = () => { sfx.ok(); show('menu'); };
+$('#racer-ok').onclick = () => { sfx.ok(); show(S.conn ? 'lobby' : 'menu'); };
 function pushProfile() { S.conn?.send({ t: 'profile', ...profile, name: displayName() }); }
 
 // ---------------------------------------------------------------- course select
@@ -606,6 +608,7 @@ function onMessage(m) {
         for (let i = 0; i < course.cpus; i++) addBot();
       }
       if (S.mode === 'solo') S.conn.send({ t: 'start' });
+      else if (S.mode === 'guest') show('racer'); // pick a racer before the lobby; picks go to the room as you make them
       else show('lobby');
       break;
     case 'error': { const msg = m.msg; leave(); toast(msg, 5000); break; }
@@ -1029,6 +1032,7 @@ function setPaused(on) {
   if (!R || !$('#results').classList.contains('hidden')) return;
   R.paused = on;
   $('#pause').classList.toggle('hidden', !on);
+  showSettings(false);
   if (S.mode === 'solo' && S.host?.room) S.host.room.paused = on;
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
     ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
@@ -1039,29 +1043,107 @@ function setPaused(on) {
 $('#btn-pause').onclick = () => setPaused(true);
 $('#btn-resume').onclick = () => { sfx.ok(); setPaused(false); };
 $('#btn-quit').onclick = () => { sfx.back(); leave(); };
+// ---------------------------------------------------------------- settings (pause > Settings)
+const SETTINGS_KEY = 'darwincars.settings';
+const TILT_LEVELS = [['Low', 40], ['Medium', 30], ['High', 22]]; // name, degrees of tilt for full lock
+const settings = { music: 10, sfx: 10, vibrate: true, tilt: 1 }; // volumes in tenths
+try {
+  Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
+  if (localStorage.getItem('darwincars.music') === 'off' && !localStorage.getItem(SETTINGS_KEY)) settings.music = 0; // the old on/off switch
+} catch {}
+const clampInt = (v, lo, hi, d) => (Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : d);
+settings.music = clampInt(settings.music, 0, 10, 10); settings.sfx = clampInt(settings.sfx, 0, 10, 10);
+settings.tilt = clampInt(settings.tilt, 0, TILT_LEVELS.length - 1, 1); settings.vibrate = settings.vibrate !== false;
+const tiltLock = () => TILT_LEVELS[settings.tilt][1];
+if (navigator.vibrate) document.body.classList.add('can-buzz');
+function applySettings(store = true) {
+  sound.setVolumes(settings.music / 10, settings.sfx / 10);
+  vibrateOn = settings.vibrate;
+  const pct = (v) => (v ? v * 10 + '%' : 'Off');
+  $('#music-vol').textContent = pct(settings.music);
+  $('#sfx-vol').textContent = pct(settings.sfx);
+  $('#music-minus').disabled = settings.music === 0; $('#music-plus').disabled = settings.music === 10;
+  $('#sfx-minus').disabled = settings.sfx === 0; $('#sfx-plus').disabled = settings.sfx === 10;
+  $('#tilt-sens').textContent = TILT_LEVELS[settings.tilt][0];
+  $('#tilt-minus').disabled = settings.tilt === 0; $('#tilt-plus').disabled = settings.tilt === TILT_LEVELS.length - 1;
+  setLabel($('#btn-vibrate'), `Vibration: ${settings.vibrate ? 'On' : 'Off'}`);
+  if (store) try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
+}
+function showSettings(on) {
+  $('#pause-main').classList.toggle('hidden', on);
+  $('#pause-settings').classList.toggle('hidden', !on);
+  if (S.race?.paused) focusFirst();
+}
 {
-  const KEY = 'darwincars.music';
-  const label = () => setLabel($('#btn-music'), `Music: ${sound.musicOn ? 'On' : 'Off'}`);
-  sound.setMusicOn(localStorage.getItem(KEY) !== 'off');
-  label();
-  $('#btn-music').onclick = () => { sfx.ok(); sound.setMusicOn(!sound.musicOn); localStorage.setItem(KEY, sound.musicOn ? 'on' : 'off'); label(); };
+  const step = (key, d, max) => () => {
+    const v = Math.max(0, Math.min(max, settings[key] + d));
+    if (v === settings[key]) return;
+    settings[key] = v; applySettings();
+    if (key === 'sfx') sfx.move(); else sfx.ok(); // the sounds stepper previews its own level
+    const b = $({ music: '#music-vol', sfx: '#sfx-vol', tilt: '#tilt-sens' }[key]);
+    b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
+  };
+  $('#music-minus').onclick = step('music', -1, 10); $('#music-plus').onclick = step('music', 1, 10);
+  $('#sfx-minus').onclick = step('sfx', -1, 10); $('#sfx-plus').onclick = step('sfx', 1, 10);
+  $('#tilt-minus').onclick = step('tilt', -1, TILT_LEVELS.length - 1); $('#tilt-plus').onclick = step('tilt', 1, TILT_LEVELS.length - 1);
+  $('#btn-vibrate').onclick = () => { settings.vibrate = !settings.vibrate; applySettings(); sfx.ok(); buzz(false); };
+  $('#btn-settings').onclick = () => { sfx.ok(); showSettings(true); };
+  $('#btn-settings-done').onclick = () => { sfx.back(); showSettings(false); };
+  applySettings(false);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
-// Two ways to steer on a phone, picked in the pause menu:
+// Three ways to steer on a phone, picked in the pause menu:
 //   wheel:  a steering wheel at the bottom left; put your thumb anywhere on the left half and turn it
 //           (about 100 degrees each way is full lock).
 //   slide:  drag left/right from wherever you touch (the original control).
-// Both soften the middle of the range so small movements make small turns.
+//   tilt:   turn the phone like a steering wheel (22-40 degrees each way is full lock, set in Settings). Measured against
+//           gravity, so it works however far the phone is tipped back. iPhones ask permission on a tap.
+// All soften the middle of the range so small movements make small turns.
 const STEER_KEY = 'darwincars.steer';
+const STEER_MODES = ['wheel', 'slide', ...(typeof DeviceOrientationEvent !== 'undefined' ? ['tilt'] : [])];
+const STEER_NAMES = { wheel: 'Wheel', slide: 'Slide', tilt: 'Tilt' };
 let steerMode = 'wheel';
-try { if (localStorage.getItem(STEER_KEY) === 'slide') steerMode = 'slide'; } catch {}
+try { const m = localStorage.getItem(STEER_KEY); if (STEER_MODES.includes(m)) steerMode = m; } catch {}
 const softSteer = (x) => Math.sign(x) * Math.pow(Math.min(1, Math.abs(x)), 1.4);
+const tilt = { on: false, asked: false, steer: 0 };
 function applySteerMode() {
   document.body.classList.toggle('steer-wheel', steerMode === 'wheel');
-  $('#steer-hint').textContent = steerMode === 'wheel' ? 'Turn the wheel' : 'Drag to steer';
-  setLabel($('#btn-steer'), `Steering: ${steerMode === 'wheel' ? 'Wheel' : 'Slide'}`);
+  document.body.classList.toggle('steer-tilt', steerMode === 'tilt');
+  $('#steer-hint').textContent = steerMode === 'wheel' ? 'Turn the wheel' : steerMode === 'slide' ? 'Drag to steer'
+    : tilt.on ? 'Tilt to steer' : 'Tap here to turn on tilt';
+  setLabel($('#btn-steer'), `Steering: ${STEER_NAMES[steerMode]}`);
+  touch.steer = 0; tilt.steer = 0;
+  if (steerMode === 'tilt') enableTilt(false);
+}
+// iOS 13+ only grants sensor access from a tap; elsewhere listening is enough.
+function enableTilt(fromTap) {
+  if (tilt.on) return;
+  const listen = () => { window.addEventListener('deviceorientation', onTilt); };
+  const ask = DeviceOrientationEvent.requestPermission;
+  if (typeof ask !== 'function') { listen(); return; }
+  if (!fromTap || tilt.asked) return;
+  tilt.asked = true;
+  ask.call(DeviceOrientationEvent).then((r) => {
+    if (r !== 'denied') { listen(); return; } // 'granted', or a browser that answers 'prompt' and asks on its own
+    toast('Tilt needs motion access. Using the wheel.'); steerMode = 'wheel'; applySteerMode();
+  }).catch(() => { tilt.asked = false; });
+}
+function onTilt(e) {
+  if (e.beta == null || e.gamma == null) return;
+  if (!tilt.on) { tilt.on = true; if (steerMode === 'tilt') $('#steer-hint').textContent = 'Tilt to steer'; }
+  if (steerMode !== 'tilt') return;
+  // "up" in the phone's own frame, from the W3C angles, then turned into screen axes
+  const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
+  const ux = -Math.sin(g) * Math.cos(b), uy = Math.sin(b);
+  const th = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+  const sx = ux * Math.cos(th) - uy * Math.sin(th);
+  const deg = Math.asin(Math.max(-1, Math.min(1, -sx))) * 180 / Math.PI; // + when the right side dips
+  const DEAD = 2, LOCK = tiltLock();
+  const x = Math.abs(deg) < DEAD ? 0 : (deg - Math.sign(deg) * DEAD) / (LOCK - DEAD);
+  tilt.steer += (softSteer(Math.max(-1, Math.min(1, x))) - tilt.steer) * 0.5; // light smoothing of sensor jitter
+  touch.steer = tilt.steer;
 }
 {
   const zone = $('#steer-zone'), knob = $('#steer-knob'), wheel = $('#wheel');
@@ -1075,6 +1157,7 @@ function applySteerMode() {
     if (id !== null) return;
     id = e.pointerId; ox = e.clientX;
     zone.setPointerCapture(id);
+    if (steerMode === 'tilt') { enableTilt(true); if (tilt.on) $('#steer-hint').style.display = 'none'; return; }
     $('#steer-hint').style.display = 'none';
     if (steerMode === 'wheel') { lastA = ang(e); rot = 0; wheel.classList.add('on'); return; }
     const r = zone.getBoundingClientRect();
@@ -1082,7 +1165,7 @@ function applySteerMode() {
     knob.classList.add('on');
   });
   zone.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== id) return;
+    if (e.pointerId !== id || steerMode === 'tilt') return;
     if (steerMode === 'wheel') {
       const [cx, cy] = center();
       if (Math.hypot(e.clientX - cx, e.clientY - cy) < 18) return; // too close to the hub to read an angle
@@ -1103,15 +1186,17 @@ function applySteerMode() {
   });
   const end = (e) => {
     if (e.pointerId !== id) return;
-    id = null; touch.steer = 0; rot = 0;
+    id = null; rot = 0;
+    if (steerMode !== 'tilt') touch.steer = 0;
     knob.classList.remove('on'); wheel.classList.remove('on'); setWheel(0);
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
   $('#btn-steer').onclick = () => {
-    sfx.ok(); steerMode = steerMode === 'wheel' ? 'slide' : 'wheel';
+    sfx.ok(); steerMode = STEER_MODES[(STEER_MODES.indexOf(steerMode) + 1) % STEER_MODES.length];
     try { localStorage.setItem(STEER_KEY, steerMode); } catch {}
     applySteerMode();
+    if (steerMode === 'tilt') enableTilt(true); // this click counts as the tap iOS wants
   };
   applySteerMode();
 }
@@ -1149,7 +1234,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (focused) activate(); return; }
   if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
-    if (S.race?.paused) { sfx.ok(); setPaused(false); return; }
+    if (S.race?.paused) { if (!$('#pause-settings').classList.contains('hidden')) { sfx.back(); showSettings(false); return; } sfx.ok(); setPaused(false); return; }
     if (S.screen !== 'race') { sfx.back(); goBack(); }
   }
 });
@@ -1179,7 +1264,7 @@ function pollPads() {
   }
   if (a) activate();
   if (back || start) {
-    if (S.race?.paused) setPaused(false);
+    if (S.race?.paused) { if (back && !$('#pause-settings').classList.contains('hidden')) { sfx.back(); showSettings(false); } else setPaused(false); }
     else if (S.screen !== 'race' && back) { sfx.back(); goBack(); }
   }
 }

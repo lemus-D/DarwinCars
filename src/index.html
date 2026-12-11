@@ -160,6 +160,7 @@
           <button class="btn" data-nav id="btn-share"><svg class="ico" viewBox="0 0 24 24"><use href="#i-link"/></svg>Copy invite link</button>
         </div>
         <div class="course-chip" id="course-chip"></div>
+        <div class="host-tools"><button class="btn" data-nav data-go="racer">Change racer</button></div>
         <div class="host-tools" id="host-tools">
           <button class="btn" data-nav id="btn-course">Change course</button>
           <div class="stepper"><span>CPU</span><button class="step" data-nav id="lob-cpu-minus" aria-label="Fewer CPU racers">−</button><button class="step" data-nav id="lob-cpu-plus" aria-label="More CPU racers">+</button></div>
@@ -178,7 +179,7 @@
       <div class="howto-col">
         <h3>Driving</h3>
         <dl class="keys">
-          <dt><kbd>←</kbd><kbd>→</kbd> <span class="only-touch">drag left side</span></dt><dd>Steer</dd>
+          <dt><kbd>←</kbd><kbd>→</kbd> <span class="only-touch">left side, or tilt (pause menu)</span></dt><dd>Steer</dd>
           <dt><kbd>↑</kbd> <span class="only-touch">automatic</span></dt><dd>Accelerate</dd>
           <dt><kbd>↓</kbd> <span class="only-touch">BRAKE</span></dt><dd>Brake / reverse</dd>
           <dt><kbd>Space</kbd> <span class="only-touch">DRIFT</span></dt><dd>Tap to hop, hold while steering to drift</dd>
@@ -235,13 +236,23 @@
       <button class="tbtn t-brake" data-k="brake">Brake</button>
     </div>
     <div class="overlay hidden" id="pause">
-      <div class="panel">
+      <div class="panel" id="pause-main">
         <h2>Paused</h2>
         <p class="small" id="pause-note"></p>
         <button class="btn primary" data-nav id="btn-resume">Resume</button>
-        <button class="btn" data-nav id="btn-music">Music: On</button>
-        <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
+        <button class="btn" data-nav id="btn-settings">Settings</button>
         <button class="btn" data-nav id="btn-quit">Quit race</button>
+      </div>
+      <div class="panel hidden" id="pause-settings">
+        <h2>Settings</h2>
+        <div class="settings">
+          <div class="stepper"><span>Music</span><button class="step" data-nav id="music-minus" aria-label="Music quieter">−</button><b id="music-vol">100%</b><button class="step" data-nav id="music-plus" aria-label="Music louder">+</button></div>
+          <div class="stepper"><span>Sounds</span><button class="step" data-nav id="sfx-minus" aria-label="Sounds quieter">−</button><b id="sfx-vol">100%</b><button class="step" data-nav id="sfx-plus" aria-label="Sounds louder">+</button></div>
+          <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
+          <div class="stepper only-tilt" id="tilt-row"><span>Tilt</span><button class="step" data-nav id="tilt-minus" aria-label="Less sensitive">−</button><b id="tilt-sens">Medium</b><button class="step" data-nav id="tilt-plus" aria-label="More sensitive">+</button></div>
+          <button class="btn only-buzz" data-nav id="btn-vibrate">Vibration: On</button>
+        </div>
+        <button class="btn primary" data-nav id="btn-settings-done">Done</button>
       </div>
     </div>
     <div class="overlay hidden" id="results">
