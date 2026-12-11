@@ -3,7 +3,8 @@ import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, BOT_NAMES, CLASSES, DEFAULT_CC
 import { buildTrack } from './shared/track.js';
 import { PROTOCOL } from './shared/room.js';
 import { TICK, kartStats, makeKart, stepKart, botInput, trackEffects, collide } from './shared/physics.js';
-import { HostSession, GuestConn, normalizeCode } from './net/net.js';
+import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.js';
+import { buildKeypad } from './ui/keypad.js';
 import { RaceClient } from './game/race.js';
 import { RaceView, CAM } from './render/view.js';
 import { Turntable, portrait, kartShot } from './render/showroom.js';
@@ -88,6 +89,7 @@ let kbNav = false;
 let focused = null;
 function navRoot() {
   for (const id of ['#results', '#pause']) if (!$(id).classList.contains('hidden') && S.screen === 'race') return $(id);
+  if (S.screen === 'racer' && !$('#name-sheet').classList.contains('hidden')) return $('#name-sheet');
   return $('#screen-' + S.screen);
 }
 const isVisible = (el) => el.offsetParent !== null && !el.disabled && getComputedStyle(el).visibility !== 'hidden';
@@ -249,7 +251,41 @@ function buildRoster() {
   $('#name').placeholder = 'Racer';
   $('#name').addEventListener('input', (e) => { profile.name = e.target.value; save(); });
   $('#name').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.blur(); } });
+  if (isTouch) {
+    $('#name').readOnly = true;
+    $('#name').setAttribute('inputmode', 'none');
+    $('#name').addEventListener('click', openNameSheet);
+    buildKeypad($('#name-pad'), { digits: true, space: true, done: 'Done', onKey: typeName });
+    $('#name-sheet').addEventListener('pointerdown', (e) => { if (e.target.id === 'name-sheet') closeNameSheet(); });
+  }
   $('#item-list').innerHTML = ITEM_ORDER.map((id) => `<li>${ICONS[id]}<span><b>${ITEMS[id].name}</b><small>${ITEMS[id].desc}</small></span></li>`).join('');
+}
+function openNameSheet() {
+  sfx.ok();
+  $('#name-sheet').classList.remove('hidden');
+  renderNameSheet();
+  focusFirst();
+}
+function closeNameSheet() {
+  $('#name-sheet').classList.add('hidden');
+  $('#name').value = profile.name;
+  renderRacer();
+  focusFirst();
+}
+function renderNameSheet() {
+  $('#name-text').textContent = profile.name;
+  $('#name-display').classList.toggle('empty', !profile.name);
+  $('#name-display').dataset.placeholder = byId(CHARACTERS, profile.character).name;
+}
+function typeName(k) {
+  let n = profile.name;
+  if (k === 'done') { sfx.ok(); closeNameSheet(); return; }
+  if (k === 'back') n = n.slice(0, -1);
+  else if (n.length < 12 && !(k === ' ' && (!n || n.endsWith(' ')))) {
+    // capital at the start of each word, lower case after: names look right without a shift key
+    n += (!n || n.endsWith(' ')) ? k : k.toLowerCase();
+  } else { buzz(true); return; }
+  profile.name = n; save(); sfx.move(); renderNameSheet();
 }
 let previewing = null;
 let shownStats = null;
@@ -429,7 +465,7 @@ function openJoin() {
 function renderCode() {
   const v = normalizeCode($('#code-input').value);
   $('#code-input').value = v;
-  $$('#code-boxes span').forEach((s, i) => { s.textContent = v[i] || ''; s.classList.toggle('cur', i === Math.min(v.length, 3) && document.activeElement === $('#code-input')); });
+  $$('#code-boxes span').forEach((s, i) => { s.textContent = v[i] || ''; s.classList.toggle('cur', i === Math.min(v.length, 3) && (isTouch || document.activeElement === $('#code-input'))); });
   $('#join-ok').disabled = v.length !== 4 || !!S.joining;
 }
 $('#code-input').addEventListener('input', () => { renderCode(); if ($('#code-input').value.length === 4) sfx.move(); });
@@ -439,7 +475,20 @@ $('#code-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); $('#join-ok').click(); }
   if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); sfx.back(); goBack(); }
 });
-$('#code-boxes').onclick = () => $('#code-input').focus();
+$('#code-boxes').onclick = () => { if (!isTouch) $('#code-input').focus(); };
+if (isTouch) buildKeypad($('#code-pad'), {
+  allowed: CODE_ALPHABET,
+  onKey: (k) => {
+    const inp = $('#code-input');
+    if (S.joining) return;
+    if (k === 'back') { if (!inp.value) return; inp.value = inp.value.slice(0, -1); sfx.back(); }
+    else if (inp.value.length < 4) { inp.value += k; sfx.move(); }
+    else { buzz(true); return; }
+    $('#join-status').textContent = ''; $('#join-status').classList.remove('error');
+    renderCode();
+    if (inp.value.length === 4) setFocus($('#join-ok'), true);
+  },
+});
 $('#join-ok').onclick = () => {
   const code = normalizeCode($('#code-input').value);
   if (code.length === 4) startSession('guest', code);
@@ -617,7 +666,7 @@ function startRace(m) {
   sound.engineStart();
   sound.music(m.trackId);
   if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement && !/iPhone|iPad/.test(navigator.userAgent)) {
-    document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+    document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.(innerHeight > innerWidth ? 'portrait' : 'landscape')).catch(() => {});
   }
 }
 

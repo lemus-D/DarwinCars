@@ -80,7 +80,8 @@ body.deep .shade::after { opacity: 1; }
 }
 @keyframes drop-in { from { transform: translateY(-24px) scale(.9); opacity: 0; } }
 
-/* footer with Back / OK */
+/* footer with Back / OK; a lone primary button sits on the right like everywhere else */
+#screen-howto .hints { justify-content: flex-end; }
 .hints {
   margin-top: auto; display: flex; justify-content: space-between; gap: 12px;
   padding: 10px calc(var(--safe-r) + 24px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 24px);
@@ -178,7 +179,7 @@ body.deep .shade::after { opacity: 1; }
   flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, .95fr) minmax(220px, 1.1fr) minmax(280px, 1fr); gap: 20px;
   padding: 14px calc(var(--safe-r) + 26px) 0 calc(var(--safe-l) + 26px);
 }
-.racer-left { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 0; }
+.racer-left { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 0; }
 .roster { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; align-content: center; }
 .slot {
   position: relative; border: 3px solid var(--ink); border-radius: 22px; background: var(--c, var(--cream)); padding: 0; aspect-ratio: 1;
@@ -202,7 +203,7 @@ body.deep .shade::after { opacity: 1; }
 .showcase::before { /* a soft stage glow under the turntable */
   content: ''; position: absolute; left: 50%; top: 46%; width: min(100%, 360px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, .95) 0 38%, var(--lilac-t) 39% 62%, transparent 63%);
-  opacity: .9;
+  opacity: .9; pointer-events: none;
 }
 #turntable { position: relative; flex: 1; min-height: 120px; width: 100%; }
 .nameplate {
@@ -248,6 +249,8 @@ body.deep .shade::after { opacity: 1; }
   aspect-ratio: 1; max-height: 40px; justify-self: center; width: 100%; max-width: 40px; border: 3px solid var(--ink); border-radius: 50%; padding: 0;
   box-shadow: 0 3px 0 var(--ink); transition: transform .18s var(--bounce);
 }
+.paint, .step { position: relative; }
+.paint::after, .step::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
 .paint.sel { box-shadow: 0 3px 0 var(--ink), 0 0 0 3px var(--white), 0 0 0 6px var(--accent); transform: translateY(-2px) scale(1.06); }
 .paint.focus { transform: scale(1.18); box-shadow: 0 3px 0 var(--ink), 0 0 0 4px var(--lemon); }
 .name-field { display: flex; align-items: center; gap: 10px; font: 600 15px var(--display); }
@@ -328,6 +331,35 @@ body.deep .shade::after { opacity: 1; }
 .status.error { color: #d6456b; }
 .center { text-align: center; }
 
+/* in-game letter pad (phones): typing never opens the system keyboard, so the screen stays in view */
+.keypad { display: none; }
+.touch .keypad { display: flex; flex-direction: column; align-items: center; gap: 7px; width: min(100%, 560px); }
+.key-row { display: flex; justify-content: center; gap: 6px; width: 100%; }
+.key {
+  flex: 1 1 0; max-width: 52px; height: 46px; padding: 0; border: 3px solid var(--ink); border-radius: 14px; background: var(--white);
+  box-shadow: 0 3px 0 var(--ink); font: 600 21px/1 var(--display); color: var(--ink); display: grid; place-items: center;
+  transition: transform .08s, box-shadow .08s, background .08s;
+}
+.key.down { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); background: var(--lemon); }
+.key:disabled { opacity: .3; box-shadow: none; transform: translateY(3px); }
+.key.focus { background: var(--lemon); box-shadow: 0 3px 0 var(--ink), 0 0 0 4px var(--lemon); }
+.key svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.key.k-wide { flex-grow: 1.6; max-width: 84px; background: var(--peach-t); }
+.key.k-space { flex-grow: 5; max-width: none; font-size: 16px; color: var(--ink-2); }
+.key.k-done { flex-grow: 2; max-width: 110px; background: var(--pink); font-size: 18px; }
+/* the join screen gives the pad the room the lead text had */
+.touch .join-layout { gap: 12px; }
+.touch #screen-join .lead { font-size: 16px; padding: 4px 18px 6px; }
+
+/* name sheet (phones): what you type shows big at the top, the pad below */
+.name-panel { width: min(640px, 100%); align-items: center; gap: 10px; padding: 14px 16px 16px; }
+.name-display {
+  align-self: stretch; display: flex; align-items: center; justify-content: center; min-height: 54px; border: 3px solid var(--ink); border-radius: 999px;
+  background: var(--cream); box-shadow: inset 0 3px 0 rgba(74, 45, 92, .1); font: 600 28px/1 var(--display); padding: 0 18px;
+}
+.name-display.empty::before { content: attr(data-placeholder); color: #b9a5c6; }
+.name-display .caret { width: 3px; height: 1.05em; margin-left: 2px; border-radius: 3px; background: var(--ink); animation: caret 1s steps(1) infinite; }
+
 /* ---------- lobby ---------- */
 .lobby-layout {
   flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 350px) 1fr; gap: 22px;
@@ -374,7 +406,7 @@ body.deep .shade::after { opacity: 1; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; margin: 0; align-items: center; font-size: 15px; }
 .keys dt { white-space: nowrap; } .keys dd { margin: 0; }
 .keys .only-touch { font: 700 13px var(--text); text-transform: uppercase; color: var(--ink-2); }
-.touch .keys kbd { display: none; }
+.touch .keys kbd, .touch .key-only { display: none; }
 .tips { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
 .tips li::marker { color: var(--pink); }
 .spark-b { color: #2a86d6; } .spark-o { color: #e0702a; }
@@ -541,21 +573,21 @@ body.deep .shade::after { opacity: 1; }
 .t-brake { right: calc(var(--R) + var(--d) + var(--g) + (var(--i) - var(--b)) / 2); bottom: var(--B); width: var(--b); height: var(--b); font-size: calc(var(--b) * .24); background: var(--peach-t); }
 .steer-knob { width: clamp(60px, 21vh, 78px); height: clamp(60px, 21vh, 78px); margin: calc(clamp(60px, 21vh, 78px) / -2) 0 0 calc(clamp(60px, 21vh, 78px) / -2); }
 /* on touch, the place sits top-right under the minimap, and the item lives on the item button */
-.touch .place { bottom: auto; top: calc(var(--safe-t) + 128px); right: calc(var(--safe-r) + 34px); font-size: 88px; }
+.touch .place { bottom: auto; top: calc(var(--safe-t) + 136px); right: calc(var(--safe-r) + 34px); font-size: 88px; }
 .touch .minimap { width: 112px; height: 112px; border-radius: 24px; }
 .touch .item-box { display: none; }
 .touch .status-pill { bottom: auto; top: calc(var(--safe-t) + 12px); padding: 4px 16px 5px 14px; border-radius: 22px; }
 .touch .lap { font-size: 22px; } .touch .lap b { font-size: 34px; } .touch .lap-label { font-size: 14px; } .touch .clock { font-size: 18px; }
 .touch .shield-pill { top: calc(var(--safe-t) + 106px); }
 .touch .callouts { top: 48%; }
-.touch.portrait .rotate { display: flex; }
-.rotate {
-  display: none; position: absolute; inset: 0; background: var(--lilac); color: var(--ink); align-items: center; justify-content: center; text-align: center; z-index: 5;
-}
-.rotate div { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.rotate div::before { content: ''; width: 50px; height: 82px; margin-bottom: 14px; border: 5px solid var(--ink); border-radius: 14px; background: var(--white); box-shadow: var(--lift); animation: tilt 2.4s var(--bounce) infinite; }
-@keyframes tilt { 0%, 25% { transform: rotate(0); } 55%, 90% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
-.rotate b { font: 700 34px var(--display); }
+
+/* portrait racing: thumbs sit at the bottom, so the buttons stack in the bottom-right corner and the left half steers */
+.touch.portrait .touch-controls { --d: 96px; --i: 74px; --b: 60px; --g: 12px; --R: calc(var(--safe-r) + 18px); --B: calc(var(--safe-b) + 22px); }
+.touch.portrait .t-item { right: calc(var(--R) + (var(--d) - var(--i)) / 2); bottom: calc(var(--B) + var(--d) + var(--g)); }
+.touch.portrait .t-brake { right: calc(var(--R) + var(--d) + var(--g)); bottom: var(--B); }
+.touch.portrait .steer-zone { top: 45%; width: 56%; }
+.touch.portrait .steer-hint { bottom: calc(var(--safe-b) + 40px); }
+.touch.portrait .place { font-size: 72px; top: calc(var(--safe-t) + 132px); }
 
 /* ---------- overlays ---------- */
 .overlay { position: absolute; inset: 0; background: rgba(255, 244, 251, .5); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); display: flex; align-items: center; justify-content: center; padding: 14px; z-index: 4; animation: fade .25s; }
@@ -607,7 +639,6 @@ body.deep .shade::after { opacity: 1; }
 
 /* ---------- small / short screens (phones in landscape) ---------- */
 @media (max-height: 480px) {
-  #screen-howto .hints { justify-content: flex-end; }
   /* Back and OK move up beside the title so the content gets the full height */
   .hints {
     position: absolute; top: calc(var(--safe-t) + 8px); left: 0; right: 0; margin: 0; z-index: 3; pointer-events: none;
@@ -644,7 +675,12 @@ body.deep .shade::after { opacity: 1; }
   #lobby-status { font-size: 13px; padding: 2px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 6px) calc(var(--safe-l) + 16px); }
   .lobby-layout { gap: 14px; padding-top: 8px; } .lobby-left { gap: 8px; } .course-chip { font-size: 15px; padding: 2px 14px 4px; }
   .entrants { grid-template-columns: repeat(2, 1fr); gap: 6px; } .entrant img { width: 46px; height: 36px; } .entrant .who { font-size: 17px; } .entrant { border-radius: 20px; padding-right: 10px; }
-  .code-boxes span { width: 64px; height: 76px; font-size: 48px; border-radius: 20px; } .join-layout { gap: 12px; } .lead { font-size: 16px; }
+  .code-boxes span { width: 64px; height: 76px; font-size: 48px; border-radius: 20px; }
+  /* short landscape phones: code boxes and pad share the height */
+  .touch .code-boxes span { width: 54px; height: 60px; font-size: 38px; border-radius: 16px; } .touch .code-boxes span.cur:empty::after { height: 28px; }
+  .touch #screen-join .lead { display: none; } .touch .join-layout { gap: 10px; justify-content: flex-end; padding-bottom: calc(var(--safe-b) + 10px); }
+  .key { height: 40px; border-radius: 12px; font-size: 19px; } .keypad { gap: 6px; }
+  .name-panel { gap: 7px; padding: 10px 12px 12px; } .name-display { min-height: 44px; font-size: 22px; } .join-layout { gap: 12px; } .lead { font-size: 16px; }
   .panel h2 { font-size: 28px; } .panel { padding: 12px 18px 14px; border-radius: 26px; gap: 8px; }
   .podium { min-height: 130px; } .pod img { width: 54px; height: 54px; } .pod.p1 img { width: 66px; height: 66px; } .pod .block { font-size: 24px; }
   .pod.p1 { --h: 62px; } .pod.p2 { --h: 44px; } .pod.p3 { --h: 32px; } .pod .pname { font-size: 12.5px; } .pod .crown { width: 28px; height: 20px; margin-bottom: -10px; }
@@ -658,7 +694,7 @@ body.deep .shade::after { opacity: 1; }
   .item-box { width: 70px; height: 70px; border-radius: 22px; } .shield-pill { top: calc(var(--safe-t) + 94px); font-size: 14px; }
   .status-pill { padding: 3px 16px 4px 14px; border-radius: 22px; } .lap b { font-size: 36px; } .lap { font-size: 22px; } .clock { font-size: 17px; }
   .place { font-size: 100px; }
-  .touch .place { font-size: 66px; top: calc(var(--safe-t) + 102px); }
+  .touch .place { font-size: 66px; top: calc(var(--safe-t) + 114px); }
   .touch .minimap { width: 92px; height: 92px; border-width: 3px; border-radius: 20px; }
   .touch .status-pill { border-width: 3px; box-shadow: 0 4px 0 var(--ink); }
   .touch .shield-pill { top: calc(var(--safe-t) + 86px); }
@@ -712,6 +748,27 @@ body.deep .shade::after { opacity: 1; }
   .racer-card .btn { grid-column: 1 / -1; margin-top: 8px; }
   #turntable { min-height: 220px; } .showcase { min-height: auto; } .garage { max-height: none; overflow: visible; } .racer-left { min-height: auto; }
   .courses { grid-template-columns: repeat(2, 1fr); }
+  /* results: one column, standings under the podium, buttons last */
+  .results-panel { display: flex; flex-direction: column; width: 100%; }
+  .res-left { display: contents; }
+  #results-list { order: 3; max-height: 30vh; } .results-panel .row { order: 4; } #results-wait { order: 5; }
+  /* letter pad sits low, where thumbs are; keys get taller and thinner-edged to fit ten across */
+  .touch .join-layout { justify-content: flex-end; padding-bottom: 18px; }
+  .key-row { gap: 4px; } .key { height: 50px; border-width: 2.5px; border-radius: 11px; font-size: 20px; }
+  #name-sheet { align-items: flex-end; padding-bottom: calc(var(--safe-b) + 14px); }
+  .name-panel { padding: 14px 10px 14px; }
+  /* settings were trapped in an inner scroll; let the whole screen scroll instead */
+  .course-detail { max-height: none; overflow: visible; }
+  .steppers { display: grid; grid-template-columns: auto auto auto auto; gap: 8px 12px; align-items: center; justify-content: start; }
+  .steppers .stepper { display: contents; }
+  /* content fades out above the footer instead of being cut off */
+  .racer-layout, .course-layout, .lobby-layout, .howto { padding-bottom: 28px; -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+  /* main menu sits in the middle of the screen, not at the top */
+  .menu-layout { align-content: center; }
+  .tile.small { align-self: stretch; }
+  /* code boxes fit narrow screens with a margin */
+  .code-boxes { gap: 10px; } .code-boxes span { width: 68px; height: 84px; font-size: 52px; border-radius: 22px; }
+  .lead { border-radius: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
