@@ -1035,19 +1035,55 @@ $('#btn-quit').onclick = () => { sfx.back(); leave(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
-// Two ways to steer on a phone, picked in the pause menu:
+// Three ways to steer on a phone, picked in the pause menu:
 //   wheel:  a steering wheel at the bottom left; put your thumb anywhere on the left half and turn it
 //           (about 100 degrees each way is full lock).
 //   slide:  drag left/right from wherever you touch (the original control).
-// Both soften the middle of the range so small movements make small turns.
+//   tilt:   turn the phone like a steering wheel (about 30 degrees each way is full lock). Measured against
+//           gravity, so it works however far the phone is tipped back. iPhones ask permission on a tap.
+// All soften the middle of the range so small movements make small turns.
 const STEER_KEY = 'darwincars.steer';
+const STEER_MODES = ['wheel', 'slide', ...(typeof DeviceOrientationEvent !== 'undefined' ? ['tilt'] : [])];
+const STEER_NAMES = { wheel: 'Wheel', slide: 'Slide', tilt: 'Tilt' };
 let steerMode = 'wheel';
-try { if (localStorage.getItem(STEER_KEY) === 'slide') steerMode = 'slide'; } catch {}
+try { const m = localStorage.getItem(STEER_KEY); if (STEER_MODES.includes(m)) steerMode = m; } catch {}
 const softSteer = (x) => Math.sign(x) * Math.pow(Math.min(1, Math.abs(x)), 1.4);
+const tilt = { on: false, asked: false, steer: 0 };
 function applySteerMode() {
   document.body.classList.toggle('steer-wheel', steerMode === 'wheel');
-  $('#steer-hint').textContent = steerMode === 'wheel' ? 'Turn the wheel' : 'Drag to steer';
-  setLabel($('#btn-steer'), `Steering: ${steerMode === 'wheel' ? 'Wheel' : 'Slide'}`);
+  $('#steer-hint').textContent = steerMode === 'wheel' ? 'Turn the wheel' : steerMode === 'slide' ? 'Drag to steer'
+    : tilt.on ? 'Tilt to steer' : 'Tap here to turn on tilt';
+  setLabel($('#btn-steer'), `Steering: ${STEER_NAMES[steerMode]}`);
+  touch.steer = 0; tilt.steer = 0;
+  if (steerMode === 'tilt') enableTilt(false);
+}
+// iOS 13+ only grants sensor access from a tap; elsewhere listening is enough.
+function enableTilt(fromTap) {
+  if (tilt.on) return;
+  const listen = () => { window.addEventListener('deviceorientation', onTilt); };
+  const ask = DeviceOrientationEvent.requestPermission;
+  if (typeof ask !== 'function') { listen(); return; }
+  if (!fromTap || tilt.asked) return;
+  tilt.asked = true;
+  ask.call(DeviceOrientationEvent).then((r) => {
+    if (r === 'granted') { listen(); return; }
+    toast('Tilt needs motion access. Using the wheel.'); steerMode = 'wheel'; applySteerMode();
+  }).catch(() => { tilt.asked = false; });
+}
+function onTilt(e) {
+  if (e.beta == null || e.gamma == null) return;
+  if (!tilt.on) { tilt.on = true; if (steerMode === 'tilt') $('#steer-hint').textContent = 'Tilt to steer'; }
+  if (steerMode !== 'tilt') return;
+  // "up" in the phone's own frame, from the W3C angles, then turned into screen axes
+  const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
+  const ux = -Math.sin(g) * Math.cos(b), uy = Math.sin(b);
+  const th = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+  const sx = ux * Math.cos(th) - uy * Math.sin(th);
+  const deg = Math.asin(Math.max(-1, Math.min(1, -sx))) * 180 / Math.PI; // + when the right side dips
+  const DEAD = 2, LOCK = 30;
+  const x = Math.abs(deg) < DEAD ? 0 : (deg - Math.sign(deg) * DEAD) / (LOCK - DEAD);
+  tilt.steer += (softSteer(Math.max(-1, Math.min(1, x))) - tilt.steer) * 0.5; // light smoothing of sensor jitter
+  touch.steer = tilt.steer;
 }
 {
   const zone = $('#steer-zone'), knob = $('#steer-knob'), wheel = $('#wheel');
@@ -1061,6 +1097,7 @@ function applySteerMode() {
     if (id !== null) return;
     id = e.pointerId; ox = e.clientX;
     zone.setPointerCapture(id);
+    if (steerMode === 'tilt') { enableTilt(true); if (tilt.on) $('#steer-hint').style.display = 'none'; return; }
     $('#steer-hint').style.display = 'none';
     if (steerMode === 'wheel') { lastA = ang(e); rot = 0; wheel.classList.add('on'); return; }
     const r = zone.getBoundingClientRect();
@@ -1068,7 +1105,7 @@ function applySteerMode() {
     knob.classList.add('on');
   });
   zone.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== id) return;
+    if (e.pointerId !== id || steerMode === 'tilt') return;
     if (steerMode === 'wheel') {
       const [cx, cy] = center();
       if (Math.hypot(e.clientX - cx, e.clientY - cy) < 18) return; // too close to the hub to read an angle
@@ -1089,15 +1126,17 @@ function applySteerMode() {
   });
   const end = (e) => {
     if (e.pointerId !== id) return;
-    id = null; touch.steer = 0; rot = 0;
+    id = null; rot = 0;
+    if (steerMode !== 'tilt') touch.steer = 0;
     knob.classList.remove('on'); wheel.classList.remove('on'); setWheel(0);
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
   $('#btn-steer').onclick = () => {
-    sfx.ok(); steerMode = steerMode === 'wheel' ? 'slide' : 'wheel';
+    sfx.ok(); steerMode = STEER_MODES[(STEER_MODES.indexOf(steerMode) + 1) % STEER_MODES.length];
     try { localStorage.setItem(STEER_KEY, steerMode); } catch {}
     applySteerMode();
+    if (steerMode === 'tilt') enableTilt(true); // this click counts as the tap iOS wants
   };
   applySteerMode();
 }
