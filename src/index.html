@@ -235,13 +235,23 @@
       <button class="tbtn t-brake" data-k="brake">Brake</button>
     </div>
     <div class="overlay hidden" id="pause">
-      <div class="panel">
+      <div class="panel" id="pause-main">
         <h2>Paused</h2>
         <p class="small" id="pause-note"></p>
         <button class="btn primary" data-nav id="btn-resume">Resume</button>
-        <button class="btn" data-nav id="btn-music">Music: On</button>
-        <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
+        <button class="btn" data-nav id="btn-settings">Settings</button>
         <button class="btn" data-nav id="btn-quit">Quit race</button>
+      </div>
+      <div class="panel hidden" id="pause-settings">
+        <h2>Settings</h2>
+        <div class="settings">
+          <div class="stepper"><span>Music</span><button class="step" data-nav id="music-minus" aria-label="Music quieter">−</button><b id="music-vol">100%</b><button class="step" data-nav id="music-plus" aria-label="Music louder">+</button></div>
+          <div class="stepper"><span>Sounds</span><button class="step" data-nav id="sfx-minus" aria-label="Sounds quieter">−</button><b id="sfx-vol">100%</b><button class="step" data-nav id="sfx-plus" aria-label="Sounds louder">+</button></div>
+          <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
+          <div class="stepper only-tilt" id="tilt-row"><span>Tilt</span><button class="step" data-nav id="tilt-minus" aria-label="Less sensitive">−</button><b id="tilt-sens">Medium</b><button class="step" data-nav id="tilt-plus" aria-label="More sensitive">+</button></div>
+          <button class="btn only-buzz" data-nav id="btn-vibrate">Vibration: On</button>
+        </div>
+        <button class="btn primary" data-nav id="btn-settings-done">Done</button>
       </div>
     </div>
     <div class="overlay hidden" id="results">

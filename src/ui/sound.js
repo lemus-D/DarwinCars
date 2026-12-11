@@ -6,7 +6,7 @@ const NOTE = { C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494, C5
 export class Sound {
   constructor() {
     this.ctx = null; this.on = true; this.eng = null; this.pitch = 1;
-    this.musicOn = true; this.want = null; this.song = null; this.ducked = false;
+    this.musicOn = true; this.musicVol = 1; this.sfxVol = 1; this.want = null; this.song = null; this.ducked = false;
   }
   unlock() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -14,7 +14,7 @@ export class Sound {
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.5;
+    this.master.gain.value = this.sfxLevel();
     this.master.connect(this.ctx.destination);
     // one second of white noise, reused for splashes and whooshes
     const n = this.ctx.sampleRate;
@@ -23,10 +23,17 @@ export class Sound {
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     this.musicBus = this.ctx.createGain();
     this.musicBus.gain.value = this.musicLevel();
-    this.musicBus.connect(this.master);
+    this.musicBus.connect(this.ctx.destination); // own path, so the sounds volume leaves music alone
     if (this.want) this.music(this.want, true);
   }
-  toggle() { this.on = !this.on; if (this.master) this.master.gain.value = this.on ? 0.5 : 0; return this.on; }
+  sfxLevel() { return this.on ? 0.5 * this.sfxVol : 0; }
+  toggle() { this.on = !this.on; if (this.master) this.master.gain.value = this.sfxLevel(); return this.on; }
+  /** Volumes from 0 to 1. */
+  setVolumes(music, sfx) {
+    this.musicVol = music; this.sfxVol = sfx; this.musicOn = music > 0;
+    if (this.master) this.master.gain.setTargetAtTime(this.sfxLevel(), this.ctx.currentTime, 0.05);
+    this.applyMusicLevel();
+  }
 
   // one voice: soft attack, exponential tail
   tone(freq, dur, type = 'triangle', vol = 0.2, slide = 0, delay = 0) {
@@ -201,7 +208,7 @@ function compose(song) {
 }
 
 Object.assign(Sound.prototype, {
-  musicLevel() { return !this.musicOn ? 0 : this.ducked ? 0.12 : 0.34; },
+  musicLevel() { return !this.musicOn ? 0 : 0.5 * this.musicVol * (this.ducked ? 0.12 : 0.34); }, // 0.5: what the master bus used to apply
   setMusicOn(on) { this.musicOn = on; this.applyMusicLevel(); },
   duck(on) { this.ducked = on; this.applyMusicLevel(); },
   applyMusicLevel() { if (this.musicBus) this.musicBus.gain.setTargetAtTime(this.musicLevel(), this.ctx.currentTime, 0.15); },
