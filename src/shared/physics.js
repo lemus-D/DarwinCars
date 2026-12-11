@@ -55,7 +55,7 @@ export const TUNE = {
   trickBoost: 1.0,
   ringBoost: 0.9,
   rushBoost: 0.15, // Sugar Rush keeps a little boost topped up the whole time
-  offroadBoostShare: 0.45, // on grass a boost only gets this share of the way from the grass cap to boost speed
+  offroadBoostShare: 0.85, // on grass a boost gets this share of the way from the grass cap to boost speed (a bit slower than on the road)
   spinDecay: 0.35, // share of speed kept per second while spinning out
   bumpKick: 220, // sideways shove (u/s) split between two karts by weight
   bumpLoss: 0.16, // speed lost in a bump, split by weight
@@ -309,9 +309,7 @@ export function stepKart(k, input, dt, track) {
   let driftMul = 1, driftEase = 0;
   if (k.drifting) {
     if (!input.drift || k.speed < 120 * S.cls || air) {
-      // no mini-turbo for a drift that ends on the grass (it would launch you further out)
-      if (k.offroad) { /* charge lost */ }
-      else if (k.driftCharge > TUNE.driftOrange) k.boost = Math.max(k.boost, 1.2);
+      if (k.driftCharge > TUNE.driftOrange) k.boost = Math.max(k.boost, 1.2);
       else if (k.driftCharge > TUNE.driftBlue) k.boost = Math.max(k.boost, 0.7);
       k.drifting = false; k.driftCharge = 0; k.driftT = 0;
     } else {

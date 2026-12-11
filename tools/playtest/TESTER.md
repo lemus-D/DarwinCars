@@ -30,7 +30,7 @@ A command string is one or more segments separated by `;`. Each segment is
   at speed; it drifts in that direction. Keep `drift` in every consecutive segment to keep drifting: a segment
   without `drift` releases the button and ends the drift. While drifting, steering INTO the drift tightens the turn,
   neutral is a moderate arc, and full AWAY roughly straightens the kart. Charge builds with time held: release after
-  blue (charge 0.70) for a small boost or after orange (1.30) for a bigger one. Releasing on the grass gives no boost.
+  blue (charge 0.70) for a small boost or after orange (1.30) for a bigger one.
 - `item`: taps the item button at the start of that segment (uses your item if you have one).
 - In the air (gliding), steering still works, holding `gas` tucks the wing (faster), and tapping `drift` does a trick
   that pays a boost on landing.

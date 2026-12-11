@@ -324,7 +324,7 @@ test('forgiving hazards: your own oil never gets you, a hop clears oil, Sugar Ru
   assert.ok(R.events.some((e) => e.e === 'barged' && e.id === me.id) || me.speed < 300, 'barged aside');
 });
 
-test('a boost on the grass is capped and a drift released on the grass pays no mini-turbo', async () => {
+test('a boost on the grass is a little slower than on the road, and a drift released on the grass still pays', async () => {
   const { stepKart: step, makeKart: mk, TICK: T } = await import('../src/shared/physics.js');
   const { buildTrack } = await import('../src/shared/track.js');
   const { TRACKS } = await import('../src/shared/data.js');
@@ -335,9 +335,9 @@ test('a boost on the grass is capped and a drift released on the grass pays no m
   k.speed = 500; k.boost = 1;
   for (let i = 0; i < 30; i++) step(k, { steer: 0, gas: true, brake: false, drift: false }, T, track);
   assert.ok(k.offroad);
-  assert.ok(k.speed < k.stats.maxSpeed, `boost on grass is capped (${k.speed.toFixed(0)})`);
+  assert.ok(k.speed > k.stats.maxSpeed && k.speed < k.stats.maxSpeed * 1.5, `boost on grass is a bit below boost speed (${k.speed.toFixed(0)})`);
   k.boost = 0; k.drifting = true; k.driftDir = 1; k.driftCharge = 1.5; k.speed = 300;
   step(k, { steer: 0, gas: true, brake: false, drift: false }, T, track);
   assert.equal(k.drifting, false);
-  assert.equal(k.boost, 0, 'no mini-turbo off road');
+  assert.ok(k.boost > 0, 'mini-turbo pays out on the grass too');
 });
