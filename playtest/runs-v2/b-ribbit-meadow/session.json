@@ -1,0 +1,192 @@
+{
+ "cfg": {
+  "character": "ribbit",
+  "kart": "zipper",
+  "track": "meadow",
+  "cc": 100,
+  "laps": 2,
+  "seed": 11,
+  "bots": 5,
+  "name": "You"
+ },
+ "log": [
+  {
+   "dur": 1.5,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 1,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0.8,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.2,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0.4,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.7,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.15,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": -0.35,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.15,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.8,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  }
+ ],
+ "notes": [
+  {
+   "t": 2.5,
+   "lap": 1,
+   "text": "Light kart: accel from 0 to top ~1.25s, snappy. Got bumped by Zoomer at start (4 contacts) and drifted right with s=0 across road."
+  },
+  {
+   "t": 5.3,
+   "lap": 1,
+   "text": "Grass recovery: went 15% off left at 357 speed, speed fell 357->191 in ~0.5s on grass, nose swung wildly (heading 16L to 75R in 1s) once I steered right with a drift - hard to tell lag; light kart loses speed fast on grass."
+  },
+  {
+   "t": 10,
+   "lap": 1,
+   "text": "Drift: after a left drift, release + hard right put me 23deg R and off road at left edge; orange boost partly wasted on grass. Drift left-lock: steering right mid-drift just straightens, 'moderate arc' still drifted me 56% left across a right-bending road. Gentle drift (s=0.3) is controllable in feel but widens a lot."
+  }
+ ],
+ "steps": 10
+}

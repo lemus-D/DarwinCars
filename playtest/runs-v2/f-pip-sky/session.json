@@ -1,0 +1,224 @@
+{
+ "cfg": {
+  "character": "pip",
+  "kart": "zipper",
+  "track": "sky",
+  "cc": 50,
+  "laps": 2,
+  "seed": 55,
+  "bots": 5,
+  "name": "You"
+ },
+ "log": [
+  {
+   "dur": 1,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.8,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.5,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.8,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.1,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.1,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": true,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.5,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.6,
+   "steer": 0,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.4,
+   "steer": -0.3,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.6,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  },
+  {
+   "dur": 0.3,
+   "steer": 0.2,
+   "gas": true,
+   "brake": false,
+   "drift": false,
+   "item": false
+  }
+ ],
+ "notes": [
+  {
+   "t": 1,
+   "lap": 0,
+   "text": "Step 1: I only tapped s=-0.3 for 1s with gas, expecting a slight nudge left toward the road center. Instead my nose swung 36 degrees left in one second and the road now sits 40 degrees to my right. I bumped Turbo Tim and Nitro. Even a small steer input at 300 speed overshoots a lot."
+  },
+  {
+   "t": 7.9,
+   "lap": 1,
+   "text": "Steps 2-7: Steering feels very twitchy at full speed. A 0.3s tap at s=-0.6 swung the nose 36 degrees in about a second, and a 0.8s steer right overcorrected to 26 degrees the other way. I ended at 93% left, almost off the road, and went from 4th to 6th. Expected: small inputs produce small turns."
+  },
+  {
+   "t": 7.9,
+   "lap": 1,
+   "text": "Glide gap: the glide ramp and gliding felt good. Tapping drift in the air gave TRICK DONE (boost on landing) and a boost ring event fired, which is a satisfying reward. The air trick is discoverable from the 'trick available' hint in the state line, though a beginner would not know what 'tap drift' does without being told."
+  }
+ ],
+ "steps": 11
+}

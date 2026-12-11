@@ -1,0 +1,8 @@
+Racer Pip (Penguin, light) in Zipper [speed 2, accel 5, handling 4, drift 4, weight 1] on Cloudtop Gardens (Floating islands linked by bridges and long glides.) at 50cc, 2 laps, 5 CPU racers.
+GO! The countdown is over.
+t=0.00s | Lap 1/2 | Place 4/6 | Item: none
+Speed 0 (your top speed 307) | Position across road: 40% right (edges at 100%) | Heading: straight of the road direction here (this changes on bends even when you don't steer) | Your nose is turning not at all
+Road ahead (direction vs your heading; where the road center is vs straight ahead) [road width 240u]:
+  100u: road straight, center 47u L | 200u: road 5° R, center 41u L | 350u: road 9° R, center 22u L | 500u: road 12° R, center dead ahead | 700u: road 14° R, center 52u R
+Course: nothing special within 900u
+Racers near you: Wobble (#1, bandit) 70u ahead, 40% left | Turbo Tim (#2, rumble) 70u ahead, 40% right | Nitro (#3, ribbit) 0u ahead, 40% left | Zoomer (#5, rumble) 70u behind, 40% left | Skid (#6, bao) 70u behind, 40% right
