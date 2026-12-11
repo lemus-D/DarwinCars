@@ -1,8 +1,8 @@
 import './style.css';
 import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, BOT_NAMES, CLASSES, DEFAULT_CC, classById, byId } from './shared/data.js';
 import { buildTrack } from './shared/track.js';
-import { PROTOCOL } from './shared/room.js';
-import { TICK, kartStats, makeKart, stepKart, botInput, trackEffects, collide } from './shared/physics.js';
+import { PROTOCOL, GP_POINTS, GP_MIN, GP_MAX } from './shared/room.js';
+import { TICK, kartStats, makeKart, stepKart, botInput, botTraffic, trackEffects, collide } from './shared/physics.js';
 import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.js';
 import { buildKeypad } from './ui/keypad.js';
 import { RaceClient } from './game/race.js';
@@ -36,7 +36,15 @@ const profile = {
   kart: valid(KARTS, saved.kart) ? saved.kart : KARTS[0].id,
   skin: valid(SKINS, saved.skin) ? saved.skin : pick(SKINS),
 };
-const course = { trackId: valid(TRACKS, saved.trackId) ? saved.trackId : TRACKS[0].id, laps: saved.laps || 3, cpus: saved.cpus ?? 5, cc: valid(CLASSES, saved.cc) ? saved.cc : DEFAULT_CC };
+const course = {
+  trackId: valid(TRACKS, saved.trackId) ? saved.trackId : TRACKS[0].id, laps: saved.laps || 3, cpus: saved.cpus ?? 5, cc: valid(CLASSES, saved.cc) ? saved.cc : DEFAULT_CC,
+  // Grand Prix: type 'gp' races every course in `cup`, in order, with points that carry over
+  type: saved.type === 'gp' ? 'gp' : 'single',
+  cup: Array.isArray(saved.cup) ? saved.cup.filter((id) => valid(TRACKS, id)).slice(0, GP_MAX) : TRACKS.slice(0, 4).map((t) => t.id),
+};
+const isGp = () => course.type === 'gp';
+// the settings the host sends the room (a cup of fewer than 2 courses is just a single race)
+const configMsg = () => ({ t: 'config', trackId: course.trackId, laps: course.laps, cc: course.cc, cup: isGp() && course.cup.length >= GP_MIN ? course.cup : null });
 const save = () => localStorage.setItem('darwincars.profile', JSON.stringify({ ...profile, ...course }));
 const displayName = () => profile.name.trim() || byId(CHARACTERS, profile.character).name;
 
@@ -167,6 +175,7 @@ function stepAttract(dt, time) {
   while (A.acc >= TICK) {
     A.acc -= TICK; A.t += TICK;
     for (const k of A.karts) {
+      botTraffic(k, A.karts, A.track, TICK);
       const inp = botInput(k, A.track, A.t);
       inp.gas = inp.gas && Math.random() < k.ai.skill + 0.12;
       stepKart(k, inp, TICK, A.track);
@@ -402,24 +411,48 @@ function buildCourses() {
     b.className = 'course'; b.dataset.nav = ''; b.dataset.id = def.id;
     b.style.setProperty('--c', courseTint(def));
     const pins = [...zoneKinds(def)].map((k) => `<svg class="pin ${k}" viewBox="0 0 24 24"><title>${PIN_LABEL[k]}</title><use href="${PIN[k]}"/></svg>`).join('');
-    b.innerHTML = `<canvas></canvas><span>${def.name}</span><div class="pins">${pins}</div>`;
+    b.innerHTML = `<canvas></canvas><span>${def.name}</span><div class="pins">${pins}</div><b class="cup-n"></b>`;
     b.setAttribute('aria-label', def.name);
-    b.onclick = () => { course.trackId = def.id; save(); sfx.pick(); renderCourse(); };
+    b.onclick = () => {
+      course.trackId = def.id;
+      if (isGp()) {
+        // tap to add a course to the end of the cup, tap again to take it out
+        const i = course.cup.indexOf(def.id);
+        if (i >= 0) course.cup.splice(i, 1);
+        else if (course.cup.length < GP_MAX) course.cup.push(def.id);
+        else { buzz(true); toast(`A cup has up to ${GP_MAX} races`); }
+      }
+      save(); sfx.pick(); renderCourse();
+    };
     box.appendChild(b);
   }
 }
 function renderCourse() {
-  const def = byId(TRACKS, course.trackId);
+  const def = byId(TRACKS, course.trackId), gp = isGp();
+  $('#screen-course').classList.toggle('gp', gp);
+  $$('#race-type .rt').forEach((b) => { const on = b.dataset.type === course.type; b.classList.toggle('sel', on); b.setAttribute('aria-checked', on); });
   $$('#courses .course').forEach((b) => {
-    b.classList.toggle('sel', b.dataset.id === course.trackId);
+    const n = course.cup.indexOf(b.dataset.id);
+    b.classList.toggle('sel', !gp && b.dataset.id === course.trackId);
+    b.classList.toggle('in-cup', gp && n >= 0);
+    b.querySelector('.cup-n').textContent = gp && n >= 0 ? n + 1 : '';
     requestAnimationFrame(() => drawCourse(b.querySelector('canvas'), b.dataset.id, { pad: 1.18, line: false }));
   });
-  $('#course-name').textContent = def.name;
-  $('#course-blurb').textContent = def.blurb;
-  const kinds = [...zoneKinds(def)];
-  $('#course-badges').innerHTML = kinds.length
-    ? kinds.map((k) => `<span class="badge ${k}"><svg viewBox="0 0 24 24"><use href="${PIN[k]}"/></svg>${PIN_LABEL[k]}</span>`).join('')
-    : '<span class="badge plain">Classic road</span>';
+  if (gp) {
+    const n = course.cup.length;
+    $('#course-name').textContent = n ? `Grand Prix · ${n} race${n > 1 ? 's' : ''}` : 'Grand Prix';
+    $('#course-blurb').textContent = n < GP_MIN
+      ? `Tap at least ${GP_MIN} courses, in the order you want to race them.`
+      : `Points carry over: ${GP_POINTS.join(', ')}. The cup leader starts each race at the back.`;
+    $('#course-badges').innerHTML = course.cup.map((id, i) => `<span class="badge cup"><i>${i + 1}</i>${esc(byId(TRACKS, id).name)}</span>`).join('') || '<span class="badge plain">No courses yet</span>';
+  } else {
+    $('#course-name').textContent = def.name;
+    $('#course-blurb').textContent = def.blurb;
+    const kinds = [...zoneKinds(def)];
+    $('#course-badges').innerHTML = kinds.length
+      ? kinds.map((k) => `<span class="badge ${k}"><svg viewBox="0 0 24 24"><use href="${PIN[k]}"/></svg>${PIN_LABEL[k]}</span>`).join('')
+      : '<span class="badge plain">Classic road</span>';
+  }
   $('#course-map').style.setProperty('--c', courseTint(def));
   requestAnimationFrame(() => drawCourse($('#course-map'), def.id, { pad: 1.08 }));
   const cls = classById(course.cc);
@@ -431,8 +464,20 @@ function renderCourse() {
     if (el.textContent !== String(v)) { el.textContent = v; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
   }
   $('#cpu-minus').parentElement.style.display = S.courseMode === 'lobby' ? 'none' : '';
-  setLabel($('#course-ok'), { solo: 'Race!', host: 'Open room', lobby: 'Done' }[S.courseMode]);
+  const short = gp && course.cup.length < GP_MIN;
+  $('#course-ok').disabled = short;
+  setLabel($('#course-ok'), { solo: gp ? 'Start Grand Prix' : 'Race!', host: 'Open room', lobby: S.mode === 'solo' ? (gp ? 'Start Grand Prix' : 'Race!') : 'Done' }[S.courseMode]);
+  if (focused && !isVisible(focused)) focusFirst();
 }
+$$('#race-type .rt').forEach((b) => (b.onclick = () => {
+  if (course.type === b.dataset.type) return;
+  course.type = b.dataset.type;
+  // switching to a Grand Prix with an empty cup starts it from the course you were looking at
+  if (isGp() && !course.cup.length) course.cup = [course.trackId];
+  save(); sfx.move(); renderCourse();
+}));
+$('#cup-all').onclick = () => { course.cup = TRACKS.map((t) => t.id).slice(0, GP_MAX); save(); sfx.pick(); renderCourse(); };
+$('#cup-clear').onclick = () => { course.cup = []; save(); sfx.back(); renderCourse(); };
 const stepper = (id, key, min, max, d) => ($(id).onclick = () => {
   const v = Math.max(min, Math.min(max, course[key] + d));
   if (v !== course[key]) { course[key] = v; save(); sfx.move(); renderCourse(); }
@@ -449,7 +494,7 @@ $('#course-ok').onclick = () => {
   if (S.courseMode === 'solo') startSession('solo');
   else if (S.courseMode === 'host') startSession('host');
   else {
-    S.conn?.send({ t: 'config', trackId: course.trackId, laps: course.laps, cc: course.cc });
+    S.conn?.send(configMsg());
     if (S.mode === 'solo') S.conn?.send({ t: 'start' }); else show('lobby');
   }
 };
@@ -557,7 +602,7 @@ function onMessage(m) {
     case 'welcome':
       S.myId = m.id;
       if (S.mode !== 'guest') {
-        S.conn.send({ t: 'config', trackId: course.trackId, laps: course.laps, cc: course.cc });
+        S.conn.send(configMsg());
         for (let i = 0; i < course.cpus; i++) addBot();
       }
       if (S.mode === 'solo') S.conn.send({ t: 'start' });
@@ -580,7 +625,7 @@ function onMessage(m) {
     }
     case 'race-start': startRace(m); break;
     case 'snap': S.race?.client.onSnapshot(m, performance.now()); break;
-    case 'results': showResults(m.standings); break;
+    case 'results': showResults(m.standings, m.gp); break;
     case 'left': {
       const p = S.race?.client.players.get(m.id) || S.lobby?.players.find((q) => q.id === m.id);
       if (p) toast(`${p.name} left`);
@@ -609,7 +654,14 @@ $('#btn-share').onclick = async () => {
     if (e?.name !== 'AbortError') toast(url, 6000);
   }
 };
-$('#btn-course').onclick = () => { sfx.ok(); S.courseMode = 'lobby'; course.trackId = S.lobby.trackId; course.laps = S.lobby.laps; if (S.lobby.cc) course.cc = S.lobby.cc; show('course'); };
+$('#btn-course').onclick = () => {
+  sfx.ok(); S.courseMode = 'lobby';
+  const L = S.lobby;
+  course.trackId = L.trackId; course.laps = L.laps; if (L.cc) course.cc = L.cc;
+  course.type = L.gp ? 'gp' : 'single';
+  if (L.gp) course.cup = L.gp.tracks.slice();
+  show('course');
+};
 $('#lob-cpu-minus').onclick = () => { sfx.move(); S.conn?.send({ t: 'remove-bot' }); };
 $('#lob-cpu-plus').onclick = () => { sfx.move(); addBot(); };
 $('#btn-start').onclick = () => { sound.unlock(); sfx.ok(); S.conn?.send({ t: 'start' }); };
@@ -623,7 +675,10 @@ function renderLobby() {
   $('#code-card').style.display = S.code ? '' : 'none';
   $('#big-code').innerHTML = [...(S.code || '····')].map((c, i) => `<i style="animation-delay:${i * 60}ms">${esc(c)}</i>`).join('');
   $('#btn-share').style.display = isHost ? '' : 'none';
-  $('#course-chip').innerHTML = `<span>${esc(def.name)} · ${L.laps} lap${L.laps > 1 ? 's' : ''} · ${classById(L.cc).name}</span>`;
+  const where = L.gp
+    ? `Grand Prix · ${L.gp.started && !L.gp.done ? `race ${L.gp.round + 1} of ${L.gp.rounds}` : `${L.gp.rounds} races`}`
+    : esc(def.name);
+  $('#course-chip').innerHTML = `<span>${where} · ${L.laps} lap${L.laps > 1 ? 's' : ''} · ${classById(L.cc).name}</span>`;
   $('#host-tools').style.display = isHost ? '' : 'none';
   $('#btn-start').style.display = isHost ? '' : 'none';
   const humans = L.players.filter((p) => !p.isBot).length;
@@ -652,7 +707,8 @@ function startRace(m) {
   const track = getTrack(m.trackId);
   view.load(track);
   const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
-  S.race = { client, track, laps: m.laps, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false };
+  S.race = { client, track, laps: m.laps, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
+  S.results = null; clearTimeout(resTabTimer);
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
   setBanner('');
@@ -665,6 +721,7 @@ function startRace(m) {
   buildMinimap(track);
   sound.engineStart();
   sound.music(m.trackId);
+  if (m.gp) toast(`Grand Prix · race ${m.gp.round + 1} of ${m.gp.rounds} · ${byId(TRACKS, m.trackId).name}`, 3200);
   if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement && !/iPhone|iPad/.test(navigator.userAgent)) {
     document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.(innerHeight > innerWidth ? 'portrait' : 'landscape')).catch(() => {});
   }
@@ -675,6 +732,8 @@ function endRace() {
   sound.setPitch(1);
   if (!S.race) return;
   S.race = null;
+  S.results = null;
+  clearTimeout(resTabTimer);
   sound.engineStop();
   sound.music('menu');
   $('#results').classList.add('hidden');
@@ -877,15 +936,49 @@ function drawMinimap(karts) {
 }
 
 const crown = '<svg class="crown" viewBox="0 0 38 28" stroke="#4a2d5c" stroke-width="2.6" stroke-linejoin="round"><path d="M4 24 2 8l9 7 8-12 8 12 9-7-2 16z" fill="#ffe36e"/><circle cx="19" cy="17" r="2.4" fill="#ff8fc7" stroke-width="1.6"/></svg>';
-function showResults(standings) {
+let resTabTimer;
+function renderResultsList(tab) {
+  const Rs = S.results;
+  if (!Rs) return;
+  const cup = tab === 'cup' && Rs.gp;
+  $$('#res-tabs .rt').forEach((b) => { const on = b.dataset.tab === (cup ? 'cup' : 'race'); b.classList.toggle('sel', on); b.setAttribute('aria-selected', on); });
+  const gained = new Map((Rs.gp?.table || []).map((r) => [r.id, r.gained]));
+  const ol = $('#results-list');
+  ol.classList.toggle('cup', !!cup);
+  ol.innerHTML = cup
+    ? Rs.gp.table.map((r, i) => {
+      const move = r.prev ? r.prev - r.rank : 0;
+      return `<li class="${r.id === S.myId ? 'me' : ''}" style="animation-delay:${i * 60}ms">` +
+        `<span class="pl">${r.rank}${ordinal(r.rank)}</span><img alt="" src="${portrait(r.character)}"><span class="nm">${esc(r.name)}</span>` +
+        (move ? `<span class="mv ${move > 0 ? 'up' : 'down'}" title="${move > 0 ? 'Up' : 'Down'} ${Math.abs(move)}">${move > 0 ? '▲' : '▼'}${Math.abs(move)}</span>` : '') +
+        `<span class="gain">+${r.gained}</span><span class="pts">${r.points}<small>pts</small></span></li>`;
+    }).join('')
+    : Rs.standings.map((s, i) => `<li class="${s.id === S.myId ? 'me' : ''}" style="animation-delay:${i * 70}ms">` +
+      `<span class="pl">${s.place}${ordinal(s.place)}</span><img alt="" src="${portrait(s.character)}"><span class="nm">${esc(s.name)}</span>` +
+      `<span class="tm">${s.time == null ? 'DNF' : fmtTime(s.time)}</span>${Rs.gp ? `<span class="gain">+${gained.get(s.id) || 0}</span>` : ''}</li>`).join('');
+}
+$$('#res-tabs .rt').forEach((b) => (b.onclick = () => { clearTimeout(resTabTimer); sfx.move(); renderResultsList(b.dataset.tab); }));
+
+function showResults(standings, gp = null) {
   if (!S.race) return;
+  S.results = { standings, gp };
   const mine = standings.find((s) => s.id === S.myId);
-  $('#results-title').textContent = !mine ? 'Results' : mine.place === 1 ? 'You won!' : mine.place <= 3 ? 'Nice race!' : 'Good effort!';
-  $('#podium').innerHTML = standings.filter((s) => s.place <= 3).map((s) =>
-    `<div class="pod p${s.place}${s.id === S.myId ? ' me' : ''}">${s.place === 1 ? crown : ''}<img alt="" src="${portrait(s.character)}"><span class="pname">${esc(s.name)}</span><div class="block">${s.place}</div></div>`).join('');
-  $('#results-list').innerHTML = standings.map((s, i) => `<li class="${s.id === S.myId ? 'me' : ''}" style="animation-delay:${i * 70}ms">` +
-    `<span class="pl">${s.place}${ordinal(s.place)}</span><img alt="" src="${portrait(s.character)}"><span class="nm">${esc(s.name)}</span>` +
-    `<span class="tm">${s.time == null ? 'DNF' : fmtTime(s.time)}</span></li>`).join('');
+  const champ = gp?.done ? gp.table[0] : null, myRow = gp?.table.find((r) => r.id === S.myId);
+  $('#results-title').textContent = champ
+    ? (champ.id === S.myId ? 'Cup champion!' : myRow && myRow.rank <= 3 ? 'Cup podium!' : 'Cup complete')
+    : !mine ? 'Results' : mine.place === 1 ? 'You won!' : mine.place <= 3 ? 'Nice race!' : 'Good effort!';
+  $('#results-sub').textContent = !gp ? ''
+    : gp.done ? `${champ.name} wins the Grand Prix with ${champ.points} points`
+      : `Grand Prix · race ${gp.round + 1} of ${gp.rounds}${myRow ? ` · you're ${myRow.rank}${ordinal(myRow.rank)} on ${myRow.points} pts` : ''}`;
+  // the podium shows this race, or the cup's top three once the cup is over
+  const pod = champ ? gp.table.slice(0, 3).map((r) => ({ ...r, place: r.rank })) : standings.filter((s) => s.place <= 3);
+  $('#podium').innerHTML = pod.map((s) =>
+    `<div class="pod p${s.place}${s.id === S.myId ? ' me' : ''}">${s.place === 1 ? crown : ''}<img alt="" src="${portrait(s.character)}"><span class="pname">${esc(s.name)}</span><div class="block${champ ? ' pts' : ''}">${champ ? `${s.points}<small>pts</small>` : s.place}</div></div>`).join('');
+  $('#res-tabs').style.display = gp ? '' : 'none';
+  clearTimeout(resTabTimer);
+  renderResultsList(gp?.done ? 'cup' : 'race');
+  // mid-cup: show this race first, then slide over to the cup table
+  if (gp && !gp.done) resTabTimer = setTimeout(() => { if (S.results?.gp === gp) renderResultsList('cup'); }, 2600);
   $('#pause').classList.add('hidden');
   $('#results').classList.remove('hidden');
   updateResultsButtons();
@@ -902,9 +995,12 @@ function showResults(standings) {
 }
 function updateResultsButtons() {
   const isHost = S.lobby?.hostId === S.myId;
+  const gp = S.results?.gp;
   $('#results-host').style.display = isHost ? '' : 'none';
   $('#results-wait').style.display = isHost ? 'none' : '';
-  setLabel($('#btn-results-lobby'), S.mode === 'solo' ? 'Change course' : 'Back to lobby');
+  $('#results-wait').textContent = gp && !gp.done ? 'Waiting for the host to start the next race…' : 'Waiting for the host…';
+  setLabel($('#btn-again'), !gp ? 'Race again' : gp.done ? 'New Grand Prix' : `Next race (${gp.round + 2}/${gp.rounds})`);
+  setLabel($('#btn-results-lobby'), S.mode === 'solo' ? (gp && !gp.done ? 'End cup' : gp ? 'Change courses' : 'Change course') : 'Back to lobby');
 }
 $('#btn-again').onclick = () => { sfx.ok(); S.conn?.send({ t: 'start' }); };
 $('#btn-results-lobby').onclick = () => {

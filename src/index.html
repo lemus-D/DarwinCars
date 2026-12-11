@@ -25,6 +25,7 @@
       <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 3 3 10.500l7 3 3 7.500z"/><path d="m10 13.5 4-4"/></symbol>
       <symbol id="i-uturn" viewBox="0 0 24 24"><path d="M7 20V9.500a4.5 4.5 0 0 1 9 0V17"/><path d="m12.5 13.5 3.5 3.5 3.5-3.500"/></symbol>
       <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5 7.5 12l7 7"/></symbol>
+      <symbol id="i-cup" viewBox="0 0 24 24"><path d="M7 4h10v4.500a5 5 0 0 1-10 0z"/><path d="M7 6H4.500a2.5 2.5 0 0 0 2.700 3.400M17 6h2.500a2.5 2.5 0 0 1-2.700 3.400"/><path d="M12 13.5V17"/><path d="M8.5 20h7l-1-3h-5z"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.600l-1 1"/><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.600l1-1"/></symbol>
     </defs>
   </svg>
@@ -114,10 +115,15 @@
     <div class="course-layout">
       <div class="courses" id="courses"></div>
       <div class="course-detail">
+        <div class="race-type" id="race-type" role="radiogroup" aria-label="Race type">
+          <button class="rt" data-nav data-type="single" role="radio">Single race</button>
+          <button class="rt" data-nav data-type="gp" role="radio"><svg class="ico" viewBox="0 0 24 24"><use href="#i-cup"/></svg>Grand Prix</button>
+        </div>
         <canvas id="course-map"></canvas>
         <div class="course-name" id="course-name"></div>
         <div class="badges" id="course-badges"></div>
         <p class="course-blurb" id="course-blurb"></p>
+        <div class="cup-tools" id="cup-tools"><button class="btn" data-nav id="cup-all">All courses</button><button class="btn ghost" data-nav id="cup-clear">Clear</button></div>
         <div class="steppers">
           <div class="stepper"><span>Laps</span><button class="step" data-nav id="laps-minus" aria-label="Fewer laps">−</button><b id="laps">3</b><button class="step" data-nav id="laps-plus" aria-label="More laps">+</button></div>
           <div class="stepper"><span>CPU racers</span><button class="step" data-nav id="cpu-minus" aria-label="Fewer CPU racers">−</button><b id="cpus">5</b><button class="step" data-nav id="cpu-plus" aria-label="More CPU racers">+</button></div>
@@ -190,6 +196,8 @@
           <li>Drive through <b>? boxes</b> for items. Racers further back get better ones.</li>
           <li>Rivers turn your kart into a boat. Ramps launch you into a long glide: steer to line up your landing.</li>
           <li>Pick a class on the course screen: 50cc is relaxed, 200cc is fast with sharp CPU racers.</li>
+          <li><b>Grand Prix:</b> pick two or more courses in order. Points carry over (15 for a win, then 12, 10, 8, 6, 4, 2, 1), and the cup leader starts at the back of the next race.</li>
+          <li>Small pads on the inside of some bends reward a tight line: a quick way past the pack.</li>
           <li>Yellow arrow pads give a free boost.</li>
           <li>Grass slows you down, and cutting corners doesn’t count toward your lap.</li>
           <li>On iPhone, Share → <b>Add to Home Screen</b> plays full screen.</li>
@@ -240,6 +248,7 @@
       <div class="panel results-panel">
         <div class="res-left">
           <h2 id="results-title">Results</h2>
+          <p class="res-sub" id="results-sub"></p>
           <div class="podium" id="podium"></div>
           <div class="row" id="results-host">
             <button class="btn primary" data-nav id="btn-again">Race again</button>
@@ -248,7 +257,13 @@
           </div>
           <p class="status" id="results-wait">Waiting for the host…</p>
         </div>
-        <ol id="results-list"></ol>
+        <div class="res-right">
+          <div class="res-tabs" id="res-tabs" role="tablist">
+            <button class="rt" data-nav data-tab="race" role="tab">This race</button>
+            <button class="rt" data-nav data-tab="cup" role="tab"><svg class="ico" viewBox="0 0 24 24"><use href="#i-cup"/></svg>Cup standings</button>
+          </div>
+          <ol id="results-list"></ol>
+        </div>
       </div>
     </div>
   </section>

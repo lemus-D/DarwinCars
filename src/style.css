@@ -615,7 +615,38 @@ body.deep .shade::after { opacity: 1; }
 }
 .pod.p1 { --c: var(--lemon); --h: 92px; } .pod.p2 { --c: var(--sky); --h: 66px; } .pod.p3 { --c: var(--peach); --h: 48px; }
 .pod.me .pname { background: var(--pink); border: 2px solid var(--ink); border-radius: 999px; padding: 0 10px; }
-#results-list { list-style: none; margin: 0; padding: 4px 4px 6px 2px; display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; grid-column: 2; grid-row: 1; }
+#results-list { list-style: none; margin: 0; padding: 4px 4px 6px 2px; display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; }
+.res-right { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: 78vh; }
+.res-right #results-list { max-height: none; min-height: 0; flex: 1; }
+.res-sub { margin: -6px 0 0; text-align: center; font: 600 16px/1.25 var(--display); color: var(--ink-2); }
+.res-sub:empty { display: none; }
+#results-list .gain { flex: none; min-width: 40px; text-align: center; padding: 0 7px 1px; border-radius: 999px; border: 2px solid var(--ink); background: var(--mint-t); font: 600 14px/1.5 var(--display); font-variant-numeric: tabular-nums; }
+#results-list .tm + .gain { margin-left: 8px; }
+#results-list.cup .gain { margin-left: auto; background: var(--white); color: var(--ink-2); }
+#results-list .pts { flex: none; min-width: 58px; text-align: right; font: 700 22px/1 var(--display); font-variant-numeric: tabular-nums; }
+#results-list .pts small { font-size: 12px; margin-left: 2px; color: var(--ink-2); }
+#results-list .mv { flex: none; font: 700 13px var(--display); padding: 0 3px; }
+#results-list .mv.up { color: #2f9e79; } #results-list .mv.down { color: #d0567f; }
+.pod .block.pts { display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 26px; }
+.pod .block small { font-size: 12px; }
+/* segmented switch: race type on the course screen, race / cup tabs on the results */
+.race-type, .res-tabs { display: flex; gap: 0; border: 3px solid var(--ink); border-radius: 999px; background: var(--cream); padding: 3px; box-shadow: 0 3px 0 var(--ink); flex: none; }
+.rt { flex: 1; border: 0; background: none; border-radius: 999px; padding: 5px 12px 6px; font: 600 15px/1.2 var(--display); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; }
+.rt.sel { background: var(--accent); box-shadow: inset 0 -3px 0 rgba(74, 45, 92, .25); }
+.rt.focus { box-shadow: 0 0 0 3px var(--lemon); }
+.res-tabs { --accent: var(--lemon); }
+/* Grand Prix course picking: numbered tiles in race order */
+.course .cup-n { position: absolute; top: 6px; left: 6px; width: 28px; height: 28px; display: none; place-items: center; border-radius: 50%; border: 2.5px solid var(--ink); background: var(--lemon); font: 700 16px/1 var(--display); animation: bump .3s var(--bounce); }
+.course.in-cup { box-shadow: var(--lift), 0 0 0 4px var(--white), 0 0 0 7px var(--accent); }
+.course.in-cup .cup-n { display: grid; }
+#screen-course.gp .course:not(.in-cup) canvas { opacity: .55; }
+.badge.cup { --c: var(--lemon-t); padding-left: 3px; }
+.badge.cup i { font-style: normal; width: 19px; height: 19px; display: grid; place-items: center; border-radius: 50%; background: var(--lemon); border: 2px solid var(--ink); font-size: 12px; }
+.cup-tools { display: none; gap: 8px; }
+#screen-course.gp .cup-tools { display: flex; }
+.cup-tools .btn { font-size: 15px; min-height: 36px; padding: 4px 14px 5px; }
+#screen-course.gp #course-map { display: none; }
+#course-ok:disabled { opacity: .45; box-shadow: none; transform: translateY(4px); cursor: default; }
 #results-list li {
   display: flex; align-items: center; gap: 10px; border: 3px solid var(--ink); border-radius: 999px; background: var(--cream); padding: 0 16px 0 5px;
   animation: slide-in .4s var(--bounce) backwards;
@@ -751,7 +782,7 @@ body.deep .shade::after { opacity: 1; }
   /* results: one column, standings under the podium, buttons last */
   .results-panel { display: flex; flex-direction: column; width: 100%; }
   .res-left { display: contents; }
-  #results-list { order: 3; max-height: 30vh; } .results-panel .row { order: 4; } #results-wait { order: 5; }
+  .res-right { order: 3; max-height: 36vh; } #results-list { max-height: 30vh; } .results-panel .row { order: 4; } #results-wait { order: 5; }
   /* letter pad sits low, where thumbs are; keys get taller and thinner-edged to fit ten across */
   .touch .join-layout { justify-content: flex-end; padding-bottom: 18px; }
   .key-row { gap: 4px; } .key { height: 50px; border-width: 2.5px; border-radius: 11px; font-size: 20px; }

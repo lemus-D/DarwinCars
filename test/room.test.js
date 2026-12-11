@@ -341,3 +341,68 @@ test('a boost on the grass is a little slower than on the road, and a drift rele
   assert.equal(k.drifting, false);
   assert.ok(k.boost > 0, 'mini-turbo pays out on the grass too');
 });
+
+// ---------------------------------------------------------------- Grand Prix
+// Ann races with two bots and doesn't steer, so she finishes last (DNF) every race.
+function gpRace(room, run) {
+  room.onMessage('a', JSON.stringify({ t: 'start' }));
+  room.stopLoop();
+  for (let s = 0; s < 140 / TICK && room.phase !== 'results'; s++) room.step();
+}
+
+test('grand prix: points carry over, the leader starts at the back, and the cup ends after the last course', () => {
+  const { room, join, last, inbox } = harness();
+  join('a', 'Ann');
+  send(room, 'a', { t: 'add-bot', name: 'Zoomer', character: 'pip', skin: 'ocean' });
+  send(room, 'a', { t: 'add-bot', name: 'Skid', character: 'mochi', skin: 'lime' });
+  send(room, 'a', { t: 'config', laps: 1, cup: ['canyon', 'meadow', 'nope', 'neon'] });
+  assert.deepEqual(room.cup, ['canyon', 'meadow', 'neon'], 'unknown courses are dropped');
+  assert.equal(last('a', 'lobby').gp.rounds, 3);
+
+  gpRace(room);
+  let res = last('a', 'results');
+  assert.equal(res.gp.round, 0);
+  assert.equal(res.gp.done, false);
+  const t1 = new Map(res.gp.table.map((r) => [r.id, r.points]));
+  const winner = res.standings[0];
+  assert.equal(t1.get(winner.id), 15, 'race winner scores 15');
+  assert.equal(t1.get(room.clients.get('a')), 0, 'a DNF scores nothing');
+
+  inbox.a.length = 0;
+  gpRace(room);
+  const start = last('a', 'race-start');
+  assert.equal(start.trackId, 'meadow', 'second race runs the second course');
+  assert.equal(start.grid.at(-1).id, res.gp.table[0].id, 'cup leader starts last');
+  res = last('a', 'results');
+  const t2 = new Map(res.gp.table.map((r) => [r.id, r.points]));
+  for (const [id, p] of t1) assert.ok(t2.get(id) >= p, 'points only go up');
+  assert.equal(res.gp.table.reduce((s, r) => s + r.points, 0), (15 + 12) * 2, 'two races of points for two finishers');
+
+  gpRace(room);
+  res = last('a', 'results');
+  assert.equal(res.gp.done, true, 'cup is over after the third course');
+  assert.equal(res.gp.round, 2);
+
+  // the next start opens a new cup from zero, on the first course
+  gpRace(room);
+  assert.equal(last('a', 'race-start').trackId, 'canyon');
+  assert.equal(last('a', 'results').gp.round, 0);
+});
+
+test('grand prix: guests cannot set the cup, one course is a single race, going to the lobby ends the cup', () => {
+  const { room, join } = harness();
+  join('a', 'Host'); join('b', 'Guest');
+  send(room, 'b', { t: 'config', cup: ['canyon', 'meadow'] });
+  assert.equal(room.cup, null);
+  send(room, 'a', { t: 'config', cup: ['canyon'] });
+  assert.equal(room.cup, null, 'one course is not a cup');
+  send(room, 'a', { t: 'config', cup: ['canyon', 'meadow'] });
+  send(room, 'a', { t: 'add-bot' });
+  send(room, 'a', { t: 'config', laps: 1, cup: ['canyon', 'meadow'] });
+  gpRace(room);
+  assert.equal(room.gp.round, 0);
+  send(room, 'a', { t: 'to-lobby' });
+  assert.equal(room.gp, null);
+  send(room, 'a', { t: 'config', cup: null });
+  assert.equal(room.cup, null, 'back to single races');
+});

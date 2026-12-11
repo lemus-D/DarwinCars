@@ -5,9 +5,9 @@
 // finishes, spawning items you don't have) impossible for guests.
 import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './data.js';
 import { buildTrack, glideHeight } from './track.js';
-import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, trackEffects, collide } from './physics.js';
+import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
@@ -24,9 +24,16 @@ const SPIN_TIME = 0.8; // seconds a hit spins you out
 const OIL_LIFE = 20; // seconds an oil slick stays on the road (less than a lap, so it doesn't pile up)
 const BOMB_RADIUS = 100;
 const BOMB_FUSE = 0.55; // seconds on the ground before it goes off
-// slipstream: tuck in behind a racer (on the road or in the air) to charge a boost
-const DRAFT_TIME = 1.1;
-const DRAFT_RANGE = 190;
+// slipstream: tuck in behind a racer (on the road or in the air) to charge a boost.
+// Generous on purpose: following a racer should usually end in a pass, not a queue.
+const DRAFT_TIME = 0.8;
+const DRAFT_RANGE = 250;
+const DRAFT_SIDE = 46;
+const DRAFT_BOOST = 1.0;
+// Grand Prix: points by finishing place (8 racers max). A racer who doesn't finish scores nothing.
+export const GP_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
+export const GP_MIN = 2;
+export const GP_MAX = 8;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -52,6 +59,8 @@ export class Room {
     this.trackId = TRACKS[0].id;
     this.laps = 3;
     this.cc = DEFAULT_CC;
+    this.cup = null; // Grand Prix course list (2+ track ids), or null for a single race
+    this.gp = null; // the Grand Prix in progress: { tracks, round, points: Map(id -> pts), last: Map(id -> place), done }
     this.nextId = 1;
     this.race = null;
     this.timer = null;
@@ -87,6 +96,12 @@ export class Room {
         if (validId(TRACKS, m.trackId)) this.trackId = m.trackId;
         if (Number.isInteger(m.laps)) this.laps = Math.max(1, Math.min(5, m.laps));
         if (CLASSES.some((c) => c.id === m.cc)) this.cc = m.cc;
+        if (m.cup !== undefined) {
+          const cup = Array.isArray(m.cup) ? m.cup.filter((id) => validId(TRACKS, id)).slice(0, GP_MAX) : [];
+          this.cup = cup.length >= GP_MIN ? cup : null;
+          if (this.cup) this.trackId = this.cup[0];
+        }
+        this.gp = null; // any settings change starts a fresh cup
         return this.sendLobby();
       case 'add-bot': {
         if (!isHost || !this.idle() || this.players.size >= MAX_PLAYERS) return;
@@ -99,7 +114,11 @@ export class Room {
       case 'remove-bot': {
         if (!isHost || !this.idle()) return;
         const bots = [...this.players.values()].filter((p) => p.isBot);
-        if (bots.length) this.players.delete(bots[bots.length - 1].id);
+        if (bots.length) {
+          const id = bots[bots.length - 1].id;
+          this.players.delete(id);
+          if (this.gp) { this.gp.points.delete(id); this.gp.last.delete(id); }
+        }
         return this.sendLobby();
       }
       case 'start':
@@ -108,6 +127,7 @@ export class Room {
       case 'to-lobby':
         if (!isHost || this.phase !== 'results') return;
         this.phase = 'lobby';
+        this.gp = null;
         return this.sendLobby();
     }
   }
@@ -117,6 +137,7 @@ export class Room {
     this.clients.delete(clientId);
     if (!pid) return;
     this.players.delete(pid);
+    if (this.gp) { this.gp.points.delete(pid); this.gp.last.delete(pid); }
     if (this.race) {
       this.race.karts.delete(pid);
       this.race.order = this.race.order.filter((id) => id !== pid);
@@ -170,9 +191,25 @@ export class Room {
     return { id: p.id, name: p.name, character: p.character, kart: p.kart, skin: p.skin, isBot: p.isBot };
   }
 
+  /** What clients need to show the Grand Prix: the course list and which race is next / running. */
+  gpInfo() {
+    if (!this.cup) return null;
+    const g = this.gp;
+    return { tracks: this.cup, round: g ? g.round : 0, rounds: this.cup.length, started: !!g, done: !!g?.done };
+  }
+
+  /** Cup standings, best first: points, then the better place in the latest race. */
+  gpTable() {
+    const g = this.gp;
+    return [...this.players.values()].map((p) => ({
+      id: p.id, name: p.name, character: p.character, kart: p.kart, skin: p.skin, isBot: p.isBot,
+      points: g.points.get(p.id) || 0, gained: g.gained?.get(p.id) || 0, last: g.last.get(p.id) || 99, prev: g.prevRank?.get(p.id) || 0,
+    })).sort((a, b) => b.points - a.points || a.last - b.last).map((r, i) => ({ ...r, rank: i + 1 }));
+  }
+
   sendLobby() {
     this.broadcast({
-      t: 'lobby', hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps, cc: this.cc,
+      t: 'lobby', hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps, cc: this.cc, gp: this.gpInfo(),
       players: [...this.players.values()].map((p) => this.publicPlayer(p)),
     });
   }
@@ -181,9 +218,22 @@ export class Room {
   track(id) { return (this.trackCache[id] ||= buildTrack(byId(TRACKS, id))); }
 
   startRace() {
+    // Grand Prix: the first 'start' opens the cup; each 'start' after a cup race runs the next course;
+    // after the last course the next 'start' opens a new cup
+    if (this.cup) {
+      const g = this.gp;
+      if (!g || g.done) this.gp = { tracks: this.cup.slice(), round: 0, points: new Map(), last: new Map(), done: false };
+      else if (this.phase === 'results') g.round++;
+      this.trackId = this.gp.tracks[this.gp.round];
+    } else this.gp = null;
     const track = this.track(this.trackId);
-    const order = [...this.players.keys()];
+    let order = [...this.players.keys()];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    // later cup races line up in reverse cup order: the leader starts at the back and has to pass to win
+    if (this.gp && this.gp.round > 0) {
+      const rank = new Map(this.gpTable().map((r) => [r.id, r.rank]));
+      order = order.sort((a, b) => (rank.get(b) || 99) - (rank.get(a) || 99));
+    }
     const karts = new Map();
     order.forEach((id, slot) => {
       const p = this.players.get(id);
@@ -203,7 +253,7 @@ export class Room {
     };
     this.phase = 'countdown';
     this.broadcast({
-      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN,
+      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, gp: this.gpInfo(),
       grid: order.map((id) => this.publicPlayer(this.players.get(id))),
     });
     this.sendLobby();
@@ -269,6 +319,7 @@ export class Room {
           const over = Math.sign(gap) * Math.max(0, Math.abs(gap) - 12) / 48;
           k.ai.rubber = 1 + k.ai.rubberMax * clamp(over, -1, 1);
         } else k.ai.rubber = 1;
+        if (k.isBot) botTraffic(k, R.karts.values(), track, TICK);
         inp = botInput(k, track, t);
       }
       const ev = stepKart(k, inp, TICK, track);
@@ -556,12 +607,12 @@ export class Room {
       const behind = list.some((o) => {
         if (o === k || o.spin > 0 || Math.abs((o.z || 0) - (k.z || 0)) > 40) return false;
         const dx = o.x - k.x, dy = o.y - k.y, f = dx * ca + dy * sa, side = Math.abs(-dx * sa + dy * ca);
-        return f > 45 && f < DRAFT_RANGE && side < 34;
+        return f > 45 && f < DRAFT_RANGE && side < DRAFT_SIDE;
       });
       if (!behind) { k.draft = Math.max(0, k.draft - TICK * 2); continue; }
       k.draft += TICK;
       if (k.draft >= DRAFT_TIME) {
-        k.draft = 0; k.boost = Math.max(k.boost, 0.8);
+        k.draft = 0; k.boost = Math.max(k.boost, DRAFT_BOOST);
         this.race.events.push({ e: 'draft', id: k.id });
       }
     }
@@ -629,7 +680,22 @@ export class Room {
     });
     this.phase = 'results';
     this.stopLoop();
-    this.broadcast({ t: 'results', standings });
+    let gp = null;
+    if (this.gp) {
+      const g = this.gp;
+      g.prevRank = new Map(g.round > 0 ? this.gpTable().map((r) => [r.id, r.rank]) : []);
+      g.gained = new Map();
+      for (const s of standings) {
+        if (!this.players.has(s.id)) continue;
+        const pts = s.time == null ? 0 : GP_POINTS[s.place - 1] || 0;
+        g.gained.set(s.id, pts);
+        g.points.set(s.id, (g.points.get(s.id) || 0) + pts);
+        g.last.set(s.id, s.place);
+      }
+      g.done = g.round >= g.tracks.length - 1;
+      gp = { ...this.gpInfo(), table: this.gpTable() };
+    }
+    this.broadcast({ t: 'results', standings, gp });
     this.sendLobby();
   }
 

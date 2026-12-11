@@ -154,7 +154,23 @@ export function buildTrack(def) {
     }
     return p;
   };
-  track.boostPads = (def.boostPads || []).map((f) => place(f, 0));
+  // A pad is a lap fraction (full-width pad across the middle) or [fraction, side]: a narrow pad on one
+  // side of the road. side 'in' / 'out' puts it on the inside / outside of the bend there, so the fast line
+  // is a choice (a tight inside line, or a wide one) instead of one queue everyone follows.
+  track.bendAt = (i) => {
+    const d = tangents[(i + 25) % N] - tangents[(i - 5 + N) % N];
+    return Math.atan2(Math.sin(d), Math.cos(d)); // + = bends left
+  };
+  track.boostPads = (def.boostPads || []).map((e) => {
+    if (!Array.isArray(e)) return { ...place(e, 0), w: 0.42 };
+    const [f, side] = e;
+    let lat = side;
+    if (side === 'in' || side === 'out') {
+      const s = Math.sign(track.bendAt(Math.round(f * N) % N)) || 1;
+      lat = (side === 'in' ? s : -s) * 0.56;
+    }
+    return { ...place(f, lat), w: 0.26 };
+  });
   // boost rings hanging in each glide gap, staggered left and right: steer through them to pull ahead
   track.glideRings = [];
   zones.filter((z) => z.kind === 'glide').forEach((z, zi) => {

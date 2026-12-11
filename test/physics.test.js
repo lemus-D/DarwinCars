@@ -296,3 +296,26 @@ test('holding a neutral drift turns a moderate arc, not a spin', () => {
   const deg = ((k.angle - a0) * 180) / Math.PI;
   assert.ok(deg > 25 && deg < 80, `neutral drift turned ${deg.toFixed(0)} degrees in 1 s`);
 });
+
+test('side boost pads sit on the inside of their bend, and only boost karts that drive over them', async () => {
+  const { TRACKS } = await import('../src/shared/data.js');
+  const { buildTrack } = await import('../src/shared/track.js');
+  let side = 0;
+  for (const def of TRACKS) {
+    const t = buildTrack(def);
+    def.boostPads.forEach((e, i) => {
+      if (!Array.isArray(e)) return;
+      side++;
+      const p = t.boostPads[i];
+      const lat = (-(p.x - t.pts[p.idx][0]) * Math.sin(t.tangents[p.idx]) + (p.y - t.pts[p.idx][1]) * Math.cos(t.tangents[p.idx])) / t.half;
+      assert.ok(Math.abs(lat) > 0.4 && Math.abs(lat) < 0.7, `${def.id} pad ${i} is off to one side`);
+      if (e[1] === 'in') assert.equal(Math.sign(lat), Math.sign(t.bendAt(Math.round(e[0] * t.N) % t.N)), `${def.id} pad ${i} is on the inside`);
+      const on = makeKart({ id: 'x', character: 'pip', kart: 'buggy', x: p.x, y: p.y, angle: p.angle, idx: p.idx });
+      assert.equal(trackEffects(on, t), 'pad');
+      const across = t.at(p.idx / t.N, -Math.sign(lat) * 0.56);
+      const off = makeKart({ id: 'y', character: 'pip', kart: 'buggy', x: across.x, y: across.y, angle: p.angle, idx: p.idx });
+      assert.notEqual(trackEffects(off, t), 'pad', 'the other side of the road gets nothing');
+    });
+  }
+  assert.ok(side >= 6);
+});

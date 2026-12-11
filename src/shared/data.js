@@ -64,6 +64,9 @@ export const ITEMS = {
 
 // ---------------------------------------------------------------- COURSES
 // Gameplay geometry (points, width, pads, item rows, zones) belongs to the physics builder.
+// width: road width. Roads are wide enough for three karts side by side, so there is room to pass.
+// boostPads: lap fractions for full-width pads; [fraction, 'in' | 'out'] puts a narrow pad on the inside
+//   (or outside) of the bend there, which rewards a different line than the racing line.
 // zones: fractions of the lap where the kart transforms.
 //   water: [[from, to], ...]  the road becomes a river; karts turn into boats
 //   glide: [[from, to], ...]  a ramp at `from` launches karts over a gap; they glide and land at `to`
@@ -74,36 +77,36 @@ const S = (pts) => pts.map(([x, y]) => [Math.round(x * TRACK_SCALE), Math.round(
 export const TRACKS = [
   {
     id: 'meadow', name: 'Sunny Meadow', blurb: 'Wide and friendly, with a creek crossing. Great first race.',
-    width: 250, grip: 10,
+    width: 290, grip: 10,
     points: S([[0, 0], [920, -140], [1720, 70], [2470, -110], [3050, 340], [3200, 1000], [3150, 1700], [2700, 2050], [2150, 1800], [1850, 1250], [1350, 1150], [1100, 1600], [1500, 2150], [1250, 2700], [460, 2550], [-110, 2800], [-690, 2300], [-520, 1600], [-850, 1050], [-560, 520], [-420, 150]]),
-    boostPads: [0.1, 0.38, 0.58, 0.86],
+    boostPads: [0.1, 0.38, 0.58, 0.86, [0.74, 'in'], [0.897, 'in']],
     itemRows: [0.17, 0.33, 0.5, 0.7, 0.93],
     zones: { water: [[0.53, 0.63]], glide: [[0.205, 0.285]] },
     theme: { bg: '#a9e49c', road: '#a39db8', roadLine: '#fff8fc', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
   {
     id: 'canyon', name: 'Dusty Canyon', blurb: 'Twisty desert switchbacks and a big jump over the gorge.',
-    width: 220, grip: 9,
+    width: 265, grip: 9,
     points: S([[0, 0], [920, -170], [1720, 170], [2240, -290], [3050, -230], [3510, 340], [3300, 900], [2650, 1000], [2200, 820], [1750, 1100], [1950, 1550], [2550, 1700], [2900, 2200], [2420, 2700], [1720, 2620], [1100, 2900], [500, 2500], [400, 1850], [-50, 1500], [-500, 1650], [-850, 1100], [-520, 420]]),
-    boostPads: [0.06, 0.3, 0.52, 0.8],
+    boostPads: [0.06, 0.3, 0.52, 0.8, [0.125, 'in'], [0.552, 'in'], [0.861, 'in']],
     itemRows: [0.15, 0.28, 0.45, 0.64, 0.88],
     zones: { water: [], glide: [[0.355, 0.43], [0.69, 0.76]] },
     theme: { bg: '#f5d2a2', road: '#c4a08a', roadLine: '#fff8ec', curbA: '#ffa27c', curbB: '#fff8fc' },
   },
   {
     id: 'frosty', name: 'Frosty Peaks', blurb: 'Slippery ice and a ski-jump glide. Drift early!',
-    width: 230, grip: 4.5,
+    width: 270, grip: 4.5,
     points: S([[0, 0], [1040, 0], [1720, -460], [2530, -460], [3100, 0], [2700, 600], [3000, 1150], [3400, 1600], [2900, 2200], [2240, 2150], [1700, 1900], [1440, 1350], [1000, 1150], [600, 1450], [460, 2000], [-170, 2050], [-450, 1450], [-700, 900], [-520, 350]]),
-    boostPads: [0.14, 0.45, 0.66],
+    boostPads: [0.14, 0.45, 0.66, [0.269, 'in'], [0.753, 'in']],
     itemRows: [0.22, 0.38, 0.55, 0.72, 0.9],
     zones: { water: [], glide: [[0.035, 0.12], [0.6, 0.67]] },
     theme: { bg: '#f4f9ff', road: '#bccbe8', roadLine: '#ffffff', curbA: '#8fd3ff', curbB: '#ffffff' },
   },
   {
     id: 'neon', name: 'Neon City', blurb: 'Night circuit through glowing streets.',
-    width: 230, grip: 10,
+    width: 275, grip: 10,
     points: S([[0, 0], [1260, 0], [2180, 0], [2470, 290], [2470, 860], [2180, 1150], [1550, 1150], [1260, 1440], [1260, 1900], [1550, 2180], [2180, 2180], [2600, 2470], [2470, 2900], [1700, 3050], [1150, 2760], [630, 2470], [630, 1900], [230, 1610], [-400, 1610], [-630, 1260], [-900, 800], [-630, 340]]),
-    boostPads: [0.05, 0.4, 0.72],
+    boostPads: [0.05, 0.4, 0.72, [0.516, 'in'], [0.834, 'in']],
     itemRows: [0.18, 0.36, 0.52, 0.68, 0.86],
     zones: { water: [], glide: [[0.07, 0.135]] },
     theme: { bg: '#352e66', road: '#4a4380', roadLine: '#ffa8dc', curbA: '#8fe9ff', curbB: '#ff9fd6' },
@@ -111,18 +114,18 @@ export const TRACKS = [
   },
   {
     id: 'lagoon', name: 'Coral Lagoon', blurb: 'Beaches, boardwalks and a long splash through the lagoon.',
-    width: 250, grip: 9,
+    width: 290, grip: 9,
     points: S([[0, 0], [1150, 0], [2180, 170], [2760, 690], [2640, 1380], [1950, 1670], [2180, 2300], [1900, 2900], [1100, 3000], [800, 2470], [1040, 1840], [460, 1440], [-340, 1720], [-900, 1500], [-1000, 900], [-580, 400]]),
-    boostPads: [0.1, 0.35, 0.7],
+    boostPads: [0.1, 0.35, 0.7, [0.305, 'in'], [0.371, 'in']],
     itemRows: [0.2, 0.33, 0.43, 0.66, 0.78, 0.92],
     zones: { water: [[0.09, 0.24], [0.46, 0.6]], glide: [[0.8, 0.865]] },
     theme: { bg: '#fbe7bd', road: '#b9aaae', roadLine: '#fff8fc', curbA: '#7fe0c0', curbB: '#ffffff' },
   },
   {
     id: 'sky', name: 'Cloudtop Gardens', blurb: 'Floating islands linked by bridges and long glides.',
-    width: 240, grip: 10,
+    width: 280, grip: 10,
     points: S([[0, 0], [800, 0], [1720, 0], [2640, 0], [3450, 170], [3910, 750], [3620, 1320], [2990, 1440], [2640, 1950], [3100, 2470], [2530, 2880], [1720, 2700], [920, 2700], [110, 2700], [-580, 2420], [-690, 1720], [-230, 1260], [-800, 800], [-580, 230]]),
-    boostPads: [0.08, 0.36, 0.7],
+    boostPads: [0.08, 0.36, 0.7, [0.437, 'in'], [0.86, 'in']],
     itemRows: [0.2, 0.4, 0.5, 0.58, 0.8, 0.92],
     zones: { water: [], glide: [[0.09, 0.18], [0.57, 0.68]] },
     theme: { bg: '#e6f2ff', road: '#cfc2ec', roadLine: '#ffffff', curbA: '#ff8fc7', curbB: '#ffffff' },

@@ -401,6 +401,8 @@ export function botInput(k, track, time) {
       lane += (rl - lane) * [0, 0.5, 0.8, 0.95][ai.level ?? 1];
     }
   }
+  // traffic: a slower kart just ahead in this lane? swing out and go round it (see botTraffic)
+  if (ai.passT > 0 && k.mode !== 'air') lane += (ai.passLane - lane) * Math.min(1, ai.passT * 2);
   lane = clamp(lane, -0.7, 0.7);
   const tx = track.pts[i][0] - Math.sin(a) * lane * track.half;
   const ty = track.pts[i][1] + Math.cos(a) * lane * track.half;
@@ -425,6 +427,39 @@ export function botInput(k, track, time) {
   return { steer, gas: !brake, brake, drift: !!ai.drifting || trick };
 }
 
+/** Where a point sits across the road at sample idx: -1 right edge .. +1 left edge. */
+export function lateral(track, x, y, idx) {
+  const ta = track.tangents[idx], p = track.pts[idx];
+  return (-(x - p[0]) * Math.sin(ta) + (y - p[1]) * Math.cos(ta)) / track.half;
+}
+
+/**
+ * CPU traffic sense (host only, before botInput): when a slower kart is close ahead in the bot's path,
+ * pick the side with more room and hold that lane for a moment, so bots overtake instead of
+ * bumping along behind each other in single file. Sets k.ai.passLane / k.ai.passT.
+ */
+export function botTraffic(k, karts, track, dt) {
+  const ai = k.ai;
+  if (!ai) return;
+  if (ai.passT > 0) ai.passT = Math.max(0, ai.passT - dt);
+  if (k.mode === 'air' || k.spin > 0 || ai.passT > 0.35) return;
+  const ca = Math.cos(k.angle), sa = Math.sin(k.angle);
+  let block = null, bf = Infinity;
+  for (const o of karts) {
+    if (o === k || o.mode === 'air' || Math.abs((o.z || 0) - (k.z || 0)) > 26) continue;
+    const dx = o.x - k.x, dy = o.y - k.y, f = dx * ca + dy * sa, s = Math.abs(-dx * sa + dy * ca);
+    // close ahead, roughly in our path, and not pulling away
+    if (f > 10 && f < 150 + Math.max(0, k.speed - o.speed) * 0.6 && s < 52 && o.speed < k.speed + 25 && f < bf) { block = o; bf = f; }
+  }
+  if (!block) return;
+  const me = lateral(track, k.x, k.y, k.idx), them = lateral(track, block.x, block.y, block.idx);
+  // go round on the side we're already leaning to, unless that side is nearly out of road
+  let side = Math.sign(me - them) || (ai.lane >= 0 ? 1 : -1);
+  if (Math.abs(them + side * 0.5) > 0.72) side = -side;
+  ai.passLane = clamp(them + side * 0.5, -0.68, 0.68);
+  ai.passT = 0.9;
+}
+
 // Boost pads: shared so the host and the predicting phone agree.
 export function trackEffects(k, track) {
   if (k.mode === 'air') {
@@ -440,7 +475,7 @@ export function trackEffects(k, track) {
   }
   if (k.z > 20) return null; // springing over the pad
   for (const p of track.boostPads) {
-    if (Math.hypot(k.x - p.x, k.y - p.y) < track.half * 0.45) {
+    if (Math.hypot(k.x - p.x, k.y - p.y) < track.half * 0.45 * ((p.w ?? 0.42) / 0.42)) {
       const fresh = k.boost < 0.5;
       k.boost = Math.max(k.boost, 0.8);
       if (fresh) return 'pad';

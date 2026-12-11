@@ -108,6 +108,15 @@ heavy racers shove lighter karts aside in bumps and barely budge.
 Content: 10 racers in three weight classes, 4 kart bodies, 10 paints, 6 courses (Sunny Meadow, Dusty Canyon, Frosty Peaks,
 Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 11 items, boost pads, slipstream boosts, and per-course synthesized music.
 
+Grand Prix: on the course screen pick **Grand Prix**, then tap two or more courses in the order you want to race them
+(solo or online). Points carry over between races (15, 12, 10, 8, 6, 4, 2, 1 by place; no finish, no points), the cup leader
+starts each later race at the back of the grid, and the results screen shows this race and the cup standings. After the last
+course, **New Grand Prix** starts the same cup again from zero. Changing settings or going back to the lobby ends the cup.
+
+Passing: roads are wide enough for three karts side by side, narrow boost pads sit on the inside of some bends (a second,
+tighter line), the slipstream charges faster and from further back, and CPU racers steer round slower karts instead of
+queueing behind them.
+
 Engine classes (picked on the course screen, by the host for online rooms):
 
 | Class | Kart speed | CPU racers |

@@ -217,9 +217,10 @@ export function boostPads(track) {
   const group = new THREE.Group();
   const plum = new THREE.MeshBasicMaterial({ color: PAL.plum });
   for (const p of track.boostPads) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(70, track.def.width * 0.42), mat);
+    const w = track.def.width * (p.w ?? 0.42); // side pads are narrower than the full-width middle ones
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(70, w), mat);
     m.rotation.x = -Math.PI / 2; m.rotation.z = -p.angle; m.position.set(p.x, 1.0, p.y);
-    const edge = new THREE.Mesh(new THREE.PlaneGeometry(76, track.def.width * 0.42 + 6), plum);
+    const edge = new THREE.Mesh(new THREE.PlaneGeometry(76, w + 6), plum);
     edge.rotation.copy(m.rotation); edge.position.set(p.x, 0.95, p.y);
     group.add(edge, m);
   }
