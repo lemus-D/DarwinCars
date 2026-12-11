@@ -14,17 +14,24 @@ export const TUNE = {
   reverseMax: 110,
   coast: 140,
   turnRate: 2.7,
-  offroadMax: 150,
+  offroadMax: 175, // grass slows you, but not to a crawl
   boostMul: 1.55,
   kartRadius: 20,
-  // steering gets gentler as you go fast (1 -> 1 - highSpeedCut between 180 and 400 u/s)
-  highSpeedCut: 0.24,
+  // steering gets gentler as you go fast (1 -> 1 - highSpeedCut between 180*class u/s and 95% of top speed)
+  highSpeedCut: 0.3,
   // drifting
   driftEase: 0.26, // seconds to ease into a drift
   driftGrip: 3.4, // lower than road grip so the kart slides a little, but not wildly
-  driftBase: 0.72, // default steering share while drifting (moderate arc)
-  driftRange: 0.38, // steering into the drift adds this, steering away subtracts it
-  driftChargeRate: 0.75, // charge per second at default arc, before the kart's drift stat
+  // While drifting, your steering becomes driftDir * (driftBase + range * rel), rel = +1 into the drift, -1 away.
+  // Neutral is a moderate arc (about half of full lock); full away straightens the kart out (it still slides);
+  // full into is about normal full lock. So a soft drift into a mild bend is possible, and holding a drift
+  // doesn't spin you round the corner.
+  driftBase: 0.35,
+  driftRangeIn: 0.5,
+  driftRangeOut: 0.35,
+  driftChargeRate: 0.85, // charge per second (by time held, not by arc), before the kart's drift stat
+  driftWindow: 0.5, // after pressing drift, steering past driftSteer within this long starts the drift
+  driftSteer: 0.25,
   driftBlue: 0.7, // charge for the blue mini-turbo
   driftOrange: 1.3, // charge for the orange mini-turbo
   // zones
@@ -48,6 +55,10 @@ export const TUNE = {
   trickBoost: 1.0,
   ringBoost: 0.9,
   rushBoost: 0.15, // Sugar Rush keeps a little boost topped up the whole time
+  offroadBoostShare: 0.45, // on grass a boost only gets this share of the way from the grass cap to boost speed
+  spinDecay: 0.35, // share of speed kept per second while spinning out
+  bumpKick: 220, // sideways shove (u/s) split between two karts by weight
+  bumpLoss: 0.16, // speed lost in a bump, split by weight
 };
 
 // ---------------------------------------------------------------- stats
@@ -61,8 +72,10 @@ const CLASS_WEIGHT = { light: 1.5, medium: 3, heavy: 4.4 };
 
 /**
  * Physics numbers for a racer + kart pair.
- * Heavy: more top speed and mass, slower to accelerate and a bit wider turning.
- * Light: quick off the line and agile, lower top speed, gets shoved around.
+ * Weight doesn't change top speed (that comes from the kart only), so no racer is simply faster.
+ * Heavy: big mass (shoves lighter karts and shrugs off bumps), slower to accelerate, a bit wider turning,
+ *        slower on grass.
+ * Light: quick off the line and after spin-outs, agile, better on grass, gets shoved around.
  */
 export function kartStats(characterId, kartId, cc) {
   const ch = CHARACTERS.find((c) => c.id === characterId);
@@ -76,14 +89,14 @@ export function kartStats(characterId, kartId, cc) {
   return {
     cls: m,
     weight: w, racerWeight: racerW, kartWeight: s.weight,
-    mass: 0.6 + 0.4 * w, // 1.0 .. 2.6
-    maxSpeed: (TUNE.maxSpeed + 5 * (s.speed - 3) + 3.5 * (w - 3)) * m,
-    accel: (TUNE.accel + 45 * (s.accel - 3) - 20 * (w - 3)) * m,
+    mass: 0.5 + 0.5 * w, // 1.0 .. 3.0
+    maxSpeed: (TUNE.maxSpeed + 3.5 * (s.speed - 3)) * m,
+    accel: (TUNE.accel + 45 * (s.accel - 3) - 30 * (w - 3)) * m,
     turnRate: (TUNE.turnRate + 0.22 * (s.handling - 3) - 0.1 * (w - 3)) * Math.pow(m, 0.65),
     gripMul: 1 + 0.06 * (s.handling - 3),
     driftRate: 0.8 + 0.1 * s.drift,
     driftTurnMul: 1.15 + 0.05 * (s.drift - 3),
-    offroadMax: (TUNE.offroadMax + 10 * (w - 3)) * m,
+    offroadMax: (TUNE.offroadMax - 8 * (w - 3)) * m,
   };
 }
 const DEFAULT_STATS = kartStats('ziggy', 'buggy');
@@ -102,7 +115,7 @@ export function makeKart(opts) {
     vx: 0, vy: 0, speed: 0, z: 0, mode: 'road',
     idx: opts.idx ?? 0, prog: 0, lap: 0,
     spin: 0, boost: 0, slow: 0, drifting: false, driftDir: 0, driftCharge: 0, driftT: 0,
-    hop: 0, spring: 0, trick: 0, trickDone: 0, driftHeld: false, rush: 0,
+    hop: 0, spring: 0, trick: 0, trickDone: 0, driftHeld: false, rush: 0, dpress: 0,
     item: null, rolling: 0, tripleLeft: 0, itemCooldown: 0, shield: 0, magnet: 0, draft: 0,
     finished: false, finishTime: 0, place: 0,
     wrongWay: false, offroad: false,
@@ -120,7 +133,7 @@ export function botProfile(level, rnd = Math.random) {
   return {
     level: L,
     lane: (rnd() - 0.5) * [0.9, 0.7, 0.5, 0.4][L],
-    skill: [0.84, 0.9, 0.95, 0.975][L] + rnd() * [0.06, 0.05, 0.035, 0.03][L],
+    skill: [0.82, 0.875, 0.95, 0.975][L] + rnd() * [0.06, 0.05, 0.035, 0.03][L],
     wobble: rnd() * 10,
     wobbleAmp: [0.3, 0.16, 0.08, 0.04][L],
     line: [0, 0.35, 0.7, 0.9][L],
@@ -135,7 +148,7 @@ export function botProfile(level, rnd = Math.random) {
 }
 
 // Everything stepKart reads or writes, in a fixed order, for network snapshots.
-const FIELDS = ['x', 'y', 'z', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'slow', 'driftDir', 'driftCharge', 'driftT', 'hop', 'spring', 'trick', 'trickDone', 'rush'];
+const FIELDS = ['x', 'y', 'z', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'slow', 'driftDir', 'driftCharge', 'driftT', 'hop', 'spring', 'trick', 'trickDone', 'rush', 'dpress'];
 export function packKart(k) {
   const a = FIELDS.map((f) => Math.round((k[f] || 0) * 1000) / 1000);
   a.push(k.drifting ? 1 : 0);
@@ -171,7 +184,7 @@ function placeAt(k, track, idx) {
   k.x = track.pts[i][0]; k.y = track.pts[i][1];
   k.angle = track.tangents[i];
   k.vx = 0; k.vy = 0; k.speed = 0; k.z = 0; k.mode = 'road';
-  k.drifting = false; k.driftCharge = 0; k.driftT = 0; k.boost = 0; k.hop = 0; k.spring = 0;
+  k.drifting = false; k.driftCharge = 0; k.driftT = 0; k.boost = 0; k.hop = 0; k.spring = 0; k.dpress = 0;
 }
 
 /** Height of a hop (or spring jump) that has `left` seconds to go out of `total`. */
@@ -208,8 +221,9 @@ export function stepKart(k, input, dt, track) {
     if (k.idx - zone.from <= 8) {
       k.mode = 'air'; k.z = glideHeight(zone, 0); ev = 'glide';
       k.drifting = false; k.driftCharge = 0; k.driftT = 0;
-      k.hop = 0; k.spring = 0; k.trick = 0; k.trickDone = 0;
-      if (k.speed < TUNE.airMinSpeed * S.cls) k.speed = TUNE.airMinSpeed * S.cls;
+      k.hop = 0; k.spring = 0; k.trick = 0; k.trickDone = 0; k.dpress = 0;
+      // the ramp only lifts the speed of karts that actually drove up it (not ones beside it on the grass)
+      if (near.dist <= track.half * 1.15 && k.speed < TUNE.airMinSpeed * S.cls) k.speed = TUNE.airMinSpeed * S.cls;
     } else {
       // drove into the gap from the wrong side: back to the ramp
       placeAt(k, track, zone.from - 4);
@@ -222,6 +236,7 @@ export function stepKart(k, input, dt, track) {
   k.driftHeld = !!input.drift;
   if (k.mode !== 'air') {
     if (fresh && k.hop <= 0 && k.spring <= 0 && k.spin <= 0 && !k.drifting) { k.hop = TUNE.hopTime; if (!ev) ev = 'hop'; }
+    if (fresh) k.dpress = TUNE.driftWindow;
     if (k.hop > 0) k.hop = Math.max(0, k.hop - dt);
     if (k.spring > 0) {
       k.spring = Math.max(0, k.spring - dt);
@@ -233,6 +248,7 @@ export function stepKart(k, input, dt, track) {
     k.trick = 0.45; k.trickDone = 1; if (!ev) ev = 'trick';
   }
   if (k.trick > 0) k.trick = Math.max(0, k.trick - dt);
+  if (k.dpress > 0) k.dpress = input.drift ? Math.max(0, k.dpress - dt) : 0;
   if (k.rush > 0) { k.rush = Math.max(0, k.rush - dt); k.boost = Math.max(k.boost, TUNE.rushBoost); }
   k.offroad = k.mode !== 'air' && near.dist > track.half && k.spring <= 0;
   if (k.mode !== 'air') {
@@ -245,7 +261,7 @@ export function stepKart(k, input, dt, track) {
   if (k.spin > 0) {
     k.spin = Math.max(0, k.spin - dt);
     steer = 0; gas = false; brake = false;
-    k.speed *= Math.pow(0.15, dt);
+    k.speed *= Math.pow(TUNE.spinDecay, dt);
     k.drifting = false; k.driftCharge = 0; k.driftT = 0;
   }
   if (k.boost > 0) k.boost = Math.max(0, k.boost - dt);
@@ -256,7 +272,11 @@ export function stepKart(k, input, dt, track) {
   let max = S.maxSpeed * (k.ai ? k.ai.skill * (k.ai.rubber || 1) : 1);
   if (water) max *= TUNE.waterSpeed;
   if (k.offroad && k.boost <= 0) max = S.offroadMax;
-  if (k.boost > 0) max = S.maxSpeed * TUNE.boostMul;
+  if (k.boost > 0) {
+    max = S.maxSpeed * TUNE.boostMul;
+    // a boost on the grass helps, but doesn't fire you across the field at full boost speed
+    if (k.offroad) max = S.offroadMax + (max - S.offroadMax) * TUNE.offroadBoostShare;
+  }
   max *= sm;
   const accel = S.accel * (water ? TUNE.waterAccel : 1) * (slowed ? 0.8 : 1);
 
@@ -266,13 +286,14 @@ export function stepKart(k, input, dt, track) {
     const cruise = S.maxSpeed * TUNE.airCruise * tuck * sm * (k.ai ? k.ai.skill * (k.ai.rubber || 1) : 1);
     k.speed += (cruise - k.speed) * (1 - Math.exp(-0.9 * dt));
   } else if (k.boost > 0) {
-    k.speed = Math.min(max, k.speed + accel * 3 * dt);
+    if (k.speed <= max) k.speed = Math.min(max, k.speed + accel * 3 * dt);
+    else k.speed = Math.max(max, k.speed - TUNE.brake * S.cls * 0.8 * dt);
   } else if (gas) {
     if (k.speed < max) k.speed = Math.min(max, k.speed + accel * dt * (k.speed < 0 ? 2 : 1));
     else k.speed = Math.max(max, k.speed - TUNE.brake * S.cls * 0.8 * dt);
   } else if (brake) {
     k.speed = Math.max(-TUNE.reverseMax, k.speed - TUNE.brake * S.cls * dt);
-  } else {
+  } else if (k.spin <= 0) {
     const c = TUNE.coast * dt;
     k.speed = Math.abs(k.speed) <= c ? 0 : k.speed - Math.sign(k.speed) * c;
     if (k.speed > max) k.speed = Math.max(max, k.speed - TUNE.brake * 0.8 * dt);
@@ -281,13 +302,16 @@ export function stepKart(k, input, dt, track) {
 
   // drifting: hold drift while turning at speed; release for a mini-turbo.
   // Entry eases in over driftEase seconds from your own steering to the drift arc.
-  if (input.drift && !k.drifting && k.hop > 0 && Math.abs(steer) > 0.3 && k.speed > 160 * S.cls && k.spin <= 0 && !air) {
-    k.drifting = true; k.driftDir = Math.sign(steer); k.driftCharge = 0; k.driftT = 0;
+  // a drift starts when you steer (even gently) while the drift button is down, within driftWindow of pressing it
+  if (input.drift && !k.drifting && k.dpress > 0 && Math.abs(steer) >= TUNE.driftSteer && k.speed > 150 * S.cls && k.spin <= 0 && k.spring <= 0 && !air) {
+    k.drifting = true; k.driftDir = Math.sign(steer); k.driftCharge = 0; k.driftT = 0; k.dpress = 0;
   }
   let driftMul = 1, driftEase = 0;
   if (k.drifting) {
     if (!input.drift || k.speed < 120 * S.cls || air) {
-      if (k.driftCharge > TUNE.driftOrange) k.boost = Math.max(k.boost, 1.2);
+      // no mini-turbo for a drift that ends on the grass (it would launch you further out)
+      if (k.offroad) { /* charge lost */ }
+      else if (k.driftCharge > TUNE.driftOrange) k.boost = Math.max(k.boost, 1.2);
       else if (k.driftCharge > TUNE.driftBlue) k.boost = Math.max(k.boost, 0.7);
       k.drifting = false; k.driftCharge = 0; k.driftT = 0;
     } else {
@@ -295,8 +319,8 @@ export function stepKart(k, input, dt, track) {
       const e = smooth(Math.min(1, k.driftT / TUNE.driftEase));
       driftEase = e;
       const rel = clamp(steer * k.driftDir, -1, 1); // +1 into the drift, -1 away from it
-      k.driftCharge += dt * (1 + 0.2 * rel) * S.driftRate * TUNE.driftChargeRate * (0.4 + 0.6 * e);
-      const target = k.driftDir * (TUNE.driftBase + TUNE.driftRange * rel);
+      if (!k.offroad) k.driftCharge += dt * S.driftRate * TUNE.driftChargeRate * (0.4 + 0.6 * e);
+      const target = k.driftDir * (TUNE.driftBase + (rel >= 0 ? TUNE.driftRangeIn : TUNE.driftRangeOut) * rel);
       steer += (target - steer) * e;
       driftMul = 1 + (S.driftTurnMul - 1) * e;
     }
@@ -322,7 +346,7 @@ export function stepKart(k, input, dt, track) {
   }
 
   const speedFactor = Math.min(1, Math.abs(k.speed) / 140);
-  const hs = 1 - TUNE.highSpeedCut * clamp((Math.abs(k.speed) - 180 * S.cls) / (220 * S.cls), 0, 1);
+  const hs = 1 - TUNE.highSpeedCut * clamp((Math.abs(k.speed) - 180 * S.cls) / Math.max(1, 0.95 * S.maxSpeed - 180 * S.cls), 0, 1);
   const modeTurn = water ? TUNE.waterTurn : air ? TUNE.airTurn : 1;
   const turn = steer * S.turnRate * speedFactor * hs * modeTurn * driftMul * Math.sign(k.speed || 1);
   k.angle += turn * dt;
@@ -427,7 +451,8 @@ export function trackEffects(k, track) {
   return null;
 }
 
-// Push two overlapping karts apart (host only). Heavier karts move less and shove lighter ones harder.
+// Push two overlapping karts apart (host only). Heavier karts move less and shove lighter ones harder:
+// each kart's share of the shove goes with the other's mass squared, so a heavy kart really knocks a light one aside.
 export function collide(a, b) {
   // karts at the same height bump, in the air too (a hopping or springing kart sails over)
   if ((a.mode === 'air') !== (b.mode === 'air') || Math.abs((a.z || 0) - (b.z || 0)) > 26) return false;
@@ -437,12 +462,13 @@ export function collide(a, b) {
   if (dist <= 0 || dist >= min) return false;
   const nx = dx / dist, ny = dy / dist;
   const ma = a.stats ? a.stats.mass : 1.8, mb = b.stats ? b.stats.mass : 1.8;
-  const ra = mb / (ma + mb), rb = ma / (ma + mb); // share of the movement each kart takes (a lighter => bigger ra)
+  const ra = (mb * mb) / (ma * ma + mb * mb), rb = 1 - ra; // share of the shove each kart takes (a lighter => bigger ra)
   const overlap = min - dist;
-  a.x += nx * overlap * ra; a.y += ny * overlap * ra;
-  b.x -= nx * overlap * rb; b.y -= ny * overlap * rb;
-  a.vx += nx * 140 * ra; a.vy += ny * 140 * ra;
-  b.vx -= nx * 140 * rb; b.vy -= ny * 140 * rb;
-  a.speed *= 1 - 0.1 * ra; b.speed *= 1 - 0.1 * rb;
+  const pa = mb / (ma + mb), pb = 1 - pa; // separating the overlap goes by plain mass
+  a.x += nx * overlap * pa; a.y += ny * overlap * pa;
+  b.x -= nx * overlap * pb; b.y -= ny * overlap * pb;
+  a.vx += nx * TUNE.bumpKick * ra; a.vy += ny * TUNE.bumpKick * ra;
+  b.vx -= nx * TUNE.bumpKick * rb; b.vy -= ny * TUNE.bumpKick * rb;
+  a.speed *= 1 - TUNE.bumpLoss * ra; b.speed *= 1 - TUNE.bumpLoss * rb;
   return true;
 }

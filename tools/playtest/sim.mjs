@@ -225,11 +225,15 @@ export function observe(sim, stepStart = null) {
     // timeline from telemetry (record mode only)
     if (sim.playerLog.length) {
       const rows = sim.playerLog.filter((r) => r.t > stepStart + 0.001);
-      let prevOff = null, prevDr = null;
+      let prevOff = null, prevDr = null, prevRow = null;
       for (const r of rows) {
         if (prevOff !== null && r.off !== prevOff) mine.push(`${r.t.toFixed(2)}s ${r.off ? 'went OFF ROAD' : 'back on road'} (at ${side(r.lat)})`);
-        if (prevDr !== null && r.dr !== prevDr) mine.push(`${r.t.toFixed(2)}s ${r.dr ? `drift started ${r.dd > 0 ? 'right' : 'left'}` : 'drift ended'}`);
-        prevOff = r.off; prevDr = r.dr;
+        if (prevDr !== null && r.dr !== prevDr) {
+          const why = r.spin > 0 ? 'spun out' : r.mode === 'air' ? 'took off' : !r.dbtn ? 'you released drift' : 'too slow';
+          const tier = prevRow.off ? 'off road: no boost' : prevRow.dc > 1.3 ? 'ORANGE boost' : prevRow.dc > 0.7 ? 'blue boost' : 'no boost (charge too low)';
+          mine.push(`${r.t.toFixed(2)}s ${r.dr ? `drift started ${r.dd > 0 ? 'right' : 'left'}` : `drift ended (${why}, charge ${prevRow.dc.toFixed(2)}: ${tier})`}`);
+        }
+        prevOff = r.off; prevDr = r.dr; prevRow = r;
       }
       const samples = rows.filter((r, i) => i % 15 === 14 || i === rows.length - 1);
       lines.push('Timeline (t: speed, across-road, heading vs road, state): ' + samples.map((r) => `${r.t.toFixed(2)}: ${Math.round(r.spd)}, ${side(r.lat)}, ${dirTxt(deg(r.hdg))}${r.dr ? `, drift ${r.dc.toFixed(2)}` : ''}${r.off ? ', OFF' : ''}${r.spin > 0 ? ', SPIN' : ''}${r.mode === 'air' ? ', AIR' : r.mode === 'water' ? ', WATER' : ''}`).join(' || '));

@@ -25,8 +25,9 @@ const arenaKart = (speed = 330) => {
 test('stats differ by racer weight and kart, and no combo is strictly best', () => {
   const light = kartStats('ribbit', 'buggy'), heavy = kartStats('rumble', 'buggy');
   assert.ok(light.accel > heavy.accel, 'light accelerates faster');
-  assert.ok(heavy.maxSpeed > light.maxSpeed, 'heavy has the higher top speed');
+  assert.equal(heavy.maxSpeed, light.maxSpeed, 'top speed comes from the kart, not the racer');
   assert.ok(heavy.mass > light.mass * 1.4, 'heavy is much heavier');
+  assert.ok(light.offroadMax > heavy.offroadMax, 'light is better on grass');
   const zip = kartStats('ziggy', 'zipper'), comet = kartStats('ziggy', 'comet');
   assert.ok(zip.accel > comet.accel && comet.maxSpeed > zip.maxSpeed);
   assert.ok(zip.turnRate > comet.turnRate, 'zipper handles better');
@@ -87,7 +88,7 @@ test('drifting eases in and is controllable: inward tightens, outward widens', (
   const inw = (() => { const q = arenaKart(); for (let i = 0; i < 40; i++) stepKart(q, { steer: 0.5, gas: true, brake: false, drift: true }, TICK, arena); const b = q.angle; for (let i = 0; i < 60; i++) stepKart(q, { steer: 1, gas: true, brake: false, drift: true }, TICK, arena); return q.angle - b; })();
   const neu = (() => { const q = arenaKart(); for (let i = 0; i < 40; i++) stepKart(q, { steer: 0.5, gas: true, brake: false, drift: true }, TICK, arena); const b = q.angle; for (let i = 0; i < 60; i++) stepKart(q, { steer: 0, gas: true, brake: false, drift: true }, TICK, arena); return q.angle - b; })();
   assert.ok(inw > neu * 1.2, `inward ${inw} > neutral ${neu}`);
-  assert.ok(outward < neu * 0.7 && outward > 0, `outward ${outward} < neutral ${neu}, still turning the drift way`);
+  assert.ok(outward < neu * 0.4 && outward >= 0, `full outward ${outward} nearly straightens a neutral ${neu} drift`);
   assert.ok(inward.turned > 0 && neutral.turned > 0);
 });
 
@@ -271,4 +272,27 @@ test('CPU skill: higher classes lap faster, drift, and stay on the road', () => 
     if (c.cpu === 0) assert.equal(drifts, 0, '50cc CPUs do not drift');
     prev = lap;
   }
+});
+
+test('a gentle steer starts a drift, even a moment after pressing the button', () => {
+  const k = arenaKart();
+  // press drift going straight, then ease into a light steer 0.25 s later
+  for (let i = 0; i < 15; i++) stepKart(k, { steer: 0, gas: true, brake: false, drift: true }, TICK, arena);
+  assert.equal(k.drifting, false);
+  for (let i = 0; i < 5; i++) stepKart(k, { steer: 0.3, gas: true, brake: false, drift: true }, TICK, arena);
+  assert.equal(k.drifting, true, 'drift started with steer 0.3 inside the press window');
+  // holding the button long past the window without steering does not start one
+  const q = arenaKart();
+  for (let i = 0; i < 45; i++) stepKart(q, { steer: 0, gas: true, brake: false, drift: true }, TICK, arena);
+  for (let i = 0; i < 5; i++) stepKart(q, { steer: 1, gas: true, brake: false, drift: true }, TICK, arena);
+  assert.equal(q.drifting, false);
+});
+
+test('holding a neutral drift turns a moderate arc, not a spin', () => {
+  const k = arenaKart();
+  for (let i = 0; i < 6; i++) stepKart(k, { steer: 1, gas: true, brake: false, drift: true }, TICK, arena);
+  const a0 = k.angle;
+  for (let i = 0; i < 60; i++) stepKart(k, { steer: 0, gas: true, brake: false, drift: true }, TICK, arena);
+  const deg = ((k.angle - a0) * 180) / Math.PI;
+  assert.ok(deg > 25 && deg < 80, `neutral drift turned ${deg.toFixed(0)} degrees in 1 s`);
 });

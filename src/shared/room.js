@@ -7,11 +7,11 @@ import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, CLASSES, DEFAULT_CC, classById
 import { buildTrack, glideHeight } from './track.js';
 import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
-const FINISH_GRACE = 20; // seconds left for others after the first finisher
+const FINISH_GRACE = 30; // seconds left for others after the first finisher
 const MAX_QUEUE = 8; // buffered inputs per player
 const MAX_MSG = 4096; // bytes
 const BOX_RESPAWN = 3; // seconds
@@ -20,6 +20,8 @@ const MAGNET_TIME = 2.5;
 const CLOUD_TIME = 4;
 const BEE_SPEED = 560;
 const RUSH_TIME = 6; // Sugar Rush
+const SPIN_TIME = 0.8; // seconds a hit spins you out
+const OIL_LIFE = 20; // seconds an oil slick stays on the road (less than a lap, so it doesn't pile up)
 const BOMB_RADIUS = 100;
 const BOMB_FUSE = 0.55; // seconds on the ground before it goes off
 // slipstream: tuck in behind a racer (on the road or in the air) to charge a boost
@@ -283,9 +285,9 @@ export class Room {
         const a = list[i], b = list[j];
         if (!collide(a, b)) continue;
         R.events.push({ e: 'bump', a: a.id, b: b.id });
-        // a Sugar Rush kart spins out whoever it touches
-        if (a.rush > 0 && !(b.rush > 0)) this.knock(b, a.x, a.y, 'rush');
-        else if (b.rush > 0 && !(a.rush > 0)) this.knock(a, b.x, b.y, 'rush');
+        // a Sugar Rush kart barges whoever it touches out of the way
+        if (a.rush > 0 && !(b.rush > 0)) this.barge(b, a);
+        else if (b.rush > 0 && !(a.rush > 0)) this.barge(a, b);
       }
       this.slipstream(list);
       this.hazards();
@@ -368,7 +370,7 @@ export class Room {
       if (k.tripleLeft <= 0) { k.item = null; k.tripleLeft = 0; }
       R.events.push({ e: 'boost', id: k.id });
     } else if (it === 'oil') {
-      this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, z: 0, vx: 0, vy: 0, owner: k.id, life: 40 });
+      this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, z: 0, vx: 0, vy: 0, owner: k.id, life: OIL_LIFE });
       k.item = null;
     } else if (it === 'zap') {
       const sp = 760 * R.speed + Math.max(0, k.speed);
@@ -417,8 +419,12 @@ export class Room {
     k.boost = Math.max(k.boost, 0.1);
     const o = this.ahead(k);
     if (!o || o.mode === 'air' || Math.hypot(o.x - k.x, o.y - k.y) > 1400) return;
-    const d = angDiff(Math.atan2(o.y - k.y, o.x - k.x), k.angle);
-    if (Math.abs(d) < 1.3) k.angle += clamp(d, -1.6 * TICK, 1.6 * TICK);
+    // aim at a point down the road on the target's side of it (never straight across the grass)
+    const T = this.race.track, j = (k.idx + 10) % T.N, aj = T.tangents[j], p = T.pts[j];
+    const tl = clamp((-(o.x - T.pts[o.idx][0]) * Math.sin(T.tangents[o.idx]) + (o.y - T.pts[o.idx][1]) * Math.cos(T.tangents[o.idx])) / T.half, -0.6, 0.6);
+    const tx = p[0] - Math.sin(aj) * tl * T.half, ty = p[1] + Math.cos(aj) * tl * T.half;
+    const d = angDiff(Math.atan2(ty - k.y, tx - k.x), k.angle);
+    if (Math.abs(d) < 1.3) k.angle += clamp(d, -1.2 * TICK, 1.2 * TICK);
   }
 
   rollItem(k) {
@@ -473,8 +479,9 @@ export class Room {
       const hz = h.kind === 'oil' ? 0 : h.kind === 'bomb' ? h.z : h.z - 14; // height of the hazard's middle
       for (const k of R.karts.values()) {
         if (k.spin > 0) continue;
-        if (h.owner === k.id && (h.kind === 'zap' || h.kind === 'bee' || h.age < 0.6)) continue;
-        if (h.kind === 'oil' ? (k.z || 0) > 12 : Math.abs((k.z || 0) - hz) > 42) continue; // hopped or flew over it
+        // your own zaps, bees and oil never get you (bombs do, once they've left your hands)
+        if (h.owner === k.id && (h.kind === 'zap' || h.kind === 'bee' || h.kind === 'oil' || h.age < 0.6)) continue;
+        if (h.kind === 'oil' ? (k.z || 0) > 6 : Math.abs((k.z || 0) - hz) > 42) continue; // hopped or flew over it
         if (Math.hypot(k.x - h.x, k.y - h.y) < (h.kind === 'oil' ? 32 : 30)) {
           if (h.kind === 'bomb') { this.explode(h, id); break; }
           if (k.rush > 0) { R.hazards.delete(id); R.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: h.kind }); break; }
@@ -491,8 +498,18 @@ export class Room {
   knock(k, x, y, kind) {
     if (k.spin > 0) return;
     if (k.shield > 0 && kind === 'rush') { k.shield = 0; this.race.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind }); return; }
-    k.spin = 1.1; k.speed *= 0.35; k.boost = 0; k.drifting = false; k.driftCharge = 0; k.trickDone = 0;
+    k.spin = SPIN_TIME; k.speed *= 0.5; k.boost = 0; k.drifting = false; k.driftCharge = 0; k.trickDone = 0;
     this.race.events.push({ e: 'hit', id: k.id, x: Math.round(x), y: Math.round(y), kind, air: k.mode === 'air' ? 1 : 0 });
+  }
+
+  /** A Sugar Rush kart touched k: shove it aside and slow it down (no spin-out). A shield soaks it up. */
+  barge(k, by) {
+    if (k.finished) return;
+    if (k.shield > 0) { k.shield = 0; this.race.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: 'rush' }); return; }
+    const dx = k.x - by.x, dy = k.y - by.y, d = Math.hypot(dx, dy) || 1;
+    k.vx += (dx / d) * 200; k.vy += (dy / d) * 200;
+    k.speed *= 0.7; k.boost = 0; k.drifting = false; k.driftCharge = 0;
+    this.race.events.push({ e: 'barged', id: k.id, by: by.id, x: Math.round(k.x), y: Math.round(k.y) });
   }
 
   /** Height of the course under a hazard (the glide path over gaps, else 0). */

@@ -202,10 +202,10 @@ const WEIGHT = {
 };
 const STATS = [['speed', 'Speed', '--pink'], ['accel', 'Quick start', '--peach'], ['handling', 'Handling', '--mint'], ['drift', 'Drift', '--sky'], ['weight', 'Weight', '--lilac']];
 // What the stat bars show: the kart's 1..5 numbers, nudged by the combined weight the physics uses
-// (heavier = faster top speed, slower start, wider turns). Same slopes as physics.kartStats().
+// (top speed is the kart's alone; heavier = slower start, wider turns). Same slopes as physics.kartStats().
 function comboStats(characterId, kartId) {
   const base = byId(KARTS, kartId).stats, w = kartStats(characterId, kartId).weight, d = w - 3;
-  const raw = { speed: base.speed + 0.7 * d, accel: base.accel - 0.44 * d, handling: base.handling - 0.45 * d, drift: base.drift, weight: w };
+  const raw = { speed: base.speed, accel: base.accel - 0.67 * d, handling: base.handling - 0.45 * d, drift: base.drift, weight: w };
   const out = {};
   for (const [k] of STATS) out[k] = Math.max(1, Math.min(5, Math.round(raw[k] * 2) / 2));
   return out;
@@ -633,9 +633,14 @@ function endRace() {
   if (S.host?.room) S.host.room.paused = false;
 }
 
-function readInput() {
-  const kSteer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-  const steer = Math.max(-1, Math.min(1, kSteer || pad.steer || touch.steer));
+// Keyboard steering eases in (about 0.15 s to full lock) and lets go at once, so a quick tap is a small
+// correction instead of a 15-degree swerve at top speed.
+let kbSteer = 0;
+function readInput(dt = 1 / 60) {
+  const kTarget = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (!kTarget || Math.sign(kTarget) !== Math.sign(kbSteer)) kbSteer = 0;
+  if (kTarget) kbSteer = Math.max(-1, Math.min(1, kbSteer + kTarget * 7 * dt));
+  const steer = Math.max(-1, Math.min(1, kbSteer || pad.steer || touch.steer));
   const brake = !!(keys.brake || pad.brake || touch.brake);
   const gas = isTouch ? !brake : !!(keys.gas || pad.gas);
   const inp = { steer, gas, brake, drift: !!(keys.drift || pad.drift || touch.drift), item: !!(keys.item || pad.item || touch.item) };
@@ -691,6 +696,7 @@ function handleEvents(R) {
     else if (e.e === 'roll' && mine) sound.roll();
     else if (e.e === 'zap' && mine) sound.zap();
     else if (e.e === 'bump' && (e.a === S.myId || e.b === S.myId)) { sound.bump(); buzz(false); }
+    else if (e.e === 'barged' && mine) { sound.bump(); buzz(true); callout('Barged!', 'peach'); }
     else if (e.e === 'shield' && mine) { sound.shield(); callout('Shield up!', 'sky'); }
     else if (e.e === 'block' && mine) { sound.block(); callout('Blocked!', 'mint'); buzz(false); }
     else if (e.e === 'bee' && mine) { sound.bee(); callout('Buzzy Bee away!', 'lemon'); }
@@ -704,6 +710,22 @@ function handleEvents(R) {
         if (e.place === 1) confetti.burst(110, 0.5, 0.3);
       } else toast(`${R.client.players.get(e.id)?.name || 'Someone'} finished ${e.place}${ordinal(e.place)}`);
     }
+  }
+}
+
+// A Sugar Rush kart coming up behind you: warn once per kart, so you can steer out of its way
+function rushWarning(R, karts, me, now) {
+  R.rushWarned ||= {};
+  const fx = Math.cos(me.angle), fy = Math.sin(me.angle);
+  for (const k of karts) {
+    if (k.isMe || !(k.rush > 0)) continue;
+    const dx = k.x - me.x, dy = k.y - me.y;
+    if (dx * fx + dy * fy > 0 || Math.hypot(dx, dy) > 600) continue;
+    if ((R.rushWarned[k.id] || 0) > now) continue;
+    R.rushWarned[k.id] = now + 4000;
+    const side = -dx * fy + dy * fx; // + = coming up on your right
+    callout(`Sugar Rush behind! ${side > 0 ? '→' : '←'}`, 'lemon');
+    sound.rush(); buzz(false);
   }
 }
 
@@ -868,31 +890,71 @@ $('#btn-quit').onclick = () => { sfx.back(); leave(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
+// Two ways to steer on a phone, picked in the pause menu:
+//   wheel:  a steering wheel at the bottom left; put your thumb anywhere on the left half and turn it
+//           (about 100 degrees each way is full lock).
+//   slide:  drag left/right from wherever you touch (the original control).
+// Both soften the middle of the range so small movements make small turns.
+const STEER_KEY = 'darwincars.steer';
+let steerMode = 'wheel';
+try { if (localStorage.getItem(STEER_KEY) === 'slide') steerMode = 'slide'; } catch {}
+const softSteer = (x) => Math.sign(x) * Math.pow(Math.min(1, Math.abs(x)), 1.4);
+function applySteerMode() {
+  document.body.classList.toggle('steer-wheel', steerMode === 'wheel');
+  $('#steer-hint').textContent = steerMode === 'wheel' ? 'Turn the wheel' : 'Drag to steer';
+  setLabel($('#btn-steer'), `Steering: ${steerMode === 'wheel' ? 'Wheel' : 'Slide'}`);
+}
 {
-  const zone = $('#steer-zone'), knob = $('#steer-knob');
-  let id = null, ox = 0;
-  const RANGE = 70;
+  const zone = $('#steer-zone'), knob = $('#steer-knob'), wheel = $('#wheel');
+  let id = null, ox = 0, rot = 0, lastA = 0;
+  const RANGE = 70, LOCK = 100; // px for slide; degrees for the wheel
+  const center = () => { const r = wheel.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const ang = (e) => { const [cx, cy] = center(); return Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI; };
+  const setWheel = (deg) => { wheel.style.transform = `rotate(${deg}deg)`; };
   zone.addEventListener('pointerdown', (e) => {
     e.preventDefault(); sound.unlock();
+    if (id !== null) return;
     id = e.pointerId; ox = e.clientX;
     zone.setPointerCapture(id);
+    $('#steer-hint').style.display = 'none';
+    if (steerMode === 'wheel') { lastA = ang(e); rot = 0; wheel.classList.add('on'); return; }
     const r = zone.getBoundingClientRect();
     knob.style.left = (e.clientX - r.left) + 'px'; knob.style.top = (e.clientY - r.top) + 'px';
     knob.classList.add('on');
-    $('#steer-hint').style.display = 'none';
   });
   zone.addEventListener('pointermove', (e) => {
     if (e.pointerId !== id) return;
+    if (steerMode === 'wheel') {
+      const [cx, cy] = center();
+      if (Math.hypot(e.clientX - cx, e.clientY - cy) < 18) return; // too close to the hub to read an angle
+      const a = ang(e);
+      const d = ((a - lastA + 540) % 360) - 180; // unwrap
+      lastA = a;
+      rot = Math.max(-LOCK, Math.min(LOCK, rot + d));
+      setWheel(rot);
+      touch.steer = softSteer(rot / LOCK);
+      return;
+    }
     let dx = e.clientX - ox;
     // the anchor follows a finger that goes past the range, so reversing is instant
     if (Math.abs(dx) > RANGE) { ox = e.clientX - Math.sign(dx) * RANGE; dx = Math.sign(dx) * RANGE; }
-    touch.steer = dx / RANGE;
+    touch.steer = softSteer(dx / RANGE);
     const r = zone.getBoundingClientRect();
     knob.style.left = (ox - r.left + dx) + 'px';
   });
-  const end = (e) => { if (e.pointerId !== id) return; id = null; touch.steer = 0; knob.classList.remove('on'); };
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null; touch.steer = 0; rot = 0;
+    knob.classList.remove('on'); wheel.classList.remove('on'); setWheel(0);
+  };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
+  $('#btn-steer').onclick = () => {
+    sfx.ok(); steerMode = steerMode === 'wheel' ? 'slide' : 'wheel';
+    try { localStorage.setItem(STEER_KEY, steerMode); } catch {}
+    applySteerMode();
+  };
+  applySteerMode();
 }
 $$('.tbtn').forEach((btn) => {
   const k = btn.dataset.k;
@@ -942,7 +1004,9 @@ function pollPads() {
   if (!gp) { pad = { steer: 0 }; return; }
   const b = (i) => !!gp.buttons[i]?.pressed;
   const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
-  const steer = Math.abs(ax) > 0.2 ? ax : (b(15) ? 1 : 0) - (b(14) ? 1 : 0);
+  // stick: rescale past the deadzone and soften the middle, so small pushes make small turns
+  const st = Math.abs(ax) > 0.15 ? Math.sign(ax) * Math.pow((Math.abs(ax) - 0.15) / 0.85, 1.5) : 0;
+  const steer = st || (b(15) ? 1 : 0) - (b(14) ? 1 : 0);
   pad = { steer, gas: b(0), brake: b(1), drift: b(5) || b(7), item: b(4) || b(6) };
   const edge = (name, on) => { const fired = on && !padPrev[name]; padPrev[name] = on; return fired; };
   const up = edge('up', b(12) || ay < -0.6), down = edge('down', b(13) || ay > 0.6);
@@ -974,7 +1038,7 @@ function frame(now) {
   const R = S.race;
   if (!R || S.screen !== 'race') return;
   if (!R.paused) {
-    const inp = readInput();
+    const inp = readInput(dt);
     R.client.update(dt, inp);
     R.steer = inp.steer;
   }
@@ -985,6 +1049,7 @@ function frame(now) {
   view.render(R.paused ? 0 : dt, time, karts, me, R.client.hazards, R.client.inactiveBoxes);
   if (me && !R.paused) sound.engine(Math.abs(me.speed) / (360 * (R.speedMul || 1)), me.boost > 0);
   updateHud(R, now);
+  if (me) rushWarning(R, karts, me, now);
   drawMinimap(karts);
 }
 

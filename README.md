@@ -94,13 +94,16 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 | Touch | Keyboard | Controller | |
 |---|---|---|---|
 | automatic | ↑ / W | A | Accelerate |
-| drag on the left half | ← → / A D | stick / d-pad | Steer |
-| DRIFT | Space / Shift | R / RT | Tap to hop; hold while steering to drift (release for a blue, then orange mini-turbo); tap mid-glide for a trick |
+| turn the wheel (bottom left; Pause → Steering switches to slide) | ← → / A D | stick / d-pad | Steer |
+| DRIFT | Space / Shift | R / RT | Tap to hop (clears oil); hold and steer to drift. Steer in to tighten, away to widen; release for a blue, then orange mini-turbo (none if you end on the grass); tap mid-glide for a trick |
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
 | ⏸ | Esc / P | Start | Pause |
 
 Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
+
+Weight never changes top speed (that comes from the kart). Light racers accelerate faster and lose less on the grass;
+heavy racers shove lighter karts aside in bumps and barely budge.
 
 Content: 10 racers in three weight classes, 4 kart bodies, 10 paints, 6 courses (Sunny Meadow, Dusty Canyon, Frosty Peaks,
 Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 11 items, boost pads, slipstream boosts, and per-course synthesized music.

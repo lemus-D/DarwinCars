@@ -298,3 +298,46 @@ test('engine class: host picks it, it reaches every kart and the grid, guests an
   const bot = [...room.race.karts.values()].find((k) => k.isBot);
   assert.equal(bot.ai.level, 2);
 });
+
+test('forgiving hazards: your own oil never gets you, a hop clears oil, Sugar Rush barges instead of spinning', () => {
+  const { room, R, me } = racing({ bots: 1 });
+  const bot = [...R.karts.values()].find((k) => k !== me);
+  // own oil, long after dropping it
+  room.addHazard({ kind: 'oil', x: me.x, y: me.y, z: 0, vx: 0, vy: 0, owner: me.id, life: 20 });
+  for (const h of R.hazards.values()) h.age = 15;
+  room.hazards();
+  assert.equal(me.spin, 0, 'own oil is harmless');
+  R.hazards.clear();
+  // a hop at its peak sails over someone else's oil
+  me.z = 9;
+  room.addHazard({ kind: 'oil', x: me.x, y: me.y, z: 0, vx: 0, vy: 0, owner: bot.id, life: 20 });
+  room.hazards();
+  assert.equal(me.spin, 0, 'hopped over');
+  me.z = 0;
+  room.hazards();
+  assert.ok(me.spin > 0 && me.spin <= 0.8, 'on the ground it spins, briefly');
+  assert.ok(me.speed >= 0, 'speed kept');
+  // Sugar Rush contact: shoved and slowed, never spun
+  me.spin = 0; me.speed = 300; bot.rush = 3; bot.x = me.x + 30; bot.y = me.y; bot.z = 0; bot.mode = me.mode;
+  room.step();
+  assert.equal(me.spin, 0, 'no spin-out from a rush kart');
+  assert.ok(R.events.some((e) => e.e === 'barged' && e.id === me.id) || me.speed < 300, 'barged aside');
+});
+
+test('a boost on the grass is capped and a drift released on the grass pays no mini-turbo', async () => {
+  const { stepKart: step, makeKart: mk, TICK: T } = await import('../src/shared/physics.js');
+  const { buildTrack } = await import('../src/shared/track.js');
+  const { TRACKS } = await import('../src/shared/data.js');
+  const track = buildTrack(TRACKS[0]);
+  const p = track.pts[40], a = track.tangents[40];
+  // put the kart well off to the side of the road
+  const k = mk({ id: 'g', character: 'ziggy', kart: 'buggy', x: p[0] - Math.sin(a) * track.half * 2.5, y: p[1] + Math.cos(a) * track.half * 2.5, angle: a, idx: 40 });
+  k.speed = 500; k.boost = 1;
+  for (let i = 0; i < 30; i++) step(k, { steer: 0, gas: true, brake: false, drift: false }, T, track);
+  assert.ok(k.offroad);
+  assert.ok(k.speed < k.stats.maxSpeed, `boost on grass is capped (${k.speed.toFixed(0)})`);
+  k.boost = 0; k.drifting = true; k.driftDir = 1; k.driftCharge = 1.5; k.speed = 300;
+  step(k, { steer: 0, gas: true, brake: false, drift: false }, T, track);
+  assert.equal(k.drifting, false);
+  assert.equal(k.boost, 0, 'no mini-turbo off road');
+});

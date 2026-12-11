@@ -212,7 +212,9 @@
     <div class="banner" id="banner"><div class="ribbon" id="ribbon"><i class="tail l"></i><i class="tail r"></i><span id="banner-text"></span><small id="banner-sub"></small></div></div>
     <div class="callouts" id="callouts"></div>
     <div class="touch-controls" id="touch">
-      <div class="steer-zone" id="steer-zone"><div class="steer-knob" id="steer-knob"></div><span class="steer-hint" id="steer-hint">Drag to steer</span></div>
+      <div class="steer-zone" id="steer-zone"><div class="steer-knob" id="steer-knob"></div>
+        <div class="wheel" id="wheel" aria-hidden="true"><svg viewBox="-50 -50 100 100"><circle r="44" class="rim"/><circle r="44" class="rim-in"/><path d="M-41-6 L-10-6 L-8 6 L-40 8 Z M41-6 L10-6 L8 6 L40 8 Z M-7 8 L7 8 L5 42 L-5 42 Z" class="spoke"/><circle r="11" class="hub"/><rect x="-3" y="-47" width="6" height="9" rx="2" class="mark"/></svg></div>
+        <span class="steer-hint" id="steer-hint">Drag to steer</span></div>
       <button class="tbtn t-item" data-k="item" aria-label="Use item"><span class="item-icon" id="t-item-icon"></span></button>
       <button class="tbtn t-drift" data-k="drift">Drift</button>
       <button class="tbtn t-brake" data-k="brake">Brake</button>
@@ -224,6 +226,7 @@
         <p class="small" id="pause-note"></p>
         <button class="btn primary" data-nav id="btn-resume">Resume</button>
         <button class="btn" data-nav id="btn-music">Music: On</button>
+        <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
         <button class="btn" data-nav id="btn-quit">Quit race</button>
       </div>
     </div>

@@ -4,8 +4,9 @@
 
 // ---------------------------------------------------------------- RACERS
 // weight: 'light' | 'medium' | 'heavy'
-//   light  = quick to accelerate, gets bumped around, lower top speed
-//   heavy  = high top speed, pushes others, slow to get going
+//   light  = quick to accelerate (and to recover from spins), better on grass, gets bumped around
+//   heavy  = shoves lighter karts aside and shrugs off bumps, slower to get going
+//   (top speed comes from the kart, not the racer)
 // Visual fields (colors, flags) belong to the character models and may be changed freely.
 export const CHARACTERS = [
   { id: 'ribbit', name: 'Ribbit', species: 'Frog', weight: 'light', body: '#86e07a', belly: '#f6ffdc', accent: '#ff8fc7', mark: '#5fc46c' },
@@ -57,7 +58,7 @@ export const ITEMS = {
   magnet: { name: 'Magnet', desc: 'Pulls you toward the racer ahead with a speed boost.', odds: [0, 2, 4] },
   cloud: { name: 'Rain Cloud', desc: 'Rains on the leader and slows them down.', odds: [0, 1, 3] },
   bomb: { name: 'Boom Bomb', desc: 'Lob it ahead. It bursts where it lands and spins out everyone nearby.', odds: [2, 3, 2] },
-  rush: { name: 'Sugar Rush', desc: 'Six seconds of top speed. Hits bounce off you and anyone you touch spins out.', odds: [0, 1, 3] },
+  rush: { name: 'Sugar Rush', desc: 'Six seconds of top speed. Hits bounce off you and you barge anyone you touch out of the way.', odds: [0, 1, 3] },
   spring: { name: 'Boing Spring', desc: 'A huge jump over karts, oil and grass, with a boost on landing.', odds: [3, 3, 2] },
 };
 

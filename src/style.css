@@ -43,6 +43,7 @@ kbd {
 }
 .only-touch { display: none; }
 .touch .only-touch { display: inline; }
+.touch .btn.only-touch { display: inline-flex; }
 .touch .only-key { display: none; }
 
 /* ---------- world + wash behind menus ---------- */
@@ -507,6 +508,19 @@ body.deep .shade::after { opacity: 1; }
   background: rgba(255, 255, 255, .55); display: none; box-shadow: 0 0 0 6px rgba(255, 255, 255, .5);
 }
 .steer-knob.on { display: block; }
+/* steering wheel (touch, default): always on screen at the bottom left, turns with your thumb */
+.wheel { display: none; position: absolute; left: calc(var(--safe-l) + clamp(14px, 4vh, 30px)); bottom: calc(var(--safe-b) + clamp(10px, 3vh, 24px));
+  width: clamp(120px, 42vh, 190px); height: clamp(120px, 42vh, 190px); pointer-events: none; opacity: .78; transition: opacity .15s; }
+.wheel svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.wheel .rim { fill: none; stroke: var(--ink); stroke-width: 11; }
+.wheel .rim-in { fill: rgba(255, 255, 255, .18); stroke: var(--pink); stroke-width: 6; }
+.wheel .spoke { fill: rgba(255, 255, 255, .9); stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+.wheel .hub { fill: var(--pink); stroke: var(--ink); stroke-width: 3; }
+.wheel .mark { fill: var(--lemon); stroke: var(--ink); stroke-width: 2; }
+.wheel.on { opacity: 1; }
+.steer-wheel .wheel { display: block; }
+.steer-wheel .steer-knob { display: none !important; }
+.steer-wheel .steer-hint { bottom: calc(var(--safe-b) + clamp(130px, 46vh, 205px)); }
 .steer-hint {
   position: absolute; left: calc(var(--safe-l) + 26px); bottom: calc(var(--safe-b) + clamp(60px, 24vh, 96px)); padding: 3px 14px 4px; border-radius: 999px; background: rgba(255, 255, 255, .85);
   border: 2.5px solid var(--ink); font: 600 15px var(--display); animation: bob-s 1.6s ease-in-out infinite;

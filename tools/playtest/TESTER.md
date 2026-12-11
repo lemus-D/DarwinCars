@@ -26,10 +26,11 @@ A command string is one or more segments separated by `;`. Each segment is
   a thumbstick or touch player can use in-between values. Use whichever you like, but say which style you used.
 - `gas` accelerate (you almost always want this). `brake` brakes / reverses.
 - `drift`: the drift button, held for the whole segment. A short tap (e.g. `0.1 s=0 gas drift`) is a bunny hop.
-  Pressing it while steering at speed starts a DRIFT in that direction. Keep holding drift across consecutive
-  segments to keep drifting. While drifting, steering INTO the drift tightens the turn, steering AWAY widens it.
-  The longer you drift, the more charge: release (a segment without `drift`) after blue (charge 0.70) for a small
-  boost or after orange (1.30) for a bigger one. Drifting needs speed; it ends by itself if you slow down a lot.
+  A DRIFT starts if, within 0.5 s of pressing drift (and still holding it), you steer at least 0.25 either way
+  at speed; it drifts in that direction. Keep `drift` in every consecutive segment to keep drifting: a segment
+  without `drift` releases the button and ends the drift. While drifting, steering INTO the drift tightens the turn,
+  neutral is a moderate arc, and full AWAY roughly straightens the kart. Charge builds with time held: release after
+  blue (charge 0.70) for a small boost or after orange (1.30) for a bigger one. Releasing on the grass gives no boost.
 - `item`: taps the item button at the start of that segment (uses your item if you have one).
 - In the air (gliding), steering still works, holding `gas` tucks the wing (faster), and tapping `drift` does a trick
   that pays a boost on landing.
