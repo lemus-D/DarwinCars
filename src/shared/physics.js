@@ -27,7 +27,7 @@ export const TUNE = {
   // full into is about normal full lock. So a soft drift into a mild bend is possible, and holding a drift
   // doesn't spin you round the corner.
   driftBase: 0.35,
-  driftRangeIn: 0.5,
+  driftRangeIn: 0.7,
   driftRangeOut: 0.35,
   driftChargeRate: 0.85, // charge per second (by time held, not by arc), before the kart's drift stat
   driftWindow: 0.5, // after pressing drift, steering past driftSteer within this long starts the drift
@@ -133,7 +133,7 @@ export function botProfile(level, rnd = Math.random) {
   return {
     level: L,
     lane: (rnd() - 0.5) * [0.9, 0.7, 0.5, 0.4][L],
-    skill: [0.82, 0.875, 0.95, 0.975][L] + rnd() * [0.06, 0.05, 0.035, 0.03][L],
+    skill: [0.82, 0.87, 0.94, 0.965][L] + rnd() * [0.06, 0.05, 0.035, 0.03][L],
     wobble: rnd() * 10,
     wobbleAmp: [0.3, 0.16, 0.08, 0.04][L],
     line: [0, 0.35, 0.7, 0.9][L],

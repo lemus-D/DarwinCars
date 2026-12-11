@@ -1,0 +1,775 @@
+{
+ "cfg": {
+  "character": "shelby",
+  "kart": "zipper",
+  "track": "meadow",
+  "cc": 100,
+  "laps": 2,
+  "seed": 11,
+  "bots": 5,
+  "name": "You"
+ },
+ "setup": {
+  "cls": 1,
+  "weight": 2.7,
+  "racerWeight": 4.4,
+  "kartWeight": 1,
+  "mass": 1.85,
+  "maxSpeed": 356.5,
+  "accel": 399,
+  "turnRate": 2.95,
+  "gripMul": 1.06,
+  "driftRate": 1.2000000000000002,
+  "driftTurnMul": 1.2,
+  "offroadMax": 177.4
+ },
+ "steps": 127,
+ "segments": 304,
+ "result": {
+  "finished": false,
+  "place": null,
+  "time": null,
+  "raceSeconds": 96.25,
+  "rankAtEnd": 6,
+  "field": [
+   {
+    "name": "Zoomer",
+    "character": "ziggy",
+    "kart": "comet",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Wobble",
+    "character": "clover",
+    "kart": "tubby",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Skid",
+    "character": "ribbit",
+    "kart": "comet",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Turbo Tim",
+    "character": "ribbit",
+    "kart": "buggy",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Nitro",
+    "character": "rumble",
+    "kart": "buggy",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "PLAYER",
+    "character": "shelby",
+    "kart": "zipper",
+    "finished": false,
+    "time": null,
+    "bot": false
+   }
+  ],
+  "lapTimes": []
+ },
+ "offroad": {
+  "seconds": 55.48,
+  "shareOfRace": 0.58,
+  "excursions": 14,
+  "afterDrift": 10,
+  "list": [
+   {
+    "t": 1.95,
+    "dur": 6.2,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 3.52
+   },
+   {
+    "t": 11.633,
+    "dur": 2.23,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 2.05
+   },
+   {
+    "t": 24.067,
+    "dur": 0.45,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.19
+   },
+   {
+    "t": 26.217,
+    "dur": 0.88,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.39
+   },
+   {
+    "t": 32.383,
+    "dur": 2.37,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.96
+   },
+   {
+    "t": 36.417,
+    "dur": 2.53,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 3.25
+   },
+   {
+    "t": 40.317,
+    "dur": 15.98,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 6.62
+   },
+   {
+    "t": 57.233,
+    "dur": 5.43,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 3.81
+   },
+   {
+    "t": 63.633,
+    "dur": 3.93,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 3.54
+   },
+   {
+    "t": 68.583,
+    "dur": 5.82,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 2.78
+   },
+   {
+    "t": 75.55,
+    "dur": 1.55,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.6
+   },
+   {
+    "t": 83.517,
+    "dur": 6.88,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 4.28
+   },
+   {
+    "t": 91.8,
+    "dur": 0.37,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.12
+   },
+   {
+    "t": 95.117,
+    "dur": 0.85,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.29
+   }
+  ]
+ },
+ "drift": {
+  "count": 32,
+  "list": [
+   {
+    "t": 9.717,
+    "dur": 0.95,
+    "dir": "R",
+    "kartTurnDeg": 41,
+    "roadTurnDeg": 14,
+    "overRotateDeg": 27,
+    "meanSteerInto": -0.16,
+    "counterSteerShare": 0.32,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.45
+   },
+   {
+    "t": 14.167,
+    "dur": 0.9,
+    "dir": "L",
+    "kartTurnDeg": -48,
+    "roadTurnDeg": -16,
+    "overRotateDeg": 32,
+    "meanSteerInto": 0.03,
+    "counterSteerShare": 0.28,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.45
+   },
+   {
+    "t": 16.267,
+    "dur": 1.22,
+    "dir": "R",
+    "kartTurnDeg": 51,
+    "roadTurnDeg": 34,
+    "overRotateDeg": 17,
+    "meanSteerInto": -0.15,
+    "counterSteerShare": 0.25,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": -0.44
+   },
+   {
+    "t": 22.05,
+    "dur": 1.92,
+    "dir": "R",
+    "kartTurnDeg": 100,
+    "roadTurnDeg": 44,
+    "overRotateDeg": 57,
+    "meanSteerInto": -0.02,
+    "counterSteerShare": 0.16,
+    "tier": "orange",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.17
+   },
+   {
+    "t": 24.667,
+    "dur": 1.05,
+    "dir": "R",
+    "kartTurnDeg": 113,
+    "roadTurnDeg": 23,
+    "overRotateDeg": 90,
+    "meanSteerInto": 0.64,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.32
+   },
+   {
+    "t": 27.667,
+    "dur": 1.97,
+    "dir": "L",
+    "kartTurnDeg": -119,
+    "roadTurnDeg": -105,
+    "overRotateDeg": 14,
+    "meanSteerInto": 0.38,
+    "counterSteerShare": 0.13,
+    "tier": "orange",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.14
+   },
+   {
+    "t": 32.733,
+    "dur": 2.15,
+    "dir": "R",
+    "kartTurnDeg": 205,
+    "roadTurnDeg": 25,
+    "overRotateDeg": 180,
+    "meanSteerInto": 0.13,
+    "counterSteerShare": 0.09,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.96
+   },
+   {
+    "t": 35.283,
+    "dur": 0.92,
+    "dir": "R",
+    "kartTurnDeg": 71,
+    "roadTurnDeg": -26,
+    "overRotateDeg": 45,
+    "meanSteerInto": 0.39,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 2.68
+   },
+   {
+    "t": 36.5,
+    "dur": 1.05,
+    "dir": "L",
+    "kartTurnDeg": -112,
+    "roadTurnDeg": 69,
+    "overRotateDeg": 43,
+    "meanSteerInto": 0.46,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -1.37
+   },
+   {
+    "t": 38.617,
+    "dur": 1.22,
+    "dir": "R",
+    "kartTurnDeg": 98,
+    "roadTurnDeg": 13,
+    "overRotateDeg": 85,
+    "meanSteerInto": 0.17,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.44
+   },
+   {
+    "t": 40.333,
+    "dur": 1.22,
+    "dir": "R",
+    "kartTurnDeg": 65,
+    "roadTurnDeg": 30,
+    "overRotateDeg": 35,
+    "meanSteerInto": -0.09,
+    "counterSteerShare": 0.25,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -1.11
+   },
+   {
+    "t": 41.65,
+    "dur": 1.37,
+    "dir": "R",
+    "kartTurnDeg": 87,
+    "roadTurnDeg": 12,
+    "overRotateDeg": 75,
+    "meanSteerInto": -0.1,
+    "counterSteerShare": 0.18,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -2.62
+   },
+   {
+    "t": 43.117,
+    "dur": 0.85,
+    "dir": "L",
+    "kartTurnDeg": -121,
+    "roadTurnDeg": 7,
+    "overRotateDeg": 115,
+    "meanSteerInto": 0.58,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 3.81
+   },
+   {
+    "t": 44.667,
+    "dur": 0.77,
+    "dir": "R",
+    "kartTurnDeg": 61,
+    "roadTurnDeg": 1,
+    "overRotateDeg": 60,
+    "meanSteerInto": -0.02,
+    "counterSteerShare": 0.33,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -3.76
+   },
+   {
+    "t": 45.933,
+    "dur": 0.5,
+    "dir": "R",
+    "kartTurnDeg": 54,
+    "roadTurnDeg": 3,
+    "overRotateDeg": 51,
+    "meanSteerInto": 0.38,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -4.8
+   },
+   {
+    "t": 48.5,
+    "dur": 0.92,
+    "dir": "R",
+    "kartTurnDeg": 36,
+    "roadTurnDeg": 18,
+    "overRotateDeg": 18,
+    "meanSteerInto": -0.2,
+    "counterSteerShare": 0.33,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -4.5
+   },
+   {
+    "t": 50.633,
+    "dur": 0.87,
+    "dir": "L",
+    "kartTurnDeg": -58,
+    "roadTurnDeg": -160,
+    "overRotateDeg": -102,
+    "meanSteerInto": -0.04,
+    "counterSteerShare": 0.17,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 6.62
+   },
+   {
+    "t": 55,
+    "dur": 1.42,
+    "dir": "L",
+    "kartTurnDeg": -87,
+    "roadTurnDeg": 6,
+    "overRotateDeg": 82,
+    "meanSteerInto": -0.12,
+    "counterSteerShare": 0.14,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 2.57
+   },
+   {
+    "t": 56.917,
+    "dur": 0.82,
+    "dir": "R",
+    "kartTurnDeg": 40,
+    "roadTurnDeg": -1,
+    "overRotateDeg": 39,
+    "meanSteerInto": -0.08,
+    "counterSteerShare": 0.37,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 3.18
+   },
+   {
+    "t": 62.833,
+    "dur": 1.42,
+    "dir": "R",
+    "kartTurnDeg": 75,
+    "roadTurnDeg": -1,
+    "overRotateDeg": 74,
+    "meanSteerInto": -0.08,
+    "counterSteerShare": 0.35,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.76
+   },
+   {
+    "t": 64.85,
+    "dur": 1.37,
+    "dir": "R",
+    "kartTurnDeg": 115,
+    "roadTurnDeg": -28,
+    "overRotateDeg": 87,
+    "meanSteerInto": 0.05,
+    "counterSteerShare": 0.11,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -1.83
+   },
+   {
+    "t": 67.567,
+    "dur": 0.92,
+    "dir": "L",
+    "kartTurnDeg": -60,
+    "roadTurnDeg": -4,
+    "overRotateDeg": 56,
+    "meanSteerInto": 0.08,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.97
+   },
+   {
+    "t": 68.683,
+    "dur": 1.35,
+    "dir": "L",
+    "kartTurnDeg": -102,
+    "roadTurnDeg": -8,
+    "overRotateDeg": 94,
+    "meanSteerInto": 0.16,
+    "counterSteerShare": 0.22,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -1.3
+   },
+   {
+    "t": 70.533,
+    "dur": 1.02,
+    "dir": "L",
+    "kartTurnDeg": -157,
+    "roadTurnDeg": -1,
+    "overRotateDeg": 156,
+    "meanSteerInto": 0.65,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -1.33
+   },
+   {
+    "t": 72.9,
+    "dur": 0.75,
+    "dir": "R",
+    "kartTurnDeg": 52,
+    "roadTurnDeg": 2,
+    "overRotateDeg": 50,
+    "meanSteerInto": -0.07,
+    "counterSteerShare": 0.27,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 2.31
+   },
+   {
+    "t": 74.4,
+    "dur": 1.25,
+    "dir": "R",
+    "kartTurnDeg": 87,
+    "roadTurnDeg": -4,
+    "overRotateDeg": 83,
+    "meanSteerInto": 0.1,
+    "counterSteerShare": 0.16,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.96
+   },
+   {
+    "t": 76.45,
+    "dur": 0.45,
+    "dir": "R",
+    "kartTurnDeg": 57,
+    "roadTurnDeg": -1,
+    "overRotateDeg": 57,
+    "meanSteerInto": 0.53,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -0.15
+   },
+   {
+    "t": 82.317,
+    "dur": 1.12,
+    "dir": "R",
+    "kartTurnDeg": 76,
+    "roadTurnDeg": 12,
+    "overRotateDeg": 64,
+    "meanSteerInto": 0.24,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.56
+   },
+   {
+    "t": 84.583,
+    "dur": 1.55,
+    "dir": "L",
+    "kartTurnDeg": -171,
+    "roadTurnDeg": 23,
+    "overRotateDeg": 148,
+    "meanSteerInto": 0.25,
+    "counterSteerShare": 0.13,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 4.28
+   },
+   {
+    "t": 86.933,
+    "dur": 1.47,
+    "dir": "R",
+    "kartTurnDeg": 154,
+    "roadTurnDeg": 15,
+    "overRotateDeg": 139,
+    "meanSteerInto": 0.28,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -1.42
+   },
+   {
+    "t": 90.1,
+    "dur": 1.55,
+    "dir": "R",
+    "kartTurnDeg": 127,
+    "roadTurnDeg": 18,
+    "overRotateDeg": 110,
+    "meanSteerInto": 0.17,
+    "counterSteerShare": 0.13,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -0.5
+   },
+   {
+    "t": 94.35,
+    "dur": 1.12,
+    "dir": "L",
+    "kartTurnDeg": -79,
+    "roadTurnDeg": -31,
+    "overRotateDeg": 49,
+    "meanSteerInto": 0.25,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.29
+   }
+  ],
+  "summary": {
+   "tiers": {
+    "none": 18,
+    "blue": 12,
+    "orange": 2
+   },
+   "endedOffroad": 28,
+   "meanDur": 1.17,
+   "meanOverRotateDeg": 67,
+   "usedCounterSteer": 10
+  }
+ },
+ "hopsWithoutDrift": 2,
+ "contact": {
+  "bumps": 2,
+  "bumpPartners": [
+   {
+    "t": 0.7,
+    "who": "Zoomer",
+    "character": "ziggy",
+    "theirMass": 2.13,
+    "myMass": 1.85
+   },
+   {
+    "t": 1.35,
+    "who": "Turbo Tim",
+    "character": "ribbit",
+    "theirMass": 1.5,
+    "myMass": 1.85
+   }
+  ],
+  "hitsTaken": [],
+  "blocked": 0
+ },
+ "items": {
+  "list": [
+   {
+    "item": "turbo",
+    "got": 16.883,
+    "used": 17.833,
+    "heldFor": 0.95
+   },
+   {
+    "item": "magnet",
+    "got": 22.883,
+    "used": 26.367,
+    "heldFor": 3.48
+   },
+   {
+    "item": "magnet",
+    "got": 30,
+    "used": 47.733,
+    "heldFor": 17.73
+   },
+   {
+    "item": "bee",
+    "got": 57.5,
+    "used": 58.583,
+    "heldFor": 1.08
+   }
+  ],
+  "boxes": 4
+ },
+ "boosts": {
+  "pads": 4,
+  "rings": 3,
+  "slipstream": 1,
+  "glides": 2
+ },
+ "wrongWaySeconds": 0,
+ "inputs": {
+  "meanSegmentSec": 0.32,
+  "steerValues": [
+   [
+    0,
+    42.75
+   ],
+   [
+    -1,
+    12.74
+   ],
+   [
+    0.3,
+    11
+   ],
+   [
+    1,
+    10
+   ],
+   [
+    -0.3,
+    3.65
+   ],
+   [
+    0.5,
+    3.25
+   ],
+   [
+    0.2,
+    3.2
+   ],
+   [
+    -0.5,
+    2.75
+   ]
+  ],
+  "brakeSeconds": 0,
+  "noGasSeconds": 0
+ },
+ "speed": {
+  "meanOnRoad": 391,
+  "shareAtTopSpeed": 0.37
+ },
+ "notes": [
+  {
+   "t": 2.5,
+   "lap": 0,
+   "text": "Held full left 1.5s on a straight by my own mistake: keyboard full-lock rotates nose ~120deg/s, spun 180deg and ended 246% off road. Expected, but full lock is very sharp at speed on keyboard; tap steering needed."
+  },
+  {
+   "t": 11.95,
+   "lap": 1,
+   "text": "Keyboard tap of 0.3s full lock turned nose ~40deg at boost speed 553 (I steered wrong way, my error) and put me 183% off road in 1s. Full-lock keyboard sensitivity at speed is high; 0.15s taps are about right."
+  },
+  {
+   "t": 25.7,
+   "lap": 1,
+   "text": "t=25: right drift started while boosted (553u/s) at left edge slid me outward off the road's left side even steering into drift; boosted speed + drift = hard to keep on road. Drift charge doesn't build off road (stuck 0.57)."
+  },
+  {
+   "t": 40.02,
+   "lap": 1,
+   "text": "Soft drift into mild corners (0.12s tap into drift, then neutral/slight away) works nicely: stayed within ~35% of center, blue/orange mini-turbo on exit. Neutral drift arc is ~50-70deg/s, gentle. Long drifts (>1.5s) over-rotate 35-45deg past the road and lose speed to ~330 though."
+  },
+  {
+   "t": 52.43,
+   "lap": 2,
+   "text": "t=52 jumped from 4th to 1st within ~3s mostly via chained blue boosts; CPUs seem beatable, race feels fair on this wide course."
+  },
+  {
+   "t": 71.53,
+   "lap": 2,
+   "text": "t=71 left drift at 553 boosted speed in the river: slid outward to the RIGHT edge (122%) even steering full into the drift. Drift while boosting has a wide outward slip; with orange boost carried into a bend it is unfair-feeling. Mild neutral drifts at 357 stay centered fine."
+  }
+ ]
+}

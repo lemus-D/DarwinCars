@@ -1,0 +1,444 @@
+{
+ "cfg": {
+  "character": "clover",
+  "kart": "tubby",
+  "track": "lagoon",
+  "cc": 100,
+  "laps": 2,
+  "seed": 44,
+  "bots": 5,
+  "name": "You"
+ },
+ "setup": {
+  "cls": 1,
+  "weight": 3.5,
+  "racerWeight": 2,
+  "kartWeight": 5,
+  "mass": 2.25,
+  "maxSpeed": 363.5,
+  "accel": 240,
+  "turnRate": 2.6500000000000004,
+  "gripMul": 1,
+  "driftRate": 1,
+  "driftTurnMul": 1.0999999999999999,
+  "offroadMax": 171
+ },
+ "steps": 95,
+ "segments": 198,
+ "result": {
+  "finished": true,
+  "place": 6,
+  "time": 106.667,
+  "raceSeconds": 106.67,
+  "rankAtEnd": 6,
+  "field": [
+   {
+    "name": "Wobble",
+    "character": "bandit",
+    "kart": "comet",
+    "finished": true,
+    "time": 83.633,
+    "bot": true
+   },
+   {
+    "name": "Turbo Tim",
+    "character": "bandit",
+    "kart": "buggy",
+    "finished": true,
+    "time": 83.733,
+    "bot": true
+   },
+   {
+    "name": "Skid",
+    "character": "mochi",
+    "kart": "zipper",
+    "finished": true,
+    "time": 84.367,
+    "bot": true
+   },
+   {
+    "name": "Zoomer",
+    "character": "ziggy",
+    "kart": "tubby",
+    "finished": true,
+    "time": 84.417,
+    "bot": true
+   },
+   {
+    "name": "Nitro",
+    "character": "bao",
+    "kart": "zipper",
+    "finished": true,
+    "time": 84.567,
+    "bot": true
+   },
+   {
+    "name": "PLAYER",
+    "character": "clover",
+    "kart": "tubby",
+    "finished": true,
+    "time": 106.667,
+    "bot": false
+   }
+  ],
+  "lapTimes": [
+   52.17,
+   54.5
+  ]
+ },
+ "offroad": {
+  "seconds": 27.65,
+  "shareOfRace": 0.26,
+  "excursions": 16,
+  "afterDrift": 4,
+  "list": [
+   {
+    "t": 6.15,
+    "dur": 0.45,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.14
+   },
+   {
+    "t": 8.15,
+    "dur": 0.65,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.14
+   },
+   {
+    "t": 16.917,
+    "dur": 0.82,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.16
+   },
+   {
+    "t": 19.317,
+    "dur": 1.2,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.38
+   },
+   {
+    "t": 35.167,
+    "dur": 2.63,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.48
+   },
+   {
+    "t": 43.717,
+    "dur": 5.1,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 3.36
+   },
+   {
+    "t": 62.85,
+    "dur": 1.27,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.46
+   },
+   {
+    "t": 65.183,
+    "dur": 2.32,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 2.77
+   },
+   {
+    "t": 68.1,
+    "dur": 4.83,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 3.43
+   },
+   {
+    "t": 75.367,
+    "dur": 0.88,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.14
+   },
+   {
+    "t": 77.833,
+    "dur": 3.2,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.98
+   },
+   {
+    "t": 87.183,
+    "dur": 1.2,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.38
+   },
+   {
+    "t": 90.217,
+    "dur": 0.43,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.04
+   },
+   {
+    "t": 92.1,
+    "dur": 1.38,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.39
+   },
+   {
+    "t": 99.883,
+    "dur": 1.02,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.22
+   },
+   {
+    "t": 105.017,
+    "dur": 0.27,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.01
+   }
+  ]
+ },
+ "drift": {
+  "count": 8,
+  "list": [
+   {
+    "t": 17.917,
+    "dur": 1.7,
+    "dir": "L",
+    "kartTurnDeg": -143,
+    "roadTurnDeg": -91,
+    "overRotateDeg": 51,
+    "meanSteerInto": 0.64,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.38
+   },
+   {
+    "t": 27.917,
+    "dur": 1.1,
+    "dir": "R",
+    "kartTurnDeg": 49,
+    "roadTurnDeg": 40,
+    "overRotateDeg": 9,
+    "meanSteerInto": 0.07,
+    "counterSteerShare": 0.36,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.29
+   },
+   {
+    "t": 32.117,
+    "dur": 1.65,
+    "dir": "L",
+    "kartTurnDeg": -108,
+    "roadTurnDeg": -67,
+    "overRotateDeg": 41,
+    "meanSteerInto": 0.45,
+    "counterSteerShare": 0,
+    "tier": "orange",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.88
+   },
+   {
+    "t": 34.967,
+    "dur": 1.05,
+    "dir": "L",
+    "kartTurnDeg": -83,
+    "roadTurnDeg": -31,
+    "overRotateDeg": 52,
+    "meanSteerInto": 0.54,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.48
+   },
+   {
+    "t": 49.117,
+    "dur": 0.8,
+    "dir": "L",
+    "kartTurnDeg": -60,
+    "roadTurnDeg": -2,
+    "overRotateDeg": 58,
+    "meanSteerInto": 0.55,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": -0.03
+   },
+   {
+    "t": 50.517,
+    "dur": 1,
+    "dir": "R",
+    "kartTurnDeg": 69,
+    "roadTurnDeg": 13,
+    "overRotateDeg": 55,
+    "meanSteerInto": 0.52,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.67
+   },
+   {
+    "t": 67.617,
+    "dur": 0.9,
+    "dir": "L",
+    "kartTurnDeg": -78,
+    "roadTurnDeg": 8,
+    "overRotateDeg": 70,
+    "meanSteerInto": 0.8,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 3.42
+   },
+   {
+    "t": 86.317,
+    "dur": 1.1,
+    "dir": "L",
+    "kartTurnDeg": -75,
+    "roadTurnDeg": -54,
+    "overRotateDeg": 21,
+    "meanSteerInto": 0.48,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.38
+   }
+  ],
+  "summary": {
+   "tiers": {
+    "none": 4,
+    "blue": 3,
+    "orange": 1
+   },
+   "endedOffroad": 4,
+   "meanDur": 1.16,
+   "meanOverRotateDeg": 45,
+   "usedCounterSteer": 1
+  }
+ },
+ "hopsWithoutDrift": 0,
+ "contact": {
+  "bumps": 2,
+  "bumpPartners": [
+   {
+    "t": 1.15,
+    "who": "Skid",
+    "character": "mochi",
+    "theirMass": 1.45,
+    "myMass": 2.25
+   },
+   {
+    "t": 2.85,
+    "who": "Zoomer",
+    "character": "ziggy",
+    "theirMass": 2.38,
+    "myMass": 2.25
+   }
+  ],
+  "hitsTaken": [],
+  "blocked": 0
+ },
+ "items": {
+  "list": [
+   {
+    "item": "zap",
+    "got": 11.283,
+    "used": 11.717,
+    "heldFor": 0.43
+   },
+   {
+    "item": "turbo",
+    "got": 40.817,
+    "used": 44.017,
+    "heldFor": 3.2
+   },
+   {
+    "item": "rush",
+    "got": 61.317,
+    "used": 61.817,
+    "heldFor": 0.5
+   },
+   {
+    "item": "triple",
+    "got": 75.433,
+    "used": 76.817,
+    "heldFor": 1.38
+   }
+  ],
+  "boxes": 4
+ },
+ "boosts": {
+  "pads": 8,
+  "rings": 4,
+  "slipstream": 2,
+  "glides": 2
+ },
+ "wrongWaySeconds": 0,
+ "inputs": {
+  "meanSegmentSec": 0.54,
+  "steerValues": [
+   [
+    0.1,
+    12.9
+   ],
+   [
+    0.3,
+    10.3
+   ],
+   [
+    0.2,
+    7.6
+   ],
+   [
+    -0.5,
+    7.45
+   ],
+   [
+    0.5,
+    6.9
+   ],
+   [
+    0.4,
+    6.8
+   ],
+   [
+    -0.1,
+    6.7
+   ],
+   [
+    0,
+    6.7
+   ]
+  ],
+  "brakeSeconds": 0,
+  "noGasSeconds": 0
+ },
+ "speed": {
+  "meanOnRoad": 373,
+  "shareAtTopSpeed": 0.51
+ },
+ "notes": [
+  {
+   "t": 12.7,
+   "lap": 1,
+   "text": "Used Zap at 11.75s while 6th with nobody within 550u: event just says 'zap', a hazard 'zap 616u ahead at 311% left' appears. No feedback on whether it hit anyone; confusing. Thumbstick 0.6-0.8 steering overcorrects hard on boat (58deg swing)."
+  },
+  {
+   "t": 36,
+   "lap": 1,
+   "text": "35.2s: hit a ~563 boost (pad/orange) then went off the road at 103% right; speed went 563->459->355->251->171 in 0.8s on grass. Boost on grass is cancelled/decays fast; feels right-ish but heavy drag, and boost carried me off at the corner exit so it was hard to control."
+  },
+  {
+   "t": 45.2,
+   "lap": 1,
+   "text": "44.05s: used Turbo on grass 175% left. Speed held ~348 flat (vs 171 normal grass) for ~1.2s while boost lasted then expected drop. Boost on grass feels useful, a decent rescue, but I drove 335% off the road with no wall/respawn, and no barrier."
+  },
+  {
+   "t": 76.8,
+   "lap": 2,
+   "text": "Triple item = 3 consecutive turbo boosts (x3 -> x1 after two taps). Each tap near-instantly kicks speed to 563; first tap while on grass at 340 held ~348. Clean, clear counter. Sugar Rush (rush) when I used it just gave me a ~4s+ boost; couldn't test CPU Sugar Rush karts, I was 6th and never near anyone all race, so no hit/oil data from other karts."
+  }
+ ]
+}

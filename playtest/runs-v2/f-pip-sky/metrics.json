@@ -1,0 +1,583 @@
+{
+ "cfg": {
+  "character": "pip",
+  "kart": "zipper",
+  "track": "sky",
+  "cc": 50,
+  "laps": 2,
+  "seed": 55,
+  "bots": 5,
+  "name": "You"
+ },
+ "setup": {
+  "cls": 0.86,
+  "weight": 1.25,
+  "racerWeight": 1.5,
+  "kartWeight": 1,
+  "mass": 1.125,
+  "maxSpeed": 306.59,
+  "accel": 380.55,
+  "turnRate": 2.805980487505287,
+  "gripMul": 1.06,
+  "driftRate": 1.2000000000000002,
+  "driftTurnMul": 1.2,
+  "offroadMax": 162.54
+ },
+ "steps": 115,
+ "segments": 259,
+ "result": {
+  "finished": true,
+  "place": 1,
+  "time": 119.383,
+  "raceSeconds": 119.38,
+  "rankAtEnd": 1,
+  "field": [
+   {
+    "name": "PLAYER",
+    "character": "pip",
+    "kart": "zipper",
+    "finished": true,
+    "time": 119.383,
+    "bot": false
+   },
+   {
+    "name": "Wobble",
+    "character": "bandit",
+    "kart": "zipper",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Turbo Tim",
+    "character": "rumble",
+    "kart": "comet",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Zoomer",
+    "character": "rumble",
+    "kart": "zipper",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Skid",
+    "character": "bao",
+    "kart": "zipper",
+    "finished": false,
+    "time": null,
+    "bot": true
+   },
+   {
+    "name": "Nitro",
+    "character": "ribbit",
+    "kart": "zipper",
+    "finished": false,
+    "time": null,
+    "bot": true
+   }
+  ],
+  "lapTimes": [
+   59.53,
+   59.85
+  ]
+ },
+ "offroad": {
+  "seconds": 16.7,
+  "shareOfRace": 0.14,
+  "excursions": 10,
+  "afterDrift": 5,
+  "list": [
+   {
+    "t": 12.517,
+    "dur": 0.33,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.04
+   },
+   {
+    "t": 15.317,
+    "dur": 7.97,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 2.95
+   },
+   {
+    "t": 27.15,
+    "dur": 2.25,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.49
+   },
+   {
+    "t": 31.133,
+    "dur": 1.22,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.36
+   },
+   {
+    "t": 56.35,
+    "dur": 1.6,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.67
+   },
+   {
+    "t": 81,
+    "dur": 0.08,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1
+   },
+   {
+    "t": 87.067,
+    "dur": 0.88,
+    "duringOrJustAfterDrift": true,
+    "maxLat": 1.22
+   },
+   {
+    "t": 100.083,
+    "dur": 0.28,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.03
+   },
+   {
+    "t": 105.6,
+    "dur": 1.18,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.31
+   },
+   {
+    "t": 109.183,
+    "dur": 0.9,
+    "duringOrJustAfterDrift": false,
+    "maxLat": 1.29
+   }
+  ]
+ },
+ "drift": {
+  "count": 9,
+  "list": [
+   {
+    "t": 14.017,
+    "dur": 1.2,
+    "dir": "R",
+    "kartTurnDeg": 84,
+    "roadTurnDeg": 15,
+    "overRotateDeg": 70,
+    "meanSteerInto": 0.35,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -0.11
+   },
+   {
+    "t": 26.017,
+    "dur": 0.9,
+    "dir": "L",
+    "kartTurnDeg": -65,
+    "roadTurnDeg": -17,
+    "overRotateDeg": 48,
+    "meanSteerInto": 0.43,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 0.18
+   },
+   {
+    "t": 30.617,
+    "dur": 0.8,
+    "dir": "R",
+    "kartTurnDeg": 53,
+    "roadTurnDeg": 47,
+    "overRotateDeg": 6,
+    "meanSteerInto": 0.31,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.36
+   },
+   {
+    "t": 46.217,
+    "dur": 0.8,
+    "dir": "R",
+    "kartTurnDeg": 47,
+    "roadTurnDeg": 25,
+    "overRotateDeg": 21,
+    "meanSteerInto": 0.25,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": -0.43
+   },
+   {
+    "t": 53.817,
+    "dur": 1,
+    "dir": "R",
+    "kartTurnDeg": 64,
+    "roadTurnDeg": 27,
+    "overRotateDeg": 38,
+    "meanSteerInto": 0.32,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.72
+   },
+   {
+    "t": 80.417,
+    "dur": 0.9,
+    "dir": "L",
+    "kartTurnDeg": -66,
+    "roadTurnDeg": -11,
+    "overRotateDeg": 55,
+    "meanSteerInto": 0.44,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1
+   },
+   {
+    "t": 86.317,
+    "dur": 1,
+    "dir": "R",
+    "kartTurnDeg": 68,
+    "roadTurnDeg": 81,
+    "overRotateDeg": -13,
+    "meanSteerInto": 0.34,
+    "counterSteerShare": 0,
+    "tier": "none",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": -0.12
+   },
+   {
+    "t": 107.717,
+    "dur": 0.8,
+    "dir": "L",
+    "kartTurnDeg": -47,
+    "roadTurnDeg": -64,
+    "overRotateDeg": -17,
+    "meanSteerInto": 0.25,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": true,
+    "maxLatOutside": 1.13
+   },
+   {
+    "t": 111.317,
+    "dur": 1,
+    "dir": "R",
+    "kartTurnDeg": 66,
+    "roadTurnDeg": 41,
+    "overRotateDeg": 25,
+    "meanSteerInto": 0.34,
+    "counterSteerShare": 0,
+    "tier": "blue",
+    "endedBy": "release",
+    "wentOffroad": false,
+    "maxLatOutside": 0.74
+   }
+  ],
+  "summary": {
+   "tiers": {
+    "none": 2,
+    "blue": 7,
+    "orange": 0
+   },
+   "endedOffroad": 6,
+   "meanDur": 0.93,
+   "meanOverRotateDeg": 26,
+   "usedCounterSteer": 0
+  }
+ },
+ "hopsWithoutDrift": 0,
+ "contact": {
+  "bumps": 15,
+  "bumpPartners": [
+   {
+    "t": 0.65,
+    "who": "Turbo Tim",
+    "character": "rumble",
+    "theirMass": 2.7,
+    "myMass": 1.13
+   },
+   {
+    "t": 0.85,
+    "who": "Nitro",
+    "character": "ribbit",
+    "theirMass": 1,
+    "myMass": 1.13
+   },
+   {
+    "t": 1.95,
+    "who": "Zoomer",
+    "character": "rumble",
+    "theirMass": 1.95,
+    "myMass": 1.13
+   },
+   {
+    "t": 3.8,
+    "who": "Zoomer",
+    "character": "rumble",
+    "theirMass": 1.95,
+    "myMass": 1.13
+   },
+   {
+    "t": 5,
+    "who": "Turbo Tim",
+    "character": "rumble",
+    "theirMass": 2.7,
+    "myMass": 1.13
+   },
+   {
+    "t": 5,
+    "who": "Zoomer",
+    "character": "rumble",
+    "theirMass": 1.95,
+    "myMass": 1.13
+   },
+   {
+    "t": 5.7,
+    "who": "Skid",
+    "character": "bao",
+    "theirMass": 1.75,
+    "myMass": 1.13
+   },
+   {
+    "t": 5.95,
+    "who": "Turbo Tim",
+    "character": "rumble",
+    "theirMass": 2.7,
+    "myMass": 1.13
+   },
+   {
+    "t": 10.3,
+    "who": "Wobble",
+    "character": "bandit",
+    "theirMass": 1.6,
+    "myMass": 1.13
+   },
+   {
+    "t": 11.05,
+    "who": "Nitro",
+    "character": "ribbit",
+    "theirMass": 1,
+    "myMass": 1.13
+   },
+   {
+    "t": 13.55,
+    "who": "Skid",
+    "character": "bao",
+    "theirMass": 1.75,
+    "myMass": 1.13
+   },
+   {
+    "t": 14.15,
+    "who": "Wobble",
+    "character": "bandit",
+    "theirMass": 1.6,
+    "myMass": 1.13
+   },
+   {
+    "t": 32.85,
+    "who": "Zoomer",
+    "character": "rumble",
+    "theirMass": 1.95,
+    "myMass": 1.13
+   },
+   {
+    "t": 52.5,
+    "who": "Turbo Tim",
+    "character": "rumble",
+    "theirMass": 2.7,
+    "myMass": 1.13
+   },
+   {
+    "t": 54.85,
+    "who": "Turbo Tim",
+    "character": "rumble",
+    "theirMass": 2.7,
+    "myMass": 1.13
+   }
+  ],
+  "hitsTaken": [],
+  "blocked": 0
+ },
+ "items": {
+  "list": [
+   {
+    "item": "bee",
+    "got": 34,
+    "used": 34.217,
+    "heldFor": 0.22
+   },
+   {
+    "item": "magnet",
+    "got": 49.133,
+    "used": 50.017,
+    "heldFor": 0.88
+   },
+   {
+    "item": "turbo",
+    "got": 55.083,
+    "used": 55.117,
+    "heldFor": 0.03
+   },
+   {
+    "item": "bubble",
+    "got": 70.05,
+    "used": null,
+    "heldFor": null
+   }
+  ],
+  "boxes": 4
+ },
+ "boosts": {
+  "pads": 8,
+  "rings": 6,
+  "slipstream": 7,
+  "glides": 4
+ },
+ "wrongWaySeconds": 0,
+ "inputs": {
+  "meanSegmentSec": 0.47,
+  "steerValues": [
+   [
+    0,
+    26.6
+   ],
+   [
+    0.2,
+    18.1
+   ],
+   [
+    0.3,
+    11.7
+   ],
+   [
+    -0.2,
+    9.1
+   ],
+   [
+    0.4,
+    8.2
+   ],
+   [
+    -0.3,
+    7.9
+   ],
+   [
+    -0.5,
+    4.6
+   ],
+   [
+    0.1,
+    4.5
+   ]
+  ],
+  "brakeSeconds": 0,
+  "noGasSeconds": 0
+ },
+ "speed": {
+  "meanOnRoad": 326,
+  "shareAtTopSpeed": 0.76
+ },
+ "notes": [
+  {
+   "t": 1,
+   "lap": 0,
+   "text": "Step 1: I only tapped s=-0.3 for 1s with gas, expecting a slight nudge left toward the road center. Instead my nose swung 36 degrees left in one second and the road now sits 40 degrees to my right. I bumped Turbo Tim and Nitro. Even a small steer input at 300 speed overshoots a lot."
+  },
+  {
+   "t": 7.9,
+   "lap": 1,
+   "text": "Steps 2-7: Steering feels very twitchy at full speed. A 0.3s tap at s=-0.6 swung the nose 36 degrees in about a second, and a 0.8s steer right overcorrected to 26 degrees the other way. I ended at 93% left, almost off the road, and went from 4th to 6th. Expected: small inputs produce small turns."
+  },
+  {
+   "t": 7.9,
+   "lap": 1,
+   "text": "Glide gap: the glide ramp and gliding felt good. Tapping drift in the air gave TRICK DONE (boost on landing) and a boost ring event fired, which is a satisfying reward. The air trick is discoverable from the 'trick available' hint in the state line, though a beginner would not know what 'tap drift' does without being told."
+  },
+  {
+   "t": 11.1,
+   "lap": 1,
+   "text": "Step ~10-11: after landing I was 2nd-4th with boost, and I bumped Wobble and Nitro. I wanted the item boxes but they were 'at center, 55% right' and I drifted left and missed them. Going for items in a fast race is hard with this steering sensitivity; Item stayed 'none' for the first 11 seconds."
+  },
+  {
+   "t": 15.5,
+   "lap": 1,
+   "text": "t=14.25: started a right drift with s=0.5 then held s=0.3 for ~0.9s (neutral-to-inward arc, as the brief suggests for a mild corner). Nose rotated from 0 to 70 degrees in about 1 second and I ran off the road at 105% right. The road was only a mild right bend (about 14-30 degrees). I expected a moderate arc, not a spin. This is the most frustrating moment so far for a beginner."
+  },
+  {
+   "t": 23.9,
+   "lap": 1,
+   "text": "t=15.5-23.9: after the spin-out I spent about 8 seconds off road on grass (speed fell from 307 to 163) and oscillated between 40 and 80 degrees left and right of the road direction. Every input I gave overshot. This is partly my own control of the kart, but the response on grass seems much faster than I expected and the state line does not tell me clearly which way to turn. 'Position across road 244% right' is hard to read when I just need to know the way back."
+  },
+  {
+   "t": 27.4,
+   "lap": 1,
+   "text": "t=26.25-27.4: second drift attempt, now left, into a left bend (road 13-18 degrees left). I held s=-0.5 then s=-0.4, which I read as the 'moderate arc' in the brief. Heading went 20 -> 35 -> 48 -> 53 degrees left in under 1s and I left the road at 106% left. Charge reached only blue (0.84) and I had no boost-worthy line. The drift rotates much faster than the road curve, so beginners will go off road when they drift into a bend that is only mildly left."
+  },
+  {
+   "t": 31.6,
+   "lap": 1,
+   "text": "t=30.6-31.6: I tried a right drift (s=0.5 then 0.2) into a right bend that was 44 degrees and 110u to my right at 100u. Instead of turning right, the kart slid out to the LEFT edge and onto grass (102% left, then 134%). The drift never built any charge (0.45 = off road, no boost). I cannot tell from the state line why the drift went outward; I was 63% left going into it, so starting the drift near the left edge of a right bend may be the cause. Would a beginner know to drift from the inside? The state line does not say."
+  },
+  {
+   "t": 35,
+   "lap": 1,
+   "text": "t=34.2: picked up a bee item after the item box roll (roll shows as '(rolling...)' for about a second, which is a nice tease). Used it on Nitro 42u ahead; the state confirms 'Nitro spinning' and the event 'bee'. Item use worked as expected and the feedback is clear. Item use was a single tap, no aim required."
+  },
+  {
+   "t": 40.1,
+   "lap": 1,
+   "text": "t=37-40: the second glide ramp felt good. Gliding with gas held kept speed up (about 350), the trick via drift tap paid TRICK DONE again, and there are no racers close, so the glide is a calm moment. Note: when I tapped drift for the trick my heading moved about 19 degrees off the road, which the state line made easy to spot."
+  },
+  {
+   "t": 47.3,
+   "lap": 1,
+   "text": "t=46.2-47.3: a right drift on a moderate right bend (road 13-47 degrees) with s=0.4 then 0.2 went exactly as the brief described: charge built to blue (0.74), released into a blue mini-turbo, speed jumped 307 -> 475, and I stayed on the road. This is the first drift that felt satisfying and readable. Good baseline for beginners."
+  },
+  {
+   "t": 57,
+   "lap": 1,
+   "text": "t=53.8-57: I was 1st. I used a right drift into a right bend (charge 0.95, blue boost) then fired the turbo item and steered left, but the road switched to 40-58 degrees right within 1 second. The turbo carried me 94% left, then off road at 105% left. Turbo speed is high and the road ahead changes faster than I can predict, so using turbo on a bend sends beginners off road. Suggest: the state line could warn 'bend in 300u' or the turbo could be safer on straights."
+  },
+  {
+   "t": 68.8,
+   "lap": 2,
+   "text": "t=64-68: lap 2 glide ramp was smooth: glide ring + trick + landing boost chained into a stable 475 speed. Lap 2 has been much calmer: I'm in 1st with a 250u gap. The glide-ring-trick loop is the most rewarding part of the course for me."
+  },
+  {
+   "t": 72.1,
+   "lap": 2,
+   "text": "t=70-72: with no racers close, I still could not hold a straight line. Each 0.4-0.5s steer of +/-0.3 to 0.5 swung the heading by 15-25 degrees, so I was zig-zagging across the road on a straight-ish section. For a beginner using keyboard (only -1/0/1), that means a tap of any length is a big swing. Suggest a lower keyboard steering gain, or a deadzone so that light taps give small changes."
+  },
+  {
+   "t": 81.6,
+   "lap": 2,
+   "text": "t=80.4-81.6: lap 2 left-right alternation continued. The rain cloud hit me right after the blue boost (slowed), and the state line shows 'RAIN CLOUD (slowed)' with no hint of how to get rid of it. Beginners will not know whether to wait or keep driving."
+  },
+  {
+   "t": 87.6,
+   "lap": 2,
+   "text": "t=86.3-87.6: right drift into the right hairpin. Heading went 34 -> 48 -> 58 degrees in 0.5s while I held s=0.5/0.3; I went off road on the outside (104-111% right). Charge only reached 0.69 (no boost) and I lost ~140 speed on the grass. This is a second off-road drift from the same pattern: drift from the middle of a bend rotates faster than the bend, and the kart ends on the OUTSIDE of the corner. Drifts seem to need a tighter lead time."
+  },
+  {
+   "t": 108.8,
+   "lap": 2,
+   "text": "t=107.7-108.8: left drift into a left hairpin (road 57-62 degrees left). This time it worked better: blue boost, and I stayed on the road. But the kart was left pointing 47 degrees RIGHT of the road after release, because the drift swings the nose past the road direction. The post-drift recovery is not obvious to a beginner, and the boost is not reliably aimed."
+  },
+  {
+   "t": 115.9,
+   "lap": 2,
+   "text": "t=114-116: under the rain cloud (slowed to 215) my heading swung 36 R -> 33 L in about 0.8 s from a 0.4 s steer of 0.7. Measured turn rate looks like roughly 80-100 degrees/s per full stick at this speed, so a beginner's normal 'tap' overshoots every time. Rough estimate from the timeline, not measured precisely."
+  }
+ ]
+}
