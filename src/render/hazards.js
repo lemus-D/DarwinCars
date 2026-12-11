@@ -213,7 +213,7 @@ export function makeShocks(scene, n = 6) {
   }
   let next = 0;
   return {
-    emit(x, y, z, size = 110) { const s = list[next]; next = (next + 1) % n; s.life = 0.5; s.size = size; s.m.position.set(x, y, z); s.m.visible = true; },
+    emit(x, y, z, size = 110, color = 0xffe36e) { const s = list[next]; next = (next + 1) % n; s.life = 0.5; s.size = size; s.m.material.color.set(color); s.m.position.set(x, y, z); s.m.visible = true; },
     update(dt) {
       for (const s of list) {
         if (s.life <= 0) { s.m.visible = false; continue; }

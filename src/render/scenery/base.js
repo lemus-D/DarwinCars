@@ -228,30 +228,95 @@ export function boostPads(track) {
 }
 
 export function itemBoxes(track) {
+  // frosted rainbow shell with a solid "?" cube spinning inside it; boxes shatter when grabbed and pop back in
+  const glass = tex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, w, h);
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, 'rgba(255,255,255,0.75)'); g.addColorStop(0.35, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,0.15)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, w - 12, h - 12);
+  });
   const q = tex(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
-    ctx.font = '900 90px "Barlow Condensed", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 9; ctx.strokeStyle = PAL.plum; ctx.lineJoin = 'round'; ctx.strokeText('?', w / 2, h / 2 + 6);
-    ctx.fillStyle = '#fff'; ctx.fillText('?', w / 2, h / 2 + 6);
+    ctx.fillStyle = '#fff8fc'; ctx.fillRect(0, 0, w, h);
+    ctx.font = '900 104px "Barlow Condensed", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 12; ctx.strokeStyle = PAL.plum; ctx.lineJoin = 'round'; ctx.strokeText('?', w / 2, h / 2 + 6);
+    ctx.fillStyle = '#ffe36e'; ctx.fillText('?', w / 2, h / 2 + 6);
   });
   const group = new THREE.Group();
-  const geom = new THREE.BoxGeometry(20, 20, 20);
+  const shellGeo = new THREE.BoxGeometry(22, 22, 22), coreGeo = new THREE.BoxGeometry(11, 11, 11);
+  const shardGeo = new THREE.TetrahedronGeometry(4.2), flashGeo = new THREE.RingGeometry(0.75, 1, 32);
+  const shadowGeo = new THREE.CircleGeometry(11, 20).rotateX(-Math.PI / 2);
+  const coreMat = new THREE.MeshBasicMaterial({ map: q });
+  const shadowMat = new THREE.MeshBasicMaterial({ color: PAL.plum, transparent: true, opacity: 0.16, depthWrite: false });
+  const HUES = ['#ff8fc7', '#ffb38a', '#ffe36e', '#8fdc4a', '#8fd3ff', '#b9a2ff'];
   const boxes = track.itemBoxes.map((b) => {
-    const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ map: q, transparent: true, opacity: 0.9 }));
-    m.position.set(b.x, 18, b.y);
-    group.add(m);
-    return m;
+    const root = new THREE.Group();
+    root.position.set(b.x, 18, b.y);
+    const shell = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({ map: glass, transparent: true, opacity: 0.85, depthWrite: false }));
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    root.add(core, shell);
+    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    shadow.position.set(b.x, 1.2, b.y);
+    group.add(root, shadow);
+    return { root, shell, core, shadow, was: true, pop: 1, shards: null, flash: null, burst: 0 };
   });
+  const shatter = (bx) => {
+    if (!bx.shards) {
+      bx.shards = HUES.concat(HUES).map((c) => {
+        const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true }));
+        m.visible = false; group.add(m); return { m, v: new THREE.Vector3(), r: new THREE.Vector3() };
+      });
+      bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      bx.flash.visible = false; group.add(bx.flash);
+    }
+    const p = bx.root.position;
+    bx.shards.forEach((s, i) => {
+      const a = (i / bx.shards.length) * Math.PI * 2 + Math.random() * 0.4;
+      s.m.position.copy(p); s.m.visible = true;
+      s.v.set(Math.cos(a) * (90 + Math.random() * 80), 120 + Math.random() * 110, Math.sin(a) * (90 + Math.random() * 80));
+      s.r.set(Math.random() * 14 - 7, Math.random() * 14 - 7, Math.random() * 14 - 7);
+    });
+    bx.flash.position.copy(p); bx.flash.visible = true;
+    bx.burst = 0.6;
+  };
+  const elastic = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -9 * t) * Math.cos(t * Math.PI * 3.2));
   const c = new THREE.Color();
+  let last = 0;
   return {
     group,
     update(time, inactive) {
-      boxes.forEach((m, i) => {
-        m.visible = !(inactive && inactive.has(i));
-        m.rotation.set(time * 1.1 + i, time * 1.4 + i, 0);
-        m.position.y = 18 + Math.sin(time * 3 + i) * 2.5;
-        m.material.color.copy(c.setHSL((time * 0.25 + i * 0.07) % 1, 0.7, 0.8));
+      const dt = Math.min(0.1, Math.max(0, time - last)); last = time;
+      boxes.forEach((bx, i) => {
+        const active = !(inactive && inactive.has(i));
+        if (bx.was && !active) shatter(bx);
+        if (!bx.was && active) bx.pop = 0;
+        bx.was = active;
+        bx.pop = Math.min(1, bx.pop + dt / 0.55);
+        const s = active ? Math.max(0.001, elastic(bx.pop)) : 0.001;
+        bx.root.visible = active;
+        bx.root.scale.setScalar(s);
+        bx.root.position.y = 18 + Math.sin(time * 3 + i) * 2.5;
+        bx.shell.rotation.set(time * 1.1 + i, time * 1.4 + i, 0);
+        bx.core.rotation.set(-time * 1.7 + i, -time * 2.1 + i, time * 0.6);
+        bx.shell.material.color.copy(c.setHSL((time * 0.25 + i * 0.07) % 1, 0.85, 0.78));
+        bx.shadow.visible = active;
+        bx.shadow.scale.setScalar(s * (1 - Math.sin(time * 3 + i) * 0.08));
+        if (bx.burst > 0) {
+          bx.burst -= dt;
+          const k = Math.max(0, bx.burst) / 0.6;
+          for (const sh of bx.shards) {
+            sh.v.y -= 420 * dt;
+            sh.m.position.addScaledVector(sh.v, dt);
+            sh.m.rotation.x += sh.r.x * dt; sh.m.rotation.y += sh.r.y * dt; sh.m.rotation.z += sh.r.z * dt;
+            sh.m.scale.setScalar(0.4 + k * 0.8);
+            sh.m.material.opacity = Math.min(1, k * 1.6);
+            sh.m.visible = bx.burst > 0;
+          }
+          bx.flash.lookAt(bx.flash.position.x, bx.flash.position.y + 100, bx.flash.position.z);
+          bx.flash.scale.setScalar(6 + (1 - k) * 46);
+          bx.flash.material.opacity = k * k;
+          bx.flash.visible = bx.burst > 0;
+        }
       });
     },
   };

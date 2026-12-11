@@ -790,6 +790,7 @@ function callout(text, color = 'pink') {
 function handleEvents(R) {
   for (const e of R.client.takeEvents()) {
     const mine = e.id === S.myId;
+    view.itemFx(e);
     if (e.e === 'hit') {
       if (e.kind !== 'bomb') view.burst(e.x, e.y, e.kind === 'zap' ? 0x8fd3ff : e.kind === 'rush' ? 0xffe36e : 0xb9a2ff);
       if (mine) { sound.hit(); buzz(true); if (e.air) callout('Shot down!', 'peach'); }
@@ -838,8 +839,12 @@ function rushWarning(R, karts, me, now) {
 }
 
 const PLACE_COLORS = ['#ffe36e', '#8fd3ff', '#ffb38a'];
-function itemHtml(hud, now) {
-  if (hud.rolling) return ICONS[ITEM_ORDER[Math.floor(now / 90) % ITEM_ORDER.length]];
+// Item roulette: spins fast, then slows like a slot machine until the host picks the item.
+function itemHtml(hud, now, rollStart) {
+  if (hud.rolling) {
+    const n = Math.floor((1 - Math.exp(-(now - rollStart) / 420)) * 24);
+    return ICONS[ITEM_ORDER[n % ITEM_ORDER.length]];
+  }
   if (!hud.item) return '';
   return ICONS[hud.item] + (hud.item === 'triple' && hud.triple > 1 ? `<span class="count">×${hud.triple}</span>` : '');
 }
@@ -868,11 +873,20 @@ function updateHud(R, now) {
   const ms = c.phase === 'race' ? c.raceMs + (now - c.lastSnapAt) : c.raceMs;
   $('#hud-time').textContent = fmtTime(R.finishMs ?? (c.phase === 'countdown' ? 0 : ms));
   $('#hud-shield').classList.toggle('on', !!hud.shield);
-  const slot = itemHtml(hud, now);
+  if (hud.rolling && !R.hud.rollStart) R.hud.rollStart = now;
+  if (!hud.rolling) R.hud.rollStart = 0;
+  const slot = itemHtml(hud, now, R.hud.rollStart);
   if (R.hud.slot !== slot) {
     R.hud.slot = slot;
     for (const el of [$('#item-icon'), $('#t-item-icon')]) { el.innerHTML = slot; el.classList.toggle('rolling', !!hud.rolling); }
-    if (!hud.rolling && hud.item && R.hud.had !== hud.item) sound.pickup();
+    const box = $('#item-box');
+    if (!hud.rolling && hud.item && R.hud.had !== hud.item) {
+      sound.pickup();
+      // the pick lands: the box thumps and flashes
+      box.classList.remove('landed'); void box.offsetWidth; box.classList.add('landed');
+    }
+    // item used up: the slot empties with a little puff
+    if (!hud.item && !hud.rolling && R.hud.had) { box.classList.remove('used'); void box.offsetWidth; box.classList.add('used'); }
     R.hud.had = hud.rolling ? null : hud.item;
   }
 

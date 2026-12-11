@@ -28,7 +28,7 @@ export class RaceView {
     this.scene.add(this.hazardGroup);
     this.particles = new Particles(this.scene);
     this.ripples = makeRipples(this.scene);
-    this.shocks = makeShocks(this.scene);
+    this.shocks = makeShocks(this.scene, 10);
     this.cam = null;
     this.airLift = 0;
   }
@@ -37,6 +37,8 @@ export class RaceView {
     // models share geometry between races, so just drop references and let GC clean up
     this.karts.clear();
     this.hazMeshes?.clear();
+    this.dying = [];
+    this.hazT = undefined;
     this.scene = null;
   }
 
@@ -81,6 +83,7 @@ export class RaceView {
       m.userData.prevAngle = k.angle;
       const steerTarget = k.isMe && k.steerInput !== undefined ? k.steerInput : Math.max(-1, Math.min(1, turn / (dt || 0.016) / 2.5));
       k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * Math.min(1, dt * 12);
+      m.userData.k = k;
       poseKart(m, k, dt, time);
       // air trick: one full twirl
       if (k.trick > 0) m.rotation.y -= (1 - k.trick / 0.45) * Math.PI * 2;
@@ -183,42 +186,117 @@ export class RaceView {
   drawHazards(list, time) {
     const g = this.hazardGroup;
     this.hazMeshes ||= new Map();
+    this.dying ||= [];
     const live = new Set();
     const cx = this.camera.position.x, cz = this.camera.position.z;
+    const dt = Math.min(0.1, Math.max(0, time - (this.hazT ?? time))); this.hazT = time;
     for (const [id, kind, x, y, z] of list) {
       live.add(id);
       let m = this.hazMeshes.get(id);
       if (!m) {
-        m = kind === 'oil' ? oilSlick() : kind === 'bee' ? buzzyBee() : kind === 'cloud' ? rainCloud() : kind === 'bomb' ? boomBomb() : zapOrb();
-        m.userData.kind = kind;
+        // each hazard sits in a wrapper so it can pop in / shrink out without touching its own animation
+        const inner = kind === 'oil' ? oilSlick() : kind === 'bee' ? buzzyBee() : kind === 'cloud' ? rainCloud() : kind === 'bomb' ? boomBomb() : zapOrb();
+        m = new THREE.Group();
+        m.add(inner);
+        m.userData = { kind, inner, born: time };
+        if (kind !== 'oil' && kind !== 'cloud') { m.userData.shadow = new THREE.Mesh(BLOB, BLOB_MAT); g.add(m.userData.shadow); }
         g.add(m);
         this.hazMeshes.set(id, m);
+        if (kind === 'oil') this.splat(x, y);
       }
-      const h = z || 0;
+      const u = m.userData, h = z || 0;
       if (kind === 'oil') m.position.set(x, 0.9, y);
       else if (kind === 'bee') {
         // face the way it is flying
-        if (m.userData.px !== undefined && Math.hypot(x - m.userData.px, y - m.userData.py) > 0.2) {
-          const a = Math.atan2(-(y - m.userData.py), x - m.userData.px);
+        if (u.px !== undefined && Math.hypot(x - u.px, y - u.py) > 0.2) {
+          const a = Math.atan2(-(y - u.py), x - u.px);
           let d = a - m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
           m.rotation.y += d * 0.3;
         }
-        m.userData.px = x; m.userData.py = y;
+        u.px = x; u.py = y;
         m.position.set(x, 17 + h, y);
+        if (Math.random() < 0.5) this.particles.emit(new THREE.Vector3(x, 17 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffffff, 1, 14, 0.35);
       } else if (kind === 'bomb') {
-        m.userData.landed = m.userData.prevZ !== undefined && Math.abs(h - m.userData.prevZ) < 0.5;
-        m.userData.prevZ = h;
+        u.inner.userData.landed = u.prevZ !== undefined && Math.abs(h - u.prevZ) < 0.5;
+        u.prevZ = h;
         m.position.set(x, 13 + h, y);
+        // fuse sparks while it flies, a ring of sparks while it ticks on the ground
+        if (!u.inner.userData.landed) this.particles.emit(new THREE.Vector3(x, 36 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffb38a, 1, 50, 0.3);
+        else if (Math.random() < 0.6) this.particles.emit(new THREE.Vector3(x, 34 + h, y), 0xff8fc7, 1, 90, 0.35);
       } else if (kind === 'cloud') {
         m.rotation.y = Math.atan2(-(cz - y), cx - x); // face the camera
         m.position.set(x, (h > 24 ? h : 54 + h), y);
       } else {
         m.position.set(x, 14 + h, y);
         m.rotation.y = time * 8;
+        // crackling trail behind the orb
+        for (let i = 0; i < 2; i++) this.particles.emit(new THREE.Vector3(x + (Math.random() - 0.5) * 10, 14 + h + (Math.random() - 0.5) * 10, y + (Math.random() - 0.5) * 10), ZAP_TRAIL[Math.floor(Math.random() * 3)], 1, 30, 0.3);
       }
-      m.userData.update?.(time);
+      // pop in: oil splats flat and wide, everything else springs up from nothing
+      const t = Math.min(1, (time - u.born) / (kind === 'oil' ? 0.35 : 0.3));
+      if (kind === 'oil') { const sp = easeOutBack(t, 2.6); m.scale.set(sp, 1, sp); }
+      else m.scale.setScalar(Math.max(0.01, easeOutBack(t, 2.2)));
+      if (u.shadow) {
+        const ground = this.world?.heightAt?.(x, y) || 0;
+        const lift = Math.max(0, m.position.y - ground);
+        u.shadow.position.set(x, ground + 1.1, y);
+        u.shadow.scale.setScalar(Math.max(0.3, (kind === 'bomb' ? 15 : 10) * m.scale.x * (1 - Math.min(0.65, lift / 260))));
+      }
+      u.inner.userData.update?.(time);
     }
-    for (const [id, m] of this.hazMeshes) if (!live.has(id)) { g.remove(m); this.hazMeshes.delete(id); }
+    for (const [id, m] of this.hazMeshes) {
+      if (live.has(id)) continue;
+      this.hazMeshes.delete(id);
+      if (m.userData.shadow) g.remove(m.userData.shadow);
+      // a quick shrink and puff instead of vanishing (bombs already explode)
+      if (m.userData.kind === 'bomb') { g.remove(m); continue; }
+      const p = m.position;
+      for (let i = 0; i < 8; i++) this.particles.emit(new THREE.Vector3(p.x, p.y, p.z), i % 2 ? 0xffffff : 0xe8dcff, 1, 110, 0.4);
+      this.dying.push({ m, t: 0, s: m.scale.clone() });
+    }
+    this.dying = this.dying.filter((d) => {
+      d.t += dt;
+      const k = Math.max(0, 1 - d.t / 0.2);
+      d.m.scale.set(d.s.x * k, d.s.y * (d.m.userData.kind === 'oil' ? 1 : k), d.s.z * k);
+      d.m.userData.inner.userData.update?.(time);
+      if (k > 0) return true;
+      g.remove(d.m);
+      return false;
+    });
+  }
+
+  /** Oil hitting the road: a few dark droplets. */
+  splat(x, y) {
+    for (let i = 0; i < 10; i++) this.particles.emit(new THREE.Vector3(x, 8, y), i % 3 ? 0x5a3d6e : 0xb9a2ff, 1, 120, 0.35);
+  }
+
+  /** Visual punch when any racer uses an item (sounds and callouts stay in main.js). */
+  itemFx(e) {
+    const m = this.karts.get(e.id);
+    if (!m) return;
+    const k = m.userData.k;
+    if (!k) return;
+    const fx = Math.cos(k.angle), fy = Math.sin(k.angle), gz = k.z || 0;
+    const at = (fwd, up) => new THREE.Vector3(k.x + fx * fwd, gz + up, k.y + fy * fwd);
+    if (e.e === 'boost') {
+      // exhaust blast and a ring kicked off the back
+      for (let i = 0; i < 16; i++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.6, 24), FLAME[i % 3], 1, 160, 0.45);
+      this.shocks.emit(k.x - fx * 26, gz + 4, k.y - fy * 26, 45, 0xffb38a);
+    } else if (e.e === 'rush') {
+      for (let i = 0; i < 30; i++) this.particles.emit(at(0, 18), RAINBOW[i % RAINBOW.length], 1, 260, 0.6);
+      this.shocks.emit(k.x, gz + 3, k.y, 90, 0xff8fc7);
+    } else if (e.e === 'shield') {
+      for (let i = 0; i < 20; i++) this.particles.emit(at(0, 22), i % 2 ? 0x8fd3ff : 0xffffff, 1, 200, 0.5);
+    } else if (e.e === 'magnet') {
+      for (let i = 0; i < 16; i++) this.particles.emit(at(20, 16), i % 2 ? 0xff8fc7 : 0xffffff, 1, 160, 0.45);
+    } else if (e.e === 'spring') {
+      for (let i = 0; i < 18; i++) this.particles.emit(at(0, 3), i % 2 ? 0xffffff : 0x7fe0c0, 1, 200, 0.45);
+      this.shocks.emit(k.x, gz + 2, k.y, 70, 0x7fe0c0);
+    } else if (e.e === 'zap' || e.e === 'bee' || e.e === 'bomb') {
+      // launch flash at the nose
+      const col = e.e === 'zap' ? 0x8fd3ff : e.e === 'bee' ? 0xffe36e : 0xff8fc7;
+      for (let i = 0; i < 12; i++) this.particles.emit(at(32, 16), i % 2 ? col : 0xffffff, 1, 150, 0.3);
+    }
   }
 
   burst(x, y, color, n = 24) {
@@ -245,6 +323,11 @@ export class RaceView {
 }
 
 const RAINBOW = [0xff8fc7, 0xffb38a, 0xffe36e, 0x8fdc4a, 0x8fd3ff, 0xb9a2ff];
+const FLAME = [0xffe36e, 0xffb38a, 0xffffff];
+const ZAP_TRAIL = [0xfff6b8, 0x8fd3ff, 0xffffff];
+const BLOB = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x4a2d5c, transparent: true, opacity: 0.18, depthWrite: false });
+const easeOutBack = (t, s = 1.7) => 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2);
 const gzOf = (k) => k.z || 0;
 
 function rearWheel(k, side, back = 18) {
