@@ -90,20 +90,24 @@ const SHAPE = {
   hex: (a) => Math.cos(Math.PI / 6) / Math.cos(((a + Math.PI / 6 + Math.PI * 4) % (Math.PI / 3)) - Math.PI / 6),
   scale: (a) => (Math.sin(a) > 0 ? 1 - 0.35 * Math.sin(a) : 1), // feather: round below, flat above
 };
+/** From flat coordinates round a spot (u sideways, v up) to the point p and normal n on the curved surface under them. */
+function onto(H, { yaw = 0, pitch = 0, tilt = 0, at = [0, 0, 0] }) {
+  const f = fr(H, yaw, pitch, tilt, 0, at), C = new V3(...at);
+  return (u, v, out = 0) => {
+    const p = inFrame(f, 0, v, u).sub(C);
+    p.multiplyScalar(1 / Math.hypot(p.x / H[0], p.y / H[1], p.z / H[2]));
+    const n = new V3(p.x / H[0] ** 2, p.y / H[1] ** 2, p.z / H[2] ** 2).normalize();
+    return { p: puffed(H, p).add(C).addScaledVector(n, out), n };
+  };
+}
 /**
  * A marking painted onto a head or body: a patch that follows the surface exactly.
- * E: { H, c } ellipsoid; o: { yaw, pitch, tilt, w, h, shape, out (gap above the surface), puff (extra height in the middle), c, m, segs }
+ * o: { yaw, pitch, tilt, at (centre of the ellipsoid), u, v (shifted sideways, up), w, h, shape, out (gap above the surface), puff (extra height in the middle), c, m, ch, segs, rings }
  */
 function mark(b, H, o) {
-  const { yaw = 0, pitch = 0, tilt = 0, w, h, shape = 'oval', out = 0.1, puff = 0, at = [0, 0, 0], segs = 18, rings = 3 } = o;
-  const f = fr(H, yaw, pitch, tilt, 0, at), r = SHAPE[shape], C = new V3(...at), pos = [], nor = [], idx = [];
-  const put = (u, v, lift) => {
-    const d = inFrame(f, 0, v, u).sub(C), k = 1 / Math.hypot(d.x / H[0], d.y / H[1], d.z / H[2]);
-    d.multiplyScalar(k);
-    const n = new V3(d.x / H[0] ** 2, d.y / H[1] ** 2, d.z / H[2] ** 2).normalize();
-    puffed(H, d).add(C).addScaledVector(n, out + lift);
-    pos.push(d.x, d.y, d.z); nor.push(n.x, n.y, n.z);
-  };
+  const { w, h, u: u0 = 0, v: v0 = 0, shape = 'oval', out = 0.1, puff = 0, segs = 18, rings = 3 } = o;
+  const on = onto(H, o), r = SHAPE[shape], pos = [], nor = [], idx = [];
+  const put = (u, v, lift) => { const { p, n } = on(u0 + u, v0 + v, out + lift); pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); };
   put(0, 0, puff);
   for (let i = 1; i <= rings; i++) for (let j = 0; j < segs; j++) {
     const a = (j / segs) * Math.PI * 2, t = i / rings, q = r(a) * t;
@@ -118,7 +122,7 @@ function mark(b, H, o) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setIndex(idx);
   if (puff > 0.2) g.computeVertexNormals();
-  b.add(g, { c: o.c, ch: 'lit', m: o.m || 'fur', ink: 0 });
+  b.add(g, o.ch === 'unlit' ? { c: o.c, ch: 'unlit' } : { c: o.c, m: o.m || 'fur' });
 }
 /** The same marking on both sides. */
 const marks = (b, H, o) => { for (const s of [1, -1]) mark(b, H, { ...o, yaw: s * o.yaw, tilt: s * (o.tilt || 0) }); };
@@ -129,29 +133,30 @@ function feather(b, H, { w, c, edge, out, ...o }) {
   mark(b, H, { ...o, pitch: o.pitch + 0.05, w: w * 0.86, h: w * 0.86, shape: 'scale', c, out: out + 0.05, segs: 12, rings: 2 });
 }
 
+/** An eye painted on in layers that follow the curve of the head, so it holds together from the side. layers: [sideways, up, half width, half height, colour] */
+function painted(b, H, spot, layers) {
+  layers.forEach(([u, v, w, h, c], i) => mark(b, H, { ...spot, u, v, w, h, c, ch: 'unlit', out: (spot.out || 0) + 0.08 + i * 0.07, segs: w > 1 ? 22 : 12, rings: w > 1 ? 4 : 2 }));
+}
 /** Closed eyelids, shown for a blink: a skin-coloured cap over the eye with a lash line. */
-function lid(b, f, w, h, col, out = 0.35) {
-  const L = b.lids ||= new Bake();
-  dec(L, DOT, f, [out, 0, 0], [1.05, h * 1.08, w * 1.12], col, { ch: 'lit', m: 'fur' });
-  const pts = [-1, -0.5, 0, 0.5, 1].map((u) => inFrame(f, out + 1.05 * Math.sqrt(1 - 0.72 * u * u), -h * 0.28 * (1 - u * u), u * w));
+function lid(b, H, spot, w, h, c) {
+  const L = b.lids ||= new Bake(), out = (spot.out || 0) + 0.42, on = onto(H, spot);
+  mark(L, H, { ...spot, w: w * 1.12, h: h * 1.08, c, out, puff: 0.35, rings: 4 });
+  const pts = [-1, -0.5, 0, 0.5, 1].map((u) => on(u * w, -h * 0.28 * (1 - u * u), out + 0.35 * (1 - Math.abs(u) ** 3)).p);
   L.add(tubeGeo({ pts, rings: 9, segs: 5, radius: () => 0.36 }), { ch: 'unlit', c: INKC });
 }
 /** Big soft eyes: a coloured glow low in the iris, two highlights and a lash line along the top. */
 function eye(b, H, s, o = {}) {
-  const { yaw = 0.42, pitch = 0.05, w = 2.4, h = 3.1, glow = '#8a5fb0', c = [0, 0, 0], t = 1.0, tilt = 0, out = 0, skin = WHITE, flick = false } = o;
-  const f = fr(H, s * yaw, pitch, s * tilt, out, c);
-  dec(b, DOT, f, [0, 0, 0], [t, h, w], [mixHex(EYE, glow, 0.62), EYE]);
-  dec(b, DOT, f, [t * 0.72, h * 0.34, w * 0.3], [0.5, w * 0.38, w * 0.36], WHITE);
-  dec(b, DOT, f, [t * 0.72, -h * 0.4, -w * 0.32], [0.42, w * 0.19, w * 0.19], WHITE);
-  const lash = [0.16, 0.36, 0.6, 0.84].map((u) => { const a = Math.PI * u; return inFrame(f, t * 0.32, Math.sin(a) * h * 1.0, Math.cos(a) * s * w * 1.03); });
-  if (flick) lash.unshift(inFrame(f, t * 0.1, h * 0.36, s * w * 1.3)); // little flick at the outer corner
+  const { yaw = 0.42, pitch = 0.05, w = 2.4, h = 3.1, glow = '#8a5fb0', tilt = 0, out = 0, skin = WHITE, flick = false } = o;
+  const spot = { yaw: s * yaw, pitch, tilt: s * tilt, out }, on = onto(H, spot);
+  painted(b, H, spot, [[0, 0, w, h, [mixHex(EYE, glow, 0.62), EYE]], [w * 0.3, h * 0.34, w * 0.36, w * 0.38, WHITE], [-w * 0.32, -h * 0.4, w * 0.19, w * 0.19, WHITE]]);
+  const lash = [0.16, 0.36, 0.6, 0.84].map((u) => on(Math.cos(Math.PI * u) * s * w * 1.03, Math.sin(Math.PI * u) * h, out + 0.12).p);
+  if (flick) lash.unshift(on(s * w * 1.3, h * 0.36, out + 0.12).p); // little flick at the outer corner
   b.add(tubeGeo({ pts: lash, rings: 11, segs: 5, radius: (u) => 0.2 + 0.3 * Math.sin(Math.PI * Math.min(1, u * 1.1 + 0.05)) }), { ch: 'unlit', c: INKC });
-  lid(b, f, w, h, skin);
+  lid(b, H, spot, w, h, skin);
 }
 function browArc(b, H, s, o = {}) {
   const { yaw = 0.45, pitch = 0.5, tilt = 0, len = 3.4, thick = 0.42, arch = 0.5, c = [0, 0, 0], col = INKC } = o;
-  const f = fr(H, s * yaw, pitch, -s * tilt, 0.15, c);
-  const pts = [[0, 0, -len / 2], [0, arch, 0], [0, 0, len / 2]].map((q) => inFrame(f, ...q));
+  const on = onto(H, { yaw: s * yaw, pitch, tilt: -s * tilt, at: c }), pts = [-1, -0.5, 0, 0.5, 1].map((u) => on((u * len) / 2, arch * (1 - u * u), 0.12).p);
   b.add(tubeGeo({ pts, rings: 7, segs: 5, radius: (t) => thick * (0.55 + 0.6 * Math.sin(Math.PI * t)) }), { ch: 'unlit', c: col });
 }
 function blush(b, H, s, o = {}) {
@@ -190,13 +195,10 @@ const HEADS = {
     both(b, SPH, { p: [2.2, 7.0, 6.3], s: 4.7, c: skin, m: 'skin', ink: 0.62 });
     const E = [4.7, 4.7, 4.7];
     for (const s of [1, -1]) {
-      const c = [2.2, 7.0, s * 6.3], f = fr(E, s * 0.14, 0.1, 0, 0, c);
+      const c = [2.2, 7.0, s * 6.3], spot = { at: c, yaw: s * 0.14, pitch: 0.1, out: 0.1 };
       mark(b, E, { at: c, yaw: s * 0.14, pitch: 0.1, w: 4.1, h: 4.1, c: deep(ch.body, 0.22), m: 'skin', out: 0.08, rings: 4 });
-      dec(b, DOT, f, [0, 0, 0], [1.1, 3.5, 3.5], WHITE);
-      dec(b, DOT, f, [0.72, -0.2, 0], [0.8, 2.35, 2.25], ['#3f8a5a', EYE]);
-      dec(b, DOT, f, [1.25, 0.9, 0.7], [0.4, 0.95, 0.9], WHITE);
-      dec(b, DOT, f, [1.2, -1.1, -0.7], [0.35, 0.45, 0.45], WHITE);
-      lid(b, f, 3.5, 3.5, ch.body, 0.8);
+      painted(b, E, spot, [[0, 0, 3.5, 3.5, WHITE], [0, -0.2, 2.25, 2.35, ['#3f8a5a', EYE]], [0.7, 0.9, 0.9, 0.95, WHITE], [-0.7, -1.1, 0.45, 0.45, WHITE]]);
+      lid(b, E, spot, 3.5, 3.5, ch.body);
       dec(b, DOT, fr(H, s * 0.1, 0.05, 0, 0.05), [0, 0, 0], [0.45, 0.45, 0.7], INKC);
       blush(b, H, s, { yaw: 0.98, pitch: -0.28, w: 2.8, h: 1.8 });
       // frog spots over the crown and down the back
@@ -258,7 +260,7 @@ const HEADS = {
     b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
     for (const s of [1, -1]) {
       mark(b, H, { yaw: s * 0.56, pitch: -0.36, tilt: s * 0.35, w: 6.4, h: 3.9, c: cream, out: 0.12, rings: 4 });
-      eye(b, H, s, { yaw: 0.42, pitch: 0.1, w: 2.1, h: 3.0, tilt: -0.12, glow: '#d9792f', skin: ch.body });
+      eye(b, H, s, { yaw: 0.42, pitch: 0.1, w: 2.1, h: 3.0, tilt: -0.12, out: 0.1, glow: '#d9792f', skin: ch.body });
       blush(b, H, s, { yaw: 0.92, pitch: -0.16, w: 2.2, h: 1.4 });
       browArc(b, H, s, { yaw: 0.42, pitch: 0.55, tilt: 0.3, len: 3.0, arch: 0.35 });
       tuft(b, [2.6, -3.0, s * 10.2], [[[-0.55, 0.25, s], 3.2, 1.6], [[-0.35, -0.4, s], 3.6, 1.7]], cream, 0.45); // cheek fluff
@@ -307,12 +309,9 @@ const HEADS = {
     b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
     marks(b, H, { yaw: 0.43, pitch: 0.02, w: 6.4, h: 6.5, c: cream, out: 0.14, puff: 0.7, rings: 4, segs: 22 });
     for (const s of [1, -1]) {
-      const f = fr(H, s * 0.43, 0.02, 0, 0.5);
-      dec(b, DOT, f, [0.25, 0, 0], [0.9, 4.5, 4.5], ['#ffb23e', '#ffdb74']);
-      dec(b, DOT, f, [0.9, 0, 0], [0.8, 2.9, 2.9], ['#7a4a3a', EYE]);
-      dec(b, DOT, f, [1.4, 1.2, 0.9], [0.4, 1.1, 1.1], WHITE);
-      dec(b, DOT, f, [1.3, -1.1, -0.8], [0.35, 0.5, 0.5], WHITE);
-      lid(b, f, 4.5, 4.5, ch.belly, 0.75);
+      const spot = { yaw: s * 0.43, pitch: 0.02, out: 0.8 };
+      painted(b, H, spot, [[0, 0, 4.5, 4.5, ['#ffb23e', '#ffdb74']], [0, 0, 2.9, 2.9, ['#7a4a3a', EYE]], [0.9, 1.2, 1.1, 1.1, WHITE], [-0.8, -1.1, 0.5, 0.5, WHITE]]);
+      lid(b, H, spot, 4.5, 4.5, ch.belly);
       blush(b, H, s, { yaw: 1.0, pitch: -0.26, w: 2.0, h: 1.3 });
       b.add(drop(0.6), { p: surf(H, s * 0.5, 0.56, 0.3).toArray(), r: [-s * 0.6, 0, 0, 'XYZ'], s: [0.8, 1.05, 4.0], c: ch.mark, m: 'fur', ink: 0.3 }); // heavy brow
     }
@@ -332,12 +331,9 @@ const HEADS = {
     for (const s of [1, -1]) {
       mark(b, H, { yaw: s * 0.44, pitch: 0.5, tilt: -s * 0.2, w: 3.6, h: 1.8, c: pale, out: 0.1 }); // pale brow
       mark(b, H, { yaw: s * 0.56, pitch: 0.02, tilt: s * 0.42, w: 6.2, h: 3.5, c: ch.mark, out: 0.2, rings: 4, segs: 22 }); // the mask
-      const f = fr(H, s * 0.4, 0.1, 0, 0.15);
-      dec(b, DOT, f, [0.2, 0, 0], [0.8, 2.5, 2.3], WHITE);
-      dec(b, DOT, f, [0.7, 0.0, s * 0.15], [0.7, 1.75, 1.55], ['#5f7ad0', EYE]);
-      dec(b, DOT, f, [1.15, 0.65, 0.5], [0.35, 0.6, 0.6], WHITE);
-      dec(b, DOT, f, [1.1, -0.8, -0.4], [0.3, 0.3, 0.3], WHITE);
-      lid(b, f, 2.3, 2.5, ch.mark, 0.6);
+      const spot = { yaw: s * 0.4, pitch: 0.1, out: 0.24 };
+      painted(b, H, spot, [[0, 0, 2.3, 2.5, WHITE], [s * 0.15, 0, 1.55, 1.75, ['#5f7ad0', EYE]], [0.5, 0.65, 0.6, 0.6, WHITE], [-0.4, -0.8, 0.3, 0.3, WHITE]]);
+      lid(b, H, spot, 2.3, 2.5, ch.mark);
       blush(b, H, s, { yaw: 0.98, pitch: -0.36, w: 2.0, h: 1.2 });
       browArc(b, H, s, { yaw: 0.42, pitch: 0.76, tilt: 0.28, len: 3.2, arch: 0.4 });
       tuft(b, [2.6, -3.0, s * 10.6], [[[-0.5, 0.2, s], 2.7, 1.4], [[-0.4, -0.45, s], 2.9, 1.5]], pale, 0.4);
@@ -357,12 +353,9 @@ const HEADS = {
     b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
     for (const s of [1, -1]) {
       mark(b, H, { yaw: s * 0.44, pitch: 0.02, tilt: s * 0.5, w: 3.1, h: 4.1, c: ch.mark, out: 0.12, puff: 0.5 });
-      const f = fr(H, s * 0.42, 0.04, 0, 0.2);
-      dec(b, DOT, f, [0.5, 0, 0], [0.8, 1.75, 1.6], WHITE);
-      dec(b, DOT, f, [0.95, -0.2, 0], [0.7, 1.2, 1.1], ['#7a5a9a', EYE]);
-      dec(b, DOT, f, [1.4, 0.2, 0.35], [0.3, 0.42, 0.42], WHITE);
-      dec(b, DOT, f, [1.0, 1.05, 0], [0.95, 0.9, 1.75], mixHex(ch.mark, '#8d7aa8', 0.25)); // sleepy lid
-      lid(b, f, 1.6, 1.8, ch.mark, 1.05);
+      const spot = { yaw: s * 0.42, pitch: 0.04, out: 0.6 };
+      painted(b, H, spot, [[0, 0, 1.6, 1.75, WHITE], [0, -0.2, 1.1, 1.2, ['#7a5a9a', EYE]], [0.35, 0.2, 0.42, 0.42, WHITE], [0, 1.05, 1.75, 0.9, mixHex(ch.mark, '#8d7aa8', 0.25)]]); // the last one is a sleepy lid
+      lid(b, H, spot, 1.6, 1.8, ch.mark);
       blush(b, H, s, { yaw: 0.95, pitch: -0.28, w: 2.4 });
     }
     dec(b, SPH, fr(H, 0, -0.2, 0, -0.7), [0, 0, 0], [2.6, 2.4, 3.8], '#fffaf6', { ch: 'lit', m: 'fur' });
@@ -385,11 +378,9 @@ const HEADS = {
     b.add(headBall(H), { c: skin, ink: 0.7, m: 'skin' });
     both(b, SPH, { p: [3.0, 8.0, 6.2], s: 3.6, c: skin, m: 'skin', ink: 0.55 });
     for (const s of [1, -1]) {
-      const c = [3.0, 8.0, s * 6.2], f = fr([3.6, 3.6, 3.6], s * 0.12, 0.12, 0, 0, c);
-      dec(b, DOT, f, [0, 0, 0], [0.8, 2.5, 2.2], ['#8a5fd0', EYE]);
-      dec(b, DOT, f, [0.55, 0.75, 0.55], [0.4, 0.85, 0.8], WHITE);
-      dec(b, DOT, f, [0.55, -0.85, -0.6], [0.3, 0.4, 0.4], WHITE);
-      lid(b, f, 2.2, 2.5, ch.body, 0.2);
+      const E = [3.6, 3.6, 3.6], spot = { at: [3.0, 8.0, s * 6.2], yaw: s * 0.12, pitch: 0.12 };
+      painted(b, E, spot, [[0, 0, 2.2, 2.5, ['#8a5fd0', EYE]], [0.55, 0.75, 0.8, 0.85, WHITE], [-0.6, -0.85, 0.4, 0.4, WHITE]]);
+      lid(b, E, spot, 2.2, 2.5, ch.body);
       blush(b, H, s, { yaw: 1.0, pitch: -0.2, w: 2.8, h: 1.8 });
       browArc(b, H, s, { yaw: 0.3, pitch: 1.05, tilt: -0.3, len: 3.0, arch: 0.4 });
       b.add(DOT, { p: [14.0, 0.4, s * 3.4], s: [0.5, 0.75, 0.95], c: deep(ch.mark, 0.5), ch: 'unlit' });

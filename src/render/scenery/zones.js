@@ -22,14 +22,14 @@ export function holePoly(ctx, z, width) {
   return L.concat(R.reverse());
 }
 
-/** Big sign on a gantry over the road, readable from the driver's side. */
+/** Sign on a gantry over the road, readable from the driver's side. High and not too big, so it stays out of the way of the lap counter and map on phones. */
 function gantrySign(F, name, r) {
   const { ctx, B, K } = F;
   gantry(F, ctx.half + 40, r);
-  for (const s of [-1, 1]) B.box(K.wood, 5, 26, 5, -5, CLEAR + 2, s * 46);
-  put(B, board(134, 37, 5, 9), K.dark ? K.wood : K.stone[1], -9, CLEAR + 19.5, 0, { ry: -Math.PI / 2 });
-  F.pic(name, 122, 30.5, -11.7, CLEAR + 19.5, 0, -Math.PI / 2);
-  if (K.snow) B.box(['#dfeafb', '#ffffff'], 9, 5, 130, -9, CLEAR + 36.5, 0, { b: 2 });
+  for (const s of [-1, 1]) B.box(K.wood, 5, 30, 5, -5, CLEAR + 2, s * 38);
+  put(B, board(112, 31, 5, 8), K.dark ? K.wood : K.stone[1], -9, CLEAR + 25, 0, { ry: -Math.PI / 2 });
+  F.pic(name, 102, 25.5, -11.7, CLEAR + 25, 0, -Math.PI / 2);
+  if (K.snow) B.box(['#dfeafb', '#ffffff'], 9, 5, 108, -9, CLEAR + 39, 0, { b: 2 });
 }
 
 // ------------------------------------------------------------------ water
@@ -37,7 +37,7 @@ export function waterZone(ctx, look, B, anim, shared) {
   const grp = new THREE.Group();
   grp.userData.passable = true; // buoys and ducks float in the driving lane on purpose
   if (!ctx.water.length) return grp;
-  const F = furniture(ctx, B), { K } = F, half = ctx.half, R = half + 10, rnd = mulberry(909), keep = B.rnd; B.rnd = mulberry(88);
+  const F = furniture(ctx, B), { K } = F, half = ctx.half, R = half + 18, rnd = mulberry(909), keep = B.rnd; B.rnd = mulberry(88);
   const ranges = ctx.water.map((z) => [z.from, z.to]), inside = (j) => ctx.water.find((z) => j >= z.from && j <= z.to);
   grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, [{ l: -R, y: 0.7, u: -R }, { l: R, y: 0.7, u: R }], { vLen: 1 }), waterMaterial(look.water, { space: 'uv', half: R, flow: 46 })));
 
@@ -48,19 +48,19 @@ export function waterZone(ctx, look, B, anim, shared) {
   const side = (s, pts) => { const p = pts.map(([d, y, c, w]) => ({ l: s * (half + d), y, c, w: w && ((j) => s * w(j)) })); return s < 0 ? p.reverse() : p; };
   for (const s of [-1, 1]) {
     for (const [pts, mat] of [
-      [[[7, 0.2, wet], [12, 2.6, wet], [14, 3.8, look.bankTop], [22, 7, look.bankTop], [38, 8.6, look.bankTop], [64, 7.6, look.bankTop, edge]], sandMat],
+      [[[15, 0.2, wet], [20, 2.6, wet], [22, 3.8, look.bankTop], [28, 7, look.bankTop], [38, 8.6, look.bankTop], [64, 7.6, look.bankTop, edge]], sandMat],
       [[[52, 7.2, '#fff', edge], [56, 10.4, '#fff', edge], [74, 9.2, '#fff', edge], [104, 4, '#fff'], [140, 0.1, '#fff']], landMat]]) {
       const m = new THREE.Mesh(ribbonGeo(ctx, ranges, side(s, pts), { colors: mat === sandMat, lift }), mat); m.receiveShadow = true; grp.add(m);
     }
   }
-  // lane rope of striped floats along both sides
+  // lane rope of striped floats along both sides, just outside where karts can go
   const rope = tex(16, 128, (c, w, h) => { c.fillStyle = mix(K.pale, K.ink, 0.5); c.fillRect(0, 0, w, h); for (let k = 0; k < 4; k++) { c.fillStyle = k % 2 ? K.pale : K.a; c.beginPath(); c.roundRect(-4, k * 32 + 2, w + 8, 28, 10); c.fill(); } }, true);
   const ropeMat = paint({ map: rope }, { grain: 0, rim: 0.6 });
-  for (const s of [-1, 1]) grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, [[-3, 0.6], [-2.2, 3], [0, 4.2], [2.2, 3], [3, 0.6]].map(([d, y], k) => ({ l: s * (half - 3) + d, y, u: k / 4 })), { vLen: 56 }), ropeMat));
+  for (const s of [-1, 1]) grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, [[-3, 0.6], [-2.2, 3], [0, 4.2], [2.2, 3], [3, 0.6]].map(([d, y], k) => ({ l: s * (half + 3) + d, y, u: k / 4 })), { vLen: 56 }), ropeMat));
 
   const lap = shoreMaterial(look.water.foam), items = [], ducks = [], beach = look.ground.detail === 'sand', stone = beach ? ['#b9a08c', '#ead9c0'] : ['#8d93a6', '#c9ccd2'];
   for (const z of ctx.water) {
-    for (let i = z.from + 3; i < z.to - 1; i += 11) for (const s of [-1, 1]) { const f = ctx.frame(i, s * (half - 3)); items.push({ x: f.x, y: 1, z: f.z, ph: rnd() * 6, ry: rnd() * 6 }); }
+    for (let i = z.from + 3; i < z.to - 1; i += 11) for (const s of [-1, 1]) { const f = ctx.frame(i, s * (half + 11)); items.push({ x: f.x, y: 1, z: f.z, ph: rnd() * 6, ry: rnd() * 6 }); }
     for (let i = z.from + 12; i < z.to - 6; i += 26) { // ducks come in little families
       const lat = (rnd() < 0.5 ? -1 : 1) * (half - 52), ry = -ctx.frame(i, 0).a + 0.5;
       [[0, 0, 1.15], [-3, 9, 0.62], [-4.6, -8, 0.62]].slice(0, rnd() < 0.55 ? 3 : 1).forEach(([di, dl, s]) => { const f = ctx.frame(i, lat), q = ctx.frame(i + 1, lat), ux = (q.x - f.x) / 14, uz = (q.z - f.z) / 14; ducks.push({ x: f.x + ux * di * 7 - uz * dl, y: 1, z: f.z + uz * di * 7 + ux * dl, ph: rnd() * 6, ry, s }); });
@@ -72,7 +72,7 @@ export function waterZone(ctx, look, B, anim, shared) {
     });
     // wavelets lapping up to both of them
     for (const [idx, d] of [[z.from, 1], [z.to, -1]]) {
-      const f = ctx.frame(idx, 0), g = new THREE.BufferGeometry(), p = [], uv = [], w = half + 6;
+      const f = ctx.frame(idx, 0), g = new THREE.BufferGeometry(), p = [], uv = [], w = half + 14;
       for (const [x, l] of [[-0.5, -w], [-0.5, w], [80, -w], [80, w]]) { p.push(f.x + Math.cos(f.a) * d * x - Math.sin(f.a) * l, 1, f.z + Math.sin(f.a) * d * x + Math.cos(f.a) * l); uv.push(x > 0 ? 1 : 0, l); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(d > 0 ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3]);
       const m = new THREE.Mesh(g, lap); m.renderOrder = 1; grp.add(m);
@@ -166,7 +166,7 @@ export function glideZone(ctx, look, B, anim, shared) {
     if (z.from > 80 && [-28, -20, -12].every((d) => Math.abs(ctx.curv(z.from + d, 9)) < 0.3)) for (const s of [-1, 1]) flagRow(F, z.from - 27, 3, s, { lat: 40, step: 5, rise: 0.12 }); // not next to the stands, nor in front of a bend's arrow boards
     F.road(z.from - 6, 0, () => {
       gantrySign(F, 'glide', 7);
-      for (const s of [-1, 1]) put(B, wing(), K.dark ? K.c : K.stone[1], -8, CLEAR + 20, s * 64, { ry: s > 0 ? -Math.PI / 2 : Math.PI / 2, sx: 1.05, sy: 1.05, glow: K.dark });
+      for (const s of [-1, 1]) put(B, wing(), K.dark ? K.c : K.stone[1], -8, CLEAR + 25, s * 54, { ry: s > 0 ? -Math.PI / 2 : Math.PI / 2, sx: 1.05, sy: 1.05, glow: K.dark });
     });
     // landing: painted mat between rolled cushions
     const strip = Array.from({ length: 13 }, (_, k) => ({ l: (k / 6 - 1) * half, y: 0.9, u: k / 12 })), lm = new THREE.Mesh(ribbonGeo(ctx, [[z.to, z.to + 10]], strip), mat), U = lm.geometry.attributes.uv;

@@ -23,15 +23,20 @@ const easeOutBack = (t) => { const c = 1.9; const x = t - 1; return 1 + (c + 1) 
 // shared pieces
 /** Direction to the sun for kart shadows (the menu has its own light). */
 export const KART_SUN = { value: SUN_DIR.clone() };
+/** 1 on courses that are dark: karts then get a coloured glow under the floor, so the tyres stand out from the road. */
+export const KART_NIGHT = { value: 0 };
 // Ground shadow: a dark contact patch between the wheels, plus the soft shape of kart and driver thrown away from the sun.
 // The mesh's Y scale carries the strength (a flat sheet has no use for it).
 const shadowGeo = new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2);
 const shadowMats = new Map();
-function shadowMat(spec) {
-  if (shadowMats.has(spec)) return shadowMats.get(spec);
+function shadowMat(spec, skin) {
+  const key = spec.L + skin.id;
+  if (shadowMats.has(key)) return shadowMats.get(key);
+  // just wider than the tyres on every side
+  const half = new THREE.Vector2(Math.max(...spec.wheels.map((w) => Math.abs(w.x) + w.r)) + 4, Math.max(...spec.wheels.map((w) => w.z + w.w / 2)) + 4);
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    uniforms: { uHalf: { value: new THREE.Vector2(spec.L * 0.5, spec.W * 0.5 + 4) }, uSun: KART_SUN, uShade: ENV.uShade },
+    transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, // can darken and glow at once
+    uniforms: { uHalf: { value: half }, uSun: KART_SUN, uShade: ENV.uShade, uNight: KART_NIGHT, uGlow: { value: new THREE.Color(skin.id === 'flames' ? skin.trim : skin.base) } },
     vertexShader: `
       uniform vec3 uSun; varying vec2 vP; varying vec2 vSun; varying float vK; varying float vHigh;
       void main() {
@@ -41,20 +46,23 @@ function shadowMat(spec) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
       }`,
     fragmentShader: `
-      uniform vec2 uHalf; uniform vec3 uShade; varying vec2 vP; varying vec2 vSun; varying float vK; varying float vHigh;
+      uniform vec2 uHalf; uniform vec3 uShade, uGlow; uniform float uNight; varying vec2 vP; varying vec2 vSun; varying float vK; varying float vHigh;
       float box( vec2 p, vec2 h, float r ) { vec2 q = abs( p ) - h + r; return length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - r; }
       void main() {
         float blur = vHigh * 40.0; // a kart in the air throws a softer, rounder shadow
-        float touch = 1.0 - smoothstep( -7.0, 4.0, box( vP, uHalf, 9.0 ) );
-        float kart = 1.0 - smoothstep( -4.0 - blur, 4.0 + blur * 0.5, box( vP + vSun * 9.0, uHalf - 1.0 + blur * 0.2, 8.0 + blur * 0.4 ) );
+        float edge = box( vP, uHalf, 9.0 ), touch = 1.0 - smoothstep( -9.0, 3.0, edge );
+        float kart = 1.0 - smoothstep( -4.0 - blur, 4.0 + blur * 0.5, box( vP + vSun * 9.0, uHalf - 3.0 + blur * 0.2, 8.0 + blur * 0.4 ) );
         float head = 1.0 - smoothstep( 8.0, 15.0, length( vP + vSun * 25.0 + vec2( 6.0, 0.0 ) ) );
-        touch *= 1.0 - min( 1.0, vHigh * 3.0 ); head *= 1.0 - min( 1.0, vHigh * 3.0 );
+        float low = 1.0 - min( 1.0, vHigh * 3.0 ); touch *= low; head *= low;
         float thrown = max( kart, head * 0.9 );
-        gl_FragColor = vec4( uShade * 0.22, vK * min( 0.62, touch * 0.42 + thrown * 0.30 ) );
+        float dark = vK * min( 0.72, touch * mix( 0.52, 0.68, uNight ) + thrown * 0.28 );
+        float glow = vK * uNight * low * 0.42 * pow( 1.0 - smoothstep( -8.0, 24.0, edge ), 1.6 ) * ( 1.0 - 0.75 * touch );
+        gl_FragColor = vec4( uShade * mix( 0.2, 0.06, uNight ), dark );
         #include <colorspace_fragment>
+        gl_FragColor.rgb = gl_FragColor.rgb * dark + uGlow * glow;
       }`,
   });
-  shadowMats.set(spec, m);
+  shadowMats.set(key, m);
   return m;
 }
 // Boost flame: a hot core inside an orange tongue that licks and flickers.
@@ -216,7 +224,7 @@ export function buildKart(characterId, kartId, skinId) {
   body.add(dizzy);
 
   // soft shadow on the ground
-  const shadow = new THREE.Mesh(shadowGeo, shadowMat(spec));
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat(spec, skin));
   shadow.renderOrder = 1;
   root.add(shadow);
 
@@ -280,6 +288,9 @@ export function setDetail(model, dist) {
   u.near.visible = far < 2;
   if (u.farMesh) u.farMesh.visible = far === 2;
 }
+
+/** Make the far version ahead of time, so nothing has to be built mid-race. */
+export function prepareFar(model) { setDetail(model, INK_FAR); setDetail(model, 0); }
 
 /** Animate a kart model from simulation state (wheels, steering, lean, drift, water boat, glider, shield). */
 export function poseKart(model, k, dt, time) {

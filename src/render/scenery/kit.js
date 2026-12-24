@@ -28,7 +28,6 @@ export const mainMat = () => (mainMat.m ||= paint({ vertexColors: true }, { grai
 // alphaToCoverage smooths the leaf edges; the blend settings keep the canvas itself opaque, or the page would shine through them
 export const leafMat = () => (leafMat.m ||= paint({ vertexColors: true, map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }, { leaf: true, grain: 0, rim: 0.6 }));
 export const glowMat = () => (glowMat.m ||= new THREE.MeshBasicMaterial({ vertexColors: true }));
-export function toonMat(color, opts = {}) { return paint({ color, ...opts }); }
 
 /** Rounded, friendly lettering for signs: the same family the menus use. */
 export const SIGN_FONT = '"Fredoka", "Nunito", system-ui, sans-serif';
@@ -127,6 +126,46 @@ function lathe(profile, seg) {
   return { p, n, i: idx, y0, y1 };
 }
 
+// ------------------------------------------------------------ less detail far away
+/** The middle one of a shape's three extents: a pole counts as thin, a wall as big. */
+function girth(g, sx, sy, sz) {
+  if (!g.ext) {
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < g.p.length; i++) { const v = g.p[i], a = i % 3; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; }
+    g.ext = hi.map((v, a) => v - lo[a]);
+  }
+  return [g.ext[0] * Math.abs(sx), g.ext[1] * Math.abs(sy), g.ext[2] * Math.abs(sz)].sort((a, b) => a - b)[1];
+}
+/**
+ * Puts the pieces of a mesh in order of importance (parts: [{key, from, n}], n indices each, most important first), so that
+ * drawing only the front of the list leaves out the least important ones. Returns the new index and cuts = [[key, end], ...].
+ */
+function rank(idx, parts) {
+  const out = new Array(idx.length), cuts = [], loose = []; let e = 0, at = 0;
+  for (const q of parts) { if (q.from > at) loose.push({ key: Infinity, from: at, n: q.from - at }); at = q.from + q.n; } // shapes a course wrote in by hand always stay
+  if (at < idx.length) loose.push({ key: Infinity, from: at, n: idx.length - at });
+  parts = parts.concat(loose).sort((a, b) => b.key - a.key || a.from - b.from);
+  for (const q of parts) {
+    for (let k = 0; k < q.n; k++) out[e++] = idx[q.from + k];
+    if (cuts.length && cuts[cuts.length - 1][0] === q.key) cuts[cuts.length - 1][1] = e; else cuts.push([q.key, e]);
+  }
+  return { idx: out, cuts };
+}
+const sizeStep = (size) => Math.pow(1.5, Math.round(Math.log(Math.max(size, 0.05)) / Math.log(1.5)));
+// solid shapes go once they are about a pixel and a half thick; leaves thin out gradually, down to half of them
+const need = { size: (d) => d * 0.0034, share: (d) => Math.min(0.5, Math.max(0, (d - 600) / 2800)) };
+const _far = new THREE.Vector3();
+/** Draws only the pieces worth seeing at the mesh's distance. grow: scale of the shapes inside (instances). */
+function thinOut(mesh, cuts, kind, grow = () => 1) {
+  const g = mesh.geometry, all = cuts[cuts.length - 1][1];
+  mesh.onBeforeRender = (r, scene, camera) => {
+    const S = mesh.boundingSphere || g.boundingSphere, d = _far.copy(S.center).applyMatrix4(mesh.matrixWorld).distanceTo(camera.position) - S.radius, min = need[kind](d) / grow();
+    let k = cuts.length; while (k > 1 && cuts[k - 1][0] < min) k--;
+    g.setDrawRange(0, cuts[k - 1][1]);
+  };
+  mesh.onBeforeShadow = () => g.setDrawRange(0, all);
+}
+
 const _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(),
   _v = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Matrix3(), _c = new THREE.Color(), _c2 = new THREE.Color(), _p = new THREE.Vector3();
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -137,12 +176,12 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
  * Buckets: main (lit, casts shadows), leaf (alpha-tested foliage), glow (unlit), sign (atlas pictures).
  */
 export class Builder {
-  constructor({ chunk = 560, atlas = null, ao = true } = {}) {
-    this.chunk = chunk; this.atlas = atlas; this.lo = false; this.ao = ao;
+  constructor({ chunk = 560, atlas = null, ao = true, cast = true } = {}) {
+    this.chunk = chunk; this.atlas = atlas; this.lo = false; this.ao = ao; this.cast = cast;
     this.buckets = new Map();
     this.M = new THREE.Matrix4();
     this.rnd = mulberry(1234);
-    this.depth = 0; this.baseY = 0; this.heightAt = null;
+    this.depth = 0; this.baseY = 0; this.heightAt = null; this.leaves = 0;
   }
 
   /** Run fn inside a local frame (position, yaw, uniform scale). Outermost frames sit on the terrain automatically. */
@@ -158,7 +197,7 @@ export class Builder {
   bucket(type, x, z) {
     const k = `${type}|${Math.floor(x / this.chunk)}|${Math.floor(z / this.chunk)}`;
     let b = this.buckets.get(k);
-    if (!b) { b = { type, pos: [], nor: [], col: [], uv: [], cor: [], sw: [], idx: [] }; this.buckets.set(k, b); }
+    if (!b) { b = { type, pos: [], nor: [], col: [], uv: [], cor: [], sw: [], idx: [], parts: [] }; this.buckets.set(k, b); }
     return b;
   }
 
@@ -192,6 +231,7 @@ export class Builder {
       b.col.push(r, gg, bb);
     }
     const I = g.i;
+    if (!sign) b.parts.push({ key: sizeStep(girth(g, sx, sy, sz) * this._scale()), from: b.idx.length, n: I.length });
     for (let i = 0; i < I.length; i++) b.idx.push(base + I[i]);
   }
 
@@ -244,6 +284,8 @@ export class Builder {
   }
 
   // ---------------------------------------------------------- foliage (leaf bucket)
+  /** Notes the next n indices as one piece of foliage; which pieces go first in the distance is left to chance. */
+  _leafPart(b, n) { this.leaves = (this.leaves + 0.6180339887) % 1; b.parts.push({ key: Math.round(this.leaves * 12) / 12, from: b.idx.length, n }); }
   _leafVert(b, x, y, z, nx, ny, nz, c, u, v, cx, cy, sw) { b.pos.push(x, y, z); b.nor.push(nx, ny, nz); b.col.push(c.r, c.g, c.b); b.uv.push(u, v); b.cor.push(cx, cy); b.sw.push(sw); }
   /**
    * Fluffy leaf mass: a solid core plus camera-facing leaf clusters shaded as one round form.
@@ -263,7 +305,7 @@ export class Builder {
       _c.set(lo).lerp(_c2.set(hi), ss(-0.75, 0.95, yy + (this.rnd() - 0.5) * 0.45)); _c.offsetHSL((this.rnd() - 0.5) * 0.012, 0, (this.rnd() - 0.5) * 0.035);
       const rot = this.rnd() * 6.283, h = half * (0.82 + this.rnd() * 0.36), c = Math.cos(rot) * h, s = Math.sin(rot) * h, base = b.pos.length / 3;
       for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) this._leafVert(b, wx, wy, wz, nx, ny, nz, _c, u0 + (i + 1) * 0.5 * du, v0 + (1 - (j + 1) * 0.5) * dv, i * c - j * s, i * s + j * c, sway);
-      b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      this._leafPart(b, 6); b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
   /** Upright leaf picture (w x h) with its foot at x,y,z. col hex or [foot, tip]; o: {cell, ry, lean, sway}. Lit like the ground it stands on. */
@@ -274,7 +316,7 @@ export class Builder {
       const lx = x + ca * i * w / 2 - sa * lean * j * h, ly = y + j * h, lz = z + sa * i * w / 2 + ca * lean * j * h;
       this._leafVert(b, E[0] * lx + E[4] * ly + E[8] * lz + E[12], E[1] * lx + E[5] * ly + E[9] * lz + E[13], E[2] * lx + E[6] * ly + E[10] * lz + E[14], 0, 1, 0, _c.set(j ? c1 : c0), u0 + (i + 1) * 0.5 * du, v0 + (1 - j) * dv, 0, 0, j * sway);
     }
-    b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    this._leafPart(b, 6); b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
   /** Tuft of grass (or fern, reeds): two or three crossed cards. */
   tuft(col, s = 1, x = 0, y = 0, z = 0, o = {}) { const n = o.n || 2, r0 = this.rnd() * 3; for (let k = 0; k < n; k++) this.card(col, 26 * s * (o.w || 1), 18 * s * (o.h || 1), x, y - 0.8 * s, z, { ...o, ry: r0 + (k * Math.PI) / n }); }
@@ -287,23 +329,26 @@ export class Builder {
       const u = k / segs, a = rise - droop * u; if (k) { const am = rise - droop * (u - 0.5 / segs); d += (Math.cos(am) * L) / segs; h += (Math.sin(am) * L) / segs; }
       for (const s of [-1, 1]) { const lx = x + ca * d - sa * s * W, ly = y + h - W * 0.22, lz = z + sa * d + ca * s * W; const nx = -Math.sin(a) * ca, nz = -Math.sin(a) * sa; this._leafVert(b, E[0] * lx + E[4] * ly + E[8] * lz + E[12], E[1] * lx + E[5] * ly + E[9] * lz + E[13], E[2] * lx + E[6] * ly + E[10] * lz + E[14], E[0] * nx + E[8] * nz, Math.max(0.35, Math.cos(a)), E[2] * nx + E[10] * nz, _c.set(c0).lerp(_c2.set(c1), u), u0 + u * du, v0 + (s + 1) * 0.5 * dv, 0, 0, u * u * 3 * sway); }
     }
+    this._leafPart(b, segs * 6);
     for (let k = 0; k < segs; k++) { const A = base + k * 2; b.idx.push(A, A + 1, A + 2, A + 1, A + 3, A + 2); }
   }
 
   /** Build all buckets of one type into a single merged BufferGeometry (for prototypes). */
   geometry(type = 'main') {
     const g = new THREE.BufferGeometry();
-    const all = { pos: [], nor: [], col: [], idx: [] };
+    const all = { pos: [], nor: [], col: [], idx: [], parts: [] };
     for (const b of this.buckets.values()) {
       if (b.type !== type) continue;
-      const off = all.pos.length / 3;
+      const off = all.pos.length / 3, from = all.idx.length;
       for (const k of ['pos', 'nor', 'col']) for (const v of b[k]) all[k].push(v);
       for (const i of b.idx) all.idx.push(i + off);
+      for (const q of b.parts) all.parts.push({ ...q, from: q.from + from });
     }
+    const { idx, cuts } = rank(all.idx, all.parts);
     g.setAttribute('position', new THREE.Float32BufferAttribute(all.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(all.nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(all.col, 3));
-    g.setIndex(all.idx);
+    g.setIndex(idx); g.userData.cuts = cuts;
     return g;
   }
 
@@ -316,9 +361,12 @@ export class Builder {
       if (b.type !== 'sign') g.setAttribute('color', F(b.col, 3));
       if (b.type === 'sign' || b.type === 'leaf') g.setAttribute('uv', F(b.uv, 2));
       if (b.type === 'leaf') { g.setAttribute('corner', F(b.cor, 2)); g.setAttribute('sway', F(b.sw, 1)); }
-      g.setIndex(b.pos.length / 3 > 65000 ? new THREE.Uint32BufferAttribute(b.idx, 1) : new THREE.Uint16BufferAttribute(b.idx, 1));
+      const { idx, cuts } = b.type === 'sign' ? b : rank(b.idx, b.parts);
+      g.setIndex(b.pos.length / 3 > 65000 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+      g.computeBoundingSphere();
       const m = new THREE.Mesh(g, { main: mainMat, glow: glowMat, leaf: leafMat, sign: () => this.atlas.material }[b.type]());
-      m.castShadow = m.receiveShadow = b.type === 'main';
+      m.receiveShadow = b.type === 'main'; m.castShadow = m.receiveShadow && this.cast;
+      if (cuts) thinOut(m, cuts, b.type === 'leaf' ? 'share' : 'size');
       m.userData.kit = b.type;
       grp.add(m);
     }
@@ -339,7 +387,7 @@ const _qq = new THREE.Quaternion(), _ee = new THREE.Euler(0, 0, 0, 'YXZ'), _pp =
  */
 export function swarm(geom, items, motion, { material = mainMat(), rooted = false } = {}) {
   if (!geom.boundingSphere) geom.computeBoundingSphere();
-  const reach = geom.boundingSphere.radius + geom.boundingSphere.center.length(), tinted = items.some((i) => i.color);
+  const reach = geom.boundingSphere.radius + geom.boundingSphere.center.length();
   const pose = (it, t) => {
     _o.x = it.x; _o.y = it.y; _o.z = it.z; _o.rx = it.rx || 0; _o.ry = it.ry || 0; _o.rz = it.rz || 0; _o.s = it.s || 1; _o.sx = _o.sy = _o.sz = 1;
     if (motion) motion(it, t, _o);
@@ -354,9 +402,10 @@ export function swarm(geom, items, motion, { material = mainMat(), rooted = fals
   const parts = [...cells.values()].map((list) => {
     const mesh = new THREE.InstancedMesh(geom, material, list.length);
     mesh.boundingSphere = new THREE.Sphere();
-    if (tinted) list.forEach((it, i) => mesh.setColorAt(i, _c.set(it.color || '#ffffff')));
-    const part = { mesh, list, seen: 1 };
-    if (rooted) mesh.onBeforeRender = () => { part.seen = 2; };
+    list.forEach((it, i) => mesh.setColorAt(i, _c.set(it.color || '#ffffff'))); // always, so tinted and plain swarms share a shader
+    const part = { mesh, list, seen: 1, big: 1 };
+    if (geom.userData.cuts) thinOut(mesh, geom.userData.cuts, 'size', () => part.big);
+    if (rooted) { const thin = mesh.onBeforeRender; mesh.onBeforeRender = (...a) => { part.seen = 2; thin(...a); }; }
     return part;
   });
   const update = (t) => {
@@ -370,7 +419,7 @@ export function swarm(geom, items, motion, { material = mainMat(), rooted = fals
         _box.expandByPoint(_pp); big = Math.max(big, Math.abs(sx), Math.abs(sy), Math.abs(sz));
         mesh.setMatrixAt(i, _mat.compose(_pp, _qq, _ss.set(sx, sy, sz)));
       }
-      _box.getBoundingSphere(mesh.boundingSphere); mesh.boundingSphere.radius += reach * big + (rooted ? 30 : 0);
+      part.big = big; _box.getBoundingSphere(mesh.boundingSphere); mesh.boundingSphere.radius += reach * big + (rooted ? 30 : 0);
       mesh.instanceMatrix.needsUpdate = true;
     }
   };
@@ -438,48 +487,8 @@ export function makeCtx(track, seed = 1) {
       if (s < N) out.push([s, N]);
       return out;
     },
-    pick(list) { return list[Math.floor(rnd() * list.length)]; },
-    /** n props at lateral distance latMin..latMax beyond the road edge, anywhere along the lap (backdrop / mid-field) */
-    far(n, latMin, latMax, fn, spacing = 0, rad = 0) {
-      const placed = [];
-      for (let t = 0; t < n * 40 && placed.length < n; t++) {
-        const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? -1 : 1, lat = side * (half + latMin + rnd() * (latMax - latMin));
-        const f = ctx.frame(i, lat);
-        if (!ctx.clear(f.x, f.z, Math.max(40, latMin - 80), rad)) continue;
-        if (ctx.maxLat && Math.abs(lat) > half + ctx.maxLat) continue;
-        if (spacing && placed.some((p) => (p[0] - f.x) ** 2 + (p[1] - f.z) ** 2 < spacing * spacing)) continue;
-        placed.push([f.x, f.z]); fn(f.x, f.z, f.a, i, side);
-      }
-      return placed.length;
-    },
-    /** scatter: calls fn(x, z, a, i, side) at points beside the road */
-    beside(step, latMin, latMax, fn, { skip = () => false } = {}) {
-      for (let i = 0; i < N; i += 1) {
-        // irregular spacing
-        if (rnd() * step > 1) continue;
-        for (const side of [-1, 1]) {
-          const lat = side * (half + latMin + rnd() * (Math.min(latMax, ctx.maxLat ? ctx.maxLat - 10 : latMax) - latMin));
-          const f = ctx.frame(i, lat);
-          if (skip(i, side)) continue;
-          if (ctx.clear(f.x, f.z, latMin - 4)) fn(f.x, f.z, f.a, i, side);
-        }
-      }
-    },
   };
   return ctx;
-}
-
-/** Find a straight, clear corridor beside the road: {i, side, lat} where samples i..i+len are all clear. */
-export function findSpot(ctx, { lat = 600, len = 40, maxCurv = 0.25, tries = 400, avoid = [], clearance = 150 } = {}) {
-  for (let t = 0; t < tries; t++) {
-    const i = Math.floor(ctx.rnd() * ctx.N), side = ctx.rnd() < 0.5 ? -1 : 1;
-    if (Math.abs(ctx.curv(i + len / 2, len / 2)) > maxCurv) continue;
-    if (avoid.some((a) => Math.abs(((i - a + ctx.N * 1.5) % ctx.N) - ctx.N / 2) < len)) continue;
-    let ok = true;
-    for (let k = 0; k <= len && ok; k += len / 4) { const f = ctx.frame(i + k, side * (ctx.half + lat)); ok = ctx.clear(f.x, f.z, clearance, 0); }
-    if (ok) return { i, side, lat: ctx.half + lat };
-  }
-  return null;
 }
 
 // ------------------------------------------------------------ sponsor / sign atlas (made-up brands)

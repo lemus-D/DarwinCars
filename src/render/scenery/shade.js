@@ -123,19 +123,19 @@ export function toonify(mat, opts = {}) {
         g *= 1.0 + ( ( d1 - 0.5 ) * 1.0 + ( d2 - 0.5 ) * 0.8 ) * uDk;
         diffuseColor.rgb *= g;
       }`);
-    else if (grain > 0) f = f.replace('#include <color_fragment>', `#include <color_fragment>
+    else if (!leaf) f = f.replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec2 np = vWPos.xz + vWPos.y * vec2( 0.71, -0.53 );
         diffuseColor.rgb *= 1.0 + ( ( texture2D( uNoise, np / 190.0 ).r - 0.5 ) + ( texture2D( uNoise, np / 46.0 ).r - 0.5 ) * 0.5 ) * uGrain;
       }`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
-    if (rim > 0) f = f.replace('#include <opaque_fragment>', `
+    f = f.replace('#include <opaque_fragment>', `
       { float fr = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
         outgoingLight += uRim * diffuseColor.rgb * ( smoothstep( 0.45, 1.0, fr ) * ( 0.55 + 0.45 * normal.y ) * uRimK * uRimM * ( 0.4 + 0.6 * gShadow ) ); }
       #include <opaque_fragment>`);
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `dc:${[grain > 0, rim > 0, leaf, !!ground].map(Number).join('')}`;
+  mat.customProgramCacheKey = () => `dc:${leaf ? 'leaf' : ground ? 'ground' : 'paint'}`; // few kinds, so there is little to compile
   return mat;
 }
 
@@ -184,9 +184,13 @@ export function waterMaterial(water, { space = 'world', half = 0, flow = 0, scal
         vec3 c = mix( deep, light, smoothstep( 0.35, 0.75, big ) * 0.45 + grazing * grazing * 0.28 );
         float cau = smoothstep( 0.34, 0.70, web * 0.65 + web2 * 0.5 );
         c = mix( c, light, cau * 0.5 );
-        c = mix( c, foam, smoothstep( 0.92, 1.08, web * 0.65 + web2 * 0.55 ) * 0.6 );
-        float sp = texture2D( uNoise, p / 520.0 + vec2( t * 0.02, -t * 0.013 ) ).b * texture2D( uNoise, p / 260.0 - vec2( t * 0.02, t * 0.025 ) ).r;
-        c = mix( c, foam, smoothstep( 0.60, 0.66, sp ) * uSparkle * 0.55 );
+        c = mix( c, foam, smoothstep( 0.90, 1.30, web * 0.65 + web2 * 0.55 ) * 0.42 ); // only a soft brightening where ripples meet
+        // glints: short thin dashes with soft ends, each lighting up and fading in its own time
+        vec2 gc = p / vec2( 46.0, 17.0 ); gc.x += 0.5 * mod( floor( gc.y ), 2.0 ); vec2 gi = floor( gc ), gf = fract( gc ) - 0.5;
+        float gr = fract( sin( dot( mod( gi, 512.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), gq = fract( gr * 57.0 );
+        vec2 gd = ( gf - vec2( gr - 0.5, gq - 0.5 ) * vec2( 0.4, 0.5 ) ) * vec2( 46.0, 17.0 ) / vec2( 5.0 + 6.0 * gq, 0.9 );
+        float sp = step( 0.84, gr ) * ( 1.0 - smoothstep( 0.1, 1.0, dot( gd, gd ) ) ) * smoothstep( 0.35, 1.0, sin( t * ( 0.9 + gq ) + gr * 300.0 ) );
+        c = mix( c, foam, sp * uSparkle * 0.85 * ( 1.0 - smoothstep( 500.0, 1400.0, length( vV ) ) ) );
         if ( uHalf > 0.0 ) {
           float e = uHalf - abs( vP.x );
           float n = texture2D( uNoise, vec2( vP.y, sign( vP.x ) * 90.0 ) / 210.0 ).r;

@@ -9,7 +9,7 @@ import { mulberry } from './kit.js';
 const BEHIND = { transparent: false, blending: THREE.CustomBlending, depthTest: false, depthWrite: false };
 export const SUN_DIR = new THREE.Vector3(0.55, 0.62, -0.42).normalize();
 
-export function makeSky(look) {
+function makeSky(look) {
   const s = look.sky;
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
@@ -58,36 +58,51 @@ export function makeSky(look) {
 }
 
 // ------------------------------------------------------------------ cumulus: painted once, coloured per course
+// Six clouds, each a few round lobes [x, height above the base, radius] on a 512 x 256 card, standing on a flat base.
+// folds: which lobes get a soft crease under them.
+const CLOUDS = [
+  { lobes: [[60, 24, 24], [112, 46, 44], [178, 84, 60], [262, 118, 78], [344, 82, 60], [404, 46, 42], [452, 24, 24]], folds: [2, 4] },
+  { lobes: [[64, 20, 20], [118, 34, 33], [196, 52, 48], [288, 66, 56], [368, 42, 40], [436, 25, 25]], folds: [2] },
+  { lobes: [[98, 34, 33], [152, 80, 54], [212, 136, 66], [282, 98, 62], [348, 54, 48], [408, 29, 29]], folds: [1, 3] },
+  { lobes: [[150, 21, 21], [196, 40, 37], [258, 62, 56], [320, 40, 38], [366, 23, 23]], folds: [1] },
+  { lobes: [[62, 24, 24], [108, 48, 42], [172, 92, 60], [246, 62, 50], [326, 106, 64], [398, 60, 47], [450, 27, 27]], folds: [2, 5] },
+  { lobes: [[186, 24, 24], [238, 40, 37], [298, 30, 29], [344, 17, 17]], folds: [] },
+];
 let _cloudTex;
-/** 2 x 2 atlas. Red = how sunlit each spot is (mixes cloud.under -> cloud.lit), alpha = shape. */
-export function cloudTexture() {
+/** 2 x 3 atlas. Red = how sunlit each spot is (mixes cloud.under -> cloud.lit), alpha = shape. */
+function cloudTexture() {
   if (_cloudTex) return _cloudTex;
-  const W = 1024, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const c = cv.getContext('2d'), r = mulberry(2024);
-  for (let k = 0; k < 4; k++) {
-    const ox = (k % 2) * 512, oy = (k >> 1) * 256, base = oy + 214, wide = [190, 150, 215, 120][k], tall = [120, 140, 78, 96][k];
-    const P = [];
-    for (let i = 0; i < 26; i++) { const u = r() * 2 - 1, env = Math.pow(1 - u * u, 0.65), rad = (20 + 36 * env * (0.55 + r() * 0.6)); P.push([ox + 256 + u * wide, base - rad * 0.7 - r() * Math.max(0, tall * env - rad), rad]); }
-    P.sort((a, b) => a[1] - b[1]); // back (top) to front (bottom)
-    c.save(); c.beginPath(); c.rect(ox + 2, oy + 2, 508, 252); c.clip();
-    for (const [x, y, q] of P) { // each billow: bright crown, soft shaded belly
-      const g = c.createRadialGradient(x - q * 0.28, y - q * 0.42, q * 0.1, x, y, q);
-      g.addColorStop(0, 'rgb(255,0,0)'); g.addColorStop(0.55, 'rgb(236,0,0)'); g.addColorStop(1, 'rgb(150,0,0)');
-      c.fillStyle = g; c.beginPath(); c.arc(x, y, q, 0, 7); c.fill();
-    }
-    // flat, shaded base that fades into haze
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768;
+  const c = cv.getContext('2d'), BASE = 232, tone = (v) => `rgb(${v},0,0)`;
+  CLOUDS.forEach(({ lobes, folds }, k) => {
+    const a = lobes[0], b = lobes[lobes.length - 1];
+    // the whole cloud as one outline, moved by dx, dy and with every lobe a little smaller
+    const outline = (dx = 0, dy = 0, less = 0) => {
+      c.beginPath(); for (const [x, h, r] of lobes) { const q = r - Math.min(less, r * 0.4); c.moveTo(x + dx + q, BASE - h + dy); c.arc(x + dx, BASE - h + dy, q, 0, 7); }
+      c.fill();
+      c.beginPath(); c.moveTo(a[0] + dx, BASE + dy); for (const [x, h] of lobes) c.lineTo(x + dx, BASE - h + dy); c.lineTo(b[0] + dx, BASE + dy); c.fill(); // the body between them
+    };
+    c.save(); c.translate((k % 2) * 512, (k >> 1) * 256); c.beginPath(); c.rect(2, 2, 508, BASE - 2); c.clip();
+    c.fillStyle = tone(84); outline();
     c.globalCompositeOperation = 'source-atop';
-    const g = c.createLinearGradient(0, base - 70, 0, base + 14); g.addColorStop(0, 'rgba(90,0,0,0)'); g.addColorStop(1, 'rgba(40,0,0,0.85)');
-    c.fillStyle = g; c.fillRect(ox, oy, 512, 256);
+    for (let e = 0; e < 5; e++) { c.fillStyle = tone(100 + e * 13); outline(-4 - e * 1.2, -12 - e * 3, 1); } // half tone, its edge brushed out in a few steps
+    for (let e = 0; e < 5; e++) { c.fillStyle = tone(178 + e * 19); outline(-10 - e * 1.6, -36 - e * 4, 4); } // sunlit crowns
+    // a crease where one lobe sits in front of the next: a crescent that thins out at both ends
+    for (const f of folds) {
+      const [x, h, r] = lobes[f], side = x < 256 ? 1 : -1, y = BASE - h, A = (deg) => (side > 0 ? -deg : deg - 180) * (Math.PI / 180);
+      const p = (deg, q) => [x + Math.cos(A(deg)) * q, y + Math.sin(A(deg)) * q], from = 84, to = -8, mid = (from + to) / 2;
+      for (const [w, t] of [[13, 196], [7, 164]]) { c.fillStyle = tone(t); c.beginPath(); c.moveTo(...p(from, r * 0.97)); c.quadraticCurveTo(...p(mid, r * 1.36), ...p(to, r * 0.97)); c.quadraticCurveTo(...p(mid, r * 1.36 - w * 2), ...p(from, r * 0.97)); c.fill(); }
+    }
+    // the base melts into the haze
     c.globalCompositeOperation = 'destination-out';
-    const f = c.createLinearGradient(0, base - 14, 0, base + 16); f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(1, 'rgba(0,0,0,1)');
-    c.fillStyle = f; c.fillRect(ox, base - 14, 512, oy + 256 - base + 14);
+    const fade = c.createLinearGradient(0, BASE - 16, 0, BASE); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
+    c.fillStyle = fade; c.fillRect(0, BASE - 16, 512, 16);
     c.restore();
-  }
+  });
   _cloudTex = new THREE.CanvasTexture(cv); _cloudTex.anisotropy = 4; _cloudTex.premultiplyAlpha = false;
   return _cloudTex;
 }
-export function cloudMaterial({ lit = '#ffffff', under = '#c9c2ee', haze = '#ffffff', hazeK = 0.25, opacity = 1 } = {}, opts = {}) {
+function cloudMaterial({ lit = '#ffffff', under = '#c9c2ee', haze = '#ffffff', hazeK = 0.25, opacity = 1 } = {}, opts = {}) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, ...opts,
     uniforms: { map: { value: cloudTexture() }, lit: { value: new THREE.Color(lit) }, under: { value: new THREE.Color(under) }, haze: { value: new THREE.Color(haze) }, hazeK: { value: hazeK }, op: { value: opacity } },
@@ -101,11 +116,11 @@ export function cloudMaterial({ lit = '#ffffff', under = '#c9c2ee', haze = '#fff
 /** A ring of painted cumulus around the viewer. look.clouds: {n, lit, under, y:[lo,hi] (height as a fraction of distance), size, hazeK, seed} */
 function cumulusRing(def, hazeCol) {
   const { n = 20, y = [0.10, 0.42], size = 1, seed = 5 } = def, r = mulberry(seed), pos = [], uv = [], far = [], idx = [];
-  const list = Array.from({ length: n }, (_, i) => ({ a: ((i + r() * 0.8) / n) * Math.PI * 2, h: y[0] + (y[1] - y[0]) * Math.pow(r(), 1.4), k: Math.floor(r() * 4), s: 0.7 + r() * 0.7, f: r() < 0.5 ? -1 : 1 })).sort((p, q) => p.h - q.h);
+  const list = Array.from({ length: n }, (_, i) => ({ a: ((i + r() * 0.8) / n) * Math.PI * 2, h: y[0] + (y[1] - y[0]) * Math.pow(r(), 1.4), k: (i * 2 + Math.floor(r() * 2)) % 6, s: 0.55 + Math.pow(r(), 1.6) * 1.15, f: r() < 0.5 ? -1 : 1 })).sort((p, q) => p.h - q.h);
   for (const q of list) {
-    const R = 6200, x = Math.cos(q.a) * R, z = Math.sin(q.a) * R, H = q.h * R, w = (900 + q.h * 2600) * q.s * size, t = w * 0.5, tx = -Math.sin(q.a) * w * 0.5 * q.f, tz = Math.cos(q.a) * w * 0.5 * q.f, b = pos.length / 3, u0 = (q.k % 2) * 0.5, v0 = q.k < 2 ? 0.5 : 0;
+    const R = 6200, x = Math.cos(q.a) * R, z = Math.sin(q.a) * R, H = q.h * R, w = (900 + q.h * 2600) * q.s * size, t = w * 0.5, tx = -Math.sin(q.a) * w * 0.5 * q.f, tz = Math.cos(q.a) * w * 0.5 * q.f, b = pos.length / 3, u0 = (q.k % 2) * 0.5, v0 = 1 - ((q.k >> 1) + 1) / 3;
     pos.push(x - tx, H, z - tz, x + tx, H, z + tz, x + tx, H + t, z + tz, x - tx, H + t, z - tz);
-    uv.push(u0, v0, u0 + 0.5, v0, u0 + 0.5, v0 + 0.5, u0, v0 + 0.5); const f = Math.max(0, 1 - q.h / 0.25); far.push(f, f, f, f);
+    uv.push(u0, v0, u0 + 0.5, v0, u0 + 0.5, v0 + 1 / 3, u0, v0 + 1 / 3); const f = Math.max(0, 1 - q.h / 0.25); far.push(f, f, f, f);
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
   const g = new THREE.BufferGeometry();

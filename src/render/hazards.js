@@ -96,9 +96,9 @@ function zapParts() {
     for (let k = 0; k < 6; k++) { const a = i * 1.7 + k * 0.3, up = (i - 1.5) * 0.55 + (r() - 0.5) * 0.7; pts.push(V(Math.cos(a), up, Math.sin(a)).normalize().multiplyScalar(14.5 + r() * 2.5)); }
     for (let k = 0; k < 5; k++) arcs.rod(pts[k].toArray(), pts[k + 1].toArray(), 0.55, { c: '#eafcff', ch: 'unlit' });
   }
-  // drawn over everything so the road does not slice it, hence the hole for the core
+  // the hole in the middle leaves the core clear
   const halo = tex(64, 64, (c) => { const f = c.createRadialGradient(32, 32, 13, 32, 32, 32); f.addColorStop(0, 'rgba(140,220,255,0)'); f.addColorStop(0.12, 'rgba(140,220,255,.75)'); f.addColorStop(0.5, 'rgba(120,205,255,.3)'); f.addColorStop(1, 'rgba(120,205,255,0)'); c.fillStyle = f; c.fillRect(0, 0, 64, 64); });
-  return { core, bolts: bolts.finish(), arcs: arcs.finish(), halo: new THREE.SpriteMaterial({ map: halo, transparent: true, depthWrite: false, depthTest: false }) };
+  return { core, bolts: bolts.finish(), arcs: arcs.finish(), halo: new THREE.SpriteMaterial({ map: halo, transparent: true, depthWrite: false }) };
 }
 export function zapOrb() {
   zap ||= zapParts();

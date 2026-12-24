@@ -136,11 +136,25 @@ export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false, lift =
 }
 
 // ------------------------------------------------------------------ flat plane with holes for glide gaps
+/** Halves every edge longer than max. On triangles as wide as the whole course the depth goes wrong and the ground flickers through the road. */
+function split(g, max) {
+  const P = g.attributes.position, pos = Array.from(P.array), idx = [], mid = new Map(), D = (a, b) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1]);
+  const half = (a, b) => { const k = a < b ? a * 1e6 + b : b * 1e6 + a; if (!mid.has(k)) { mid.set(k, pos.length / 3); for (let j = 0; j < 3; j++) pos.push((pos[a * 3 + j] + pos[b * 3 + j]) / 2); } return mid.get(k); };
+  const cut = (a, b, c) => {
+    const ab = D(a, b), bc = D(b, c), ca = D(c, a), L = Math.max(ab, bc, ca);
+    if (L <= max) idx.push(a, b, c);
+    else if (L === ab) { const m = half(a, b); cut(a, m, c); cut(m, b, c); } else if (L === bc) { const m = half(b, c); cut(a, b, m); cut(a, m, c); } else { const m = half(c, a); cut(a, b, m); cut(m, b, c); }
+  };
+  for (let i = 0; i < g.index.count; i += 3) cut(g.index.getX(i), g.index.getX(i + 1), g.index.getX(i + 2));
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 2 ? 1 : 0)), 3)); out.setIndex(idx);
+  return out;
+}
 export function flatPlane(size, cx, cz, holes, material) {
   const shape = new THREE.Shape(), h = size / 2; // shape y = -z
   shape.moveTo(cx - h, -(cz - h)); shape.lineTo(cx + h, -(cz - h)); shape.lineTo(cx + h, -(cz + h)); shape.lineTo(cx - h, -(cz + h)); shape.closePath();
   for (const poly of holes) { const p = new THREE.Path(); poly.forEach(([x, z], i) => (i ? p.lineTo(x, -z) : p.moveTo(x, -z))); p.closePath(); shape.holes.push(p); }
-  const g = new THREE.ShapeGeometry(shape); g.rotateX(-Math.PI / 2);
+  const g = split(new THREE.ShapeGeometry(shape), 1200); g.rotateX(-Math.PI / 2);
   const m = new THREE.Mesh(g, material); m.receiveShadow = true;
   return m;
 }
@@ -247,15 +261,17 @@ export function itemBoxes(track) {
     group.add(root, shadow);
     return { root, shell, shadow, was: true, pop: 1, shards: null, flash: null, burst: 0 };
   });
+  const addShards = (bx) => {
+    bx.shards = HUES.concat(HUES).map((c) => {
+      const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true }));
+      m.visible = false; group.add(m); return { m, v: new THREE.Vector3(), r: new THREE.Vector3() };
+    });
+    bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    bx.flash.visible = false; group.add(bx.flash);
+  };
+  if (boxes.length) addShards(boxes[0]); // one set from the start, so its shader is ready before the race
   const shatter = (bx) => {
-    if (!bx.shards) {
-      bx.shards = HUES.concat(HUES).map((c) => {
-        const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true }));
-        m.visible = false; group.add(m); return { m, v: new THREE.Vector3(), r: new THREE.Vector3() };
-      });
-      bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-      bx.flash.visible = false; group.add(bx.flash);
-    }
+    if (!bx.shards) addShards(bx);
     const p = bx.root.position;
     bx.shards.forEach((s, i) => {
       const a = (i / bx.shards.length) * Math.PI * 2 + rnd() * 0.4;

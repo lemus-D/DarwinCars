@@ -103,6 +103,7 @@ window.spot = (idx, lat = 0) => { const f = world.ctx.frame(idx, lat); return [f
 window.blockers = (lo = 5, hi = 118) => {
   const ctx = world.ctx, hits = new Map(), v = new THREE.Vector3(), m = new THREE.Matrix4(), W = ctx.half - 4;
   world.scene.updateMatrixWorld(true);
+  world.scene.traverse((o) => { if (o.isLOD) o.levels[0].object.visible = true; }); // look at far-off pieces too, not only those near the last camera
   world.scene.traverse((o) => {
     if (!o.isMesh || !o.visible || o.renderOrder <= -10 || karts.includes(o)) return;
     for (let q = o; q; q = q.parent) if (q.userData.passable) return;

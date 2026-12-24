@@ -99,7 +99,7 @@ function sheet(K) {
     });
     const zone = (name, text) => at(name, (w, h) => { c.fillStyle = K.dark ? ink : C; c.fillRect(0, 0, w, h); c.textAlign = 'center'; word(text, w / 2, h / 2 + 7, w - 90, 104, K.dark ? pale : '#fffdf6', K.dark ? C : ink, 0.17); });
     zone('glide', 'GLIDE!'); zone('splash', 'SPLASH!');
-    at('ask', (w, h) => { c.fillStyle = K.dark ? ink : a; c.fillRect(0, 0, w, h); c.textAlign = 'center'; word('?', w / 2, h / 2 + 9, w, 116, '#fffaf0', K.dark ? a : ink, 0.2); });
+    at('ask', (w, h) => { c.fillStyle = K.dark ? ink : C; c.fillRect(0, 0, w, h); c.textAlign = 'center'; word('?', w / 2, h / 2 + 9, w, 116, '#fffaf0', K.dark ? C : ink, 0.2); });
     at('check', (w, h) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? mix(ink, pale, 0.12) : pale; c.fillRect(i * 32, j * 32, 32, 32); } });
   }, false, { text: true });
   return paint({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: K.dark ? 0.75 : 0.34 }, { grain: 0.05, rim: 0 });
@@ -107,14 +107,14 @@ function sheet(K) {
 const QUAD = { p: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], n: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], uv: [0, 0, 1, 0, 1, 1, 0, 1], i: [0, 1, 2, 0, 2, 3], y0: 0, y1: 1 };
 
 // ------------------------------------------------------------------ the toolbox handed to every piece below
-/** One per course (cached on ctx): builder B for solids, S for picture boards, K the course's colours and style. */
+/** One per course (cached on ctx): builder B for solids, S for picture boards and things that throw no shadow, K the course's colours and style. arrows lists the bend signs [sample, side]. */
 export function furniture(ctx, B) {
   if (ctx.furniture) return ctx.furniture;
-  const K = makeKit(ctx), S = new Builder({ chunk: 900, atlas: { material: sheet(K) } });
+  const K = makeKit(ctx), S = new Builder({ chunk: 900, atlas: { material: sheet(K) }, cast: false });
   S.heightAt = B.heightAt;
   const place = (x, y, z, ry, fn) => B.at(x, y, z, ry, 1, () => S.at(x, y, z, ry, 1, fn));
   return (ctx.furniture = {
-    ctx, B, S, K, rnd: mulberry(771), place,
+    ctx, B, S, K, rnd: mulberry(771), place, arrows: [],
     /** frame on the road: +x forwards, +z to the driver's right */
     road(i, lat, fn, yaw = 0) { const f = ctx.frame(i, lat); place(f.x, 0, f.z, -f.a + yaw, fn); },
     /** frame beside the road with +z facing it; toe turns it to meet the oncoming racers */
@@ -365,6 +365,7 @@ function barrier(F, i, n, side, lat = 44) {
 /** Big arrow boards round the outside of a bend. dir: +1 the road turns right. */
 function arrowBoards(F, i, n, dir, lat = 70) {
   const { B, K } = F, y = K.style === 'marble' ? 46 : 34; // clear of the flower tubs in front
+  for (let k = 0; k < n; k++) F.arrows.push([i + k * 6, -dir]);
   for (let k = 0; k < n; k++) F.verge(i + k * 6, -dir, lat, () => {
     for (const x of [-14, 14]) post(F, y - 14, 2.4, x, 0, -3, { cap: false });
     put(B, board(50, 38, 5, 8), K.dark ? K.wood : [mix(K.pale, K.ink, 0.12), K.pale], 0, y, 0);
@@ -386,19 +387,20 @@ function bunting(F, i) {
     }
   });
 }
-/** Item rows: every other one gets lanterns hung over the three lanes, the rest a pair of "?" posts. */
+/** Item rows: every other one gets lanterns hung over the three lanes, the rest a pair of "?" posts. In the accent colour, so they never pass for bend signs. */
 function itemMarkers(F) {
-  const { ctx, B, K } = F, half = ctx.half, seen = new Set();
+  const { ctx, B, S, K } = F, half = ctx.half, seen = new Set(), slim = K.dark ? K.wood : [K.wood[1], mix(K.wood[1], K.pale, 0.45)];
+  const lantern = (b, y, z, s) => { b.box(K.dark ? ['#2a2156', '#4b3f92'] : [K.shadeC, K.c], 17 * s, 17 * s, 17 * s, 0, y, z, { b: 3 }); for (const f of [-1, 1]) F.pic('ask', 13.5 * s, 13.5 * s, f * 8.7 * s, y + 8.5 * s, z, (f * Math.PI) / 2); b.box(K.dark ? K.c : K.gold, 10 * s, 2.6 * s, 10 * s, 0, y + 17 * s, z, { glow: K.dark }); };
   ctx.track.itemBoxes.filter((_, k) => k % 3 === 1).forEach((b, n) => {
     const i = ctx.near(b.x, b.y).i; if (seen.has(i)) return; seen.add(i);
-    const lantern = (y, z, s) => { B.box(K.dark ? ['#2a2156', '#4b3f92'] : [K.deep, K.a], 17 * s, 17 * s, 17 * s, 0, y, z, { b: 3 }); for (const f of [-1, 1]) F.pic('ask', 13.5 * s, 13.5 * s, f * 8.7 * s, y + 8.5 * s, z, (f * Math.PI) / 2); B.box(K.dark ? K.c : K.gold, 10 * s, 2.6 * s, 10 * s, 0, y + 17 * s, z, { glow: K.dark }); };
     if (n % 2 === 0 && !ctx.inZone(i, 'glide', 12)) F.road(i, 0, () => {
-      const W = half + 38;
-      for (const s of [-1, 1]) { B.cyl(K.stone, 12, 10, 8, 0, 0, s * W); post(F, 158, 4.8, 0, 7, s * W); }
-      let p = [0, 160, -W]; for (let k = 1; k <= 10; k++) { const u = k / 10, q = [0, 160 - 8 * (1 - (2 * u - 1) ** 2), -W + 2 * W * u]; pole(B, K.ink, 0.9, p, q, { seg: 4 }); p = q; }
-      for (const l of [-0.55, 0, 0.55]) { const z = l * half, y = 160 - 8 * (1 - (z / W) ** 2); B.cyl(K.ink, 0.6, 0.6, y - CLEAR - 18, 0, CLEAR + 18, z, { seg: 4 }); lantern(CLEAR, z, 1); }
+      const W = half + 66;
+      for (const s of [-1, 1]) { B.cyl(K.stone, 6.5, 5.5, 5, 0, 0, s * W); B.cyl(slim, 3, 2.3, 158, 0, 4, s * W, { seg: 8 }); B.sph(K.gold, 3.4, 0, 164, s * W); }
+      let p = [0, 160, -W]; for (let k = 1; k <= 10; k++) { const u = k / 10, q = [0, 160 - 8 * (1 - (2 * u - 1) ** 2), -W + 2 * W * u]; pole(S, K.ink, 0.6, p, q, { seg: 4 }); p = q; }
+      for (const l of [-0.55, 0, 0.55]) { const z = l * half, y = 160 - 8 * (1 - (z / W) ** 2); S.cyl(K.ink, 0.6, 0.6, y - CLEAR - 18, 0, CLEAR + 18, z, { seg: 4 }); lantern(S, CLEAR, z, 1); }
     });
-    else for (const s of [-1, 1]) F.road(i, s * (half + 38), () => { B.cyl(K.stone, 10, 8, 7, 0, 0, 0); post(F, 30, 3.6, 0, 6, 0, { cap: false }); lantern(35, 0, 1.25); }, s * 0.3);
+    // a post would hide the bend signs it stands in front of
+    else for (const s of [-1, 1]) if (!F.arrows.some(([a, side]) => side === s && a > i - 4 && a < i + 18)) F.road(i, s * (half + 38), () => { B.cyl(K.stone, 10, 8, 7, 0, 0, 0); post(F, 30, 3.6, 0, 6, 0, { cap: false }); lantern(B, 35, 0, 1.25); }, s * 0.3);
   });
 }
 /** Bunches of balloons tied down beside the road; they sway on their strings. */

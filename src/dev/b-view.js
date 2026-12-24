@@ -10,7 +10,7 @@ canvas.width = 1200; canvas.height = 700;
 const view = new RaceView(canvas);
 const params = new URLSearchParams(location.search);
 const track = buildTrack(TRACKS.find((t) => t.id === (params.get('track') || 'meadow')));
-view.load(track);
+view.loadNow(track);
 view.resize();
 window.VIEW = view;
 window.shotState = (cfg) => {

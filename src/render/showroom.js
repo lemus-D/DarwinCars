@@ -1,7 +1,7 @@
 // Menu 3D: a turntable for the garage, and still images of racers and karts for lists.
 import * as THREE from 'three';
 import { ENV } from './scenery/shade.js';
-import { buildKart, poseKart, makeDriver, poseArm, KART_SPEC, KART_SUN } from './models.js';
+import { buildKart, poseKart, makeDriver, poseArm, KART_SPEC, KART_SUN, KART_NIGHT } from './models.js';
 
 const STUDIO = { shade: new THREE.Color('#a58fd0'), rim: new THREE.Color('#ffffff'), rimK: 0.45, sun: new THREE.Vector3(0.5, 0.95, 0.85).normalize() };
 export function studio() {
@@ -14,10 +14,18 @@ export function studio() {
 }
 /** Draw with studio light: the shading is shared with the race, so borrow it and put the course's values back. */
 function studioRender(renderer, scene, camera) {
-  const shade = ENV.uShade.value, rim = ENV.uRim.value, k = ENV.uRimK.value, sun = KART_SUN.value;
-  ENV.uShade.value = STUDIO.shade; ENV.uRim.value = STUDIO.rim; ENV.uRimK.value = STUDIO.rimK; KART_SUN.value = STUDIO.sun;
+  const shade = ENV.uShade.value, rim = ENV.uRim.value, k = ENV.uRimK.value, sun = KART_SUN.value, night = KART_NIGHT.value;
+  ENV.uShade.value = STUDIO.shade; ENV.uRim.value = STUDIO.rim; ENV.uRimK.value = STUDIO.rimK; KART_SUN.value = STUDIO.sun; KART_NIGHT.value = 0;
   renderer.render(scene, camera);
-  ENV.uShade.value = shade; ENV.uRim.value = rim; ENV.uRimK.value = k; KART_SUN.value = sun;
+  ENV.uShade.value = shade; ENV.uRim.value = rim; ENV.uRimK.value = k; KART_SUN.value = sun; KART_NIGHT.value = night;
+}
+
+/** A round show stage for the garage: a low cream step with a pink edge, its top level with the wheels. */
+function podium() {
+  const g = new THREE.Group(), flat = (r, y, c) => { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c })); m.position.y = y; g.add(m); };
+  const wall = (r, top, h, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 64, 1, true), new THREE.MeshBasicMaterial({ color: c })); m.position.y = top - h / 2; g.add(m); };
+  wall(35, 0, 4, '#e58fbd'); flat(35, 0, '#ff9fcf'); flat(33, 0.15, '#fff6ea'); flat(28.5, 0.3, '#fbe6f1');
+  return g;
 }
 
 /** Rotating kart in the garage. */
@@ -27,9 +35,7 @@ export class Turntable {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = studio();
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(52, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16 }));
-    floor.rotation.x = -Math.PI / 2;
-    this.scene.add(floor);
+    this.scene.add(this.stage = podium());
     this.camera = new THREE.PerspectiveCamera(32, 1, 1, 1000);
     this.model = null;
     this.angle = 0.6;
@@ -42,6 +48,7 @@ export class Turntable {
     this.scene.add(this.model);
     const spec = KART_SPEC[kartId] || KART_SPEC.buggy;
     this.dist = Math.max(1, spec.L / 46) * (characterId === 'clover' ? 1.1 : 1);
+    this.stage.scale.set(this.dist, 1, this.dist);
     this.lookY = 22 + (characterId === 'clover' ? 4 : 0);
     this.place();
   }
