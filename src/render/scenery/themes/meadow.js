@@ -5,7 +5,9 @@
 //   hay meadow (850-945) the old oak        sunflowers (945-1045) scarecrow     wood (1046-1140), balloon green (1141-1262)
 import * as THREE from 'three';
 import { Builder, LEAF, tex, paint, proto, swarm, mulberry } from '../kit.js';
-import { waterMaterial } from '../shade.js';
+import { shoreMaterial, waterMaterial } from '../shade.js';
+import { noiseAt } from '../terrain.js';
+import { holePoly } from '../zones.js';
 import { rock } from '../props.js';
 
 const TAU = Math.PI * 2;
@@ -109,30 +111,38 @@ function chimney(B, x, y, z, h = 34, col = C.stone) { B.box(col, 15, h, 13, x, y
 
 // ------------------------------------------------------------------ plants
 const LEAFY = { size: 0.46 };
-/** Leaf mass like B.puff, but round a much lighter core: a wood is mostly crowns, and nobody sees their insides. */
+/** Leaf mass like B.puff, but round a much lighter core: a wood is mostly crowns, and nobody sees their insides. o.heart: size of the core. */
 function crown(B, col, r, x, y, z, sx, sy, sz, o = LEAFY) {
-  const k = 0.8 * r, c = o.coreCol ? [o.coreCol, o.coreCol] : col; B.lathe(c, [[0, -k * sy], [k * 0.78, -k * 0.62 * sy], [k, 0], [k * 0.72, k * 0.68 * sy], [0, k * sy]], x, y, z, { sx, sz, seg: B.lo ? 5 : 7 });
+  const k = (o.heart ?? 0.8) * r, c = o.coreCol ? [o.coreCol, o.coreCol] : col; B.lathe(c, [[0, -k * sy], [k * 0.78, -k * 0.62 * sy], [k, 0], [k * 0.72, k * 0.68 * sy], [0, k * sy]], x, y, z, { sx, sz, seg: B.lo ? 5 : 7 });
   B.puff(col, r, x, y, z, sx, sy, sz, { ...o, core: false });
 }
-function trunk(B, col, s, h = 58, r = 1) { B.lathe(col, B.lo ? [[10 * r * s, -3], [5.6 * r * s, h * 0.45 * s], [7 * r * s, h * s]] : [[13 * r * s, -3], [7.6 * r * s, 7 * s], [5.6 * r * s, h * 0.45 * s], [5.2 * r * s, h * 0.8 * s], [7.5 * r * s, h * s]], 0, 0, 0, { seg: B.lo ? 5 : 9 }); }
+/** Trunk that narrows to a thin point well above h, inside the leaves. */
+function trunk(B, col, s, h = 58, r = 1) { B.lathe(col, B.lo ? [[10 * r * s, -3], [5.6 * r * s, h * 0.45 * s], [2 * r * s, h * 1.35 * s]] : [[13 * r * s, -3], [7.6 * r * s, 7 * s], [5.8 * r * s, h * 0.45 * s], [4.6 * r * s, h * 0.9 * s], [1.6 * r * s, h * 1.4 * s]], 0, 0, 0, { seg: B.lo ? 5 : 9 }); }
+/** Loose leaves round the place where a trunk goes up into the crown, so it never ends in a hard line. */
+const collar = (B, col, r, x, y) => B.puff(col, r, x, y, 0, 1.1, 0.7, 1.1, { size: 0.62, n: 9, core: false });
 /** Broad garden tree: one big crown, two shoulders, one tuft on top, never quite symmetrical. */
 function tree(B, col, s = 1, o = LEAFY) {
   trunk(B, C.bark, s);
   crown(B, col, 40 * s, 0, 80 * s, 0, 1.12, 0.84, 1.08, o); crown(B, col, 27 * s, 30 * s, 66 * s, 8 * s, 1.08, 0.8, 1, o);
-  if (!B.lo) crown(B, col, 24 * s, -29 * s, 71 * s, -6 * s, 1.05, 0.82, 1, o);
+  if (!B.lo) { crown(B, col, 24 * s, -29 * s, 71 * s, -6 * s, 1.05, 0.82, 1, o); collar(B, col, 17 * s, 0, 56 * s); }
   crown(B, col, 25 * s, 6 * s, 108 * s, 2 * s, 1.1, 0.8, 1.05, o);
 }
 function poplar(B, col, s = 1) { trunk(B, C.bark, s * 0.7, 40); [[24, 46, 0.8, 1.25], [23, 78, 0.78, 1.35], [18, 112, 0.74, 1.4], [11, 142, 0.7, 1.7]].forEach(([q, y, w, h], k) => crown(B, col, q * s, (k % 2 ? 2 : -2) * s, y * s, 0, w, h, w, { size: 0.44, n: 26 - k * 4 })); }
 function birch(B, col, s = 1, lean = 0) {
-  B.lathe(C.birch, [[8 * s, -3], [5 * s, 8 * s], [4 * s, 60 * s], [2.4 * s, 112 * s]], 0, 0, 0, { seg: 8, rz: lean });
-  for (const y of [18, 33, 41, 58, 72]) B.lathe('#7d6b66', [[(5 - y * 0.012) * s, y * s], [(5 - y * 0.012) * s, (y + 2.4) * s]], 0, 0, 0, { seg: 8, rz: lean });
-  const L = (y) => -Math.sin(lean) * y * s;
-  crown(B, col, 27 * s, L(84) + 6 * s, 84 * s, 0, 1.1, 0.8, 1, LEAFY); crown(B, col, 23 * s, L(108) - 9 * s, 106 * s, 5 * s, 1, 0.85, 1, LEAFY); crown(B, col, 17 * s, L(130), 128 * s, 0, 0.95, 0.95, 0.95, LEAFY);
+  const at = (y, x = 0) => (x - Math.sin(lean) * y) * s, wide = (y) => (y < 8 ? 8 - y * 0.35 : 5.2 - y * 0.036) * s; // trunk and crown lean together
+  B.lathe(C.birch, [-3, 8, 48, 88, 126].map((y) => [wide(y), y * s]), 0, 0, 0, { seg: 8, rz: lean });
+  for (const y of [17, 31, 38, 52]) B.lathe('#7d6b66', [[wide(y) * 1.05, y * s], [wide(y) * 1.05, (y + 2.2) * s]], 0, 0, 0, { seg: 8, rz: lean });
+  crown(B, col, 30 * s, at(80, 4), 80 * s, 0, 1.08, 0.84, 1.05, LEAFY); crown(B, col, 24 * s, at(106, -8), 105 * s, 5 * s, 1, 0.9, 1, LEAFY); crown(B, col, 17 * s, at(130), 128 * s, 0, 0.95, 1.05, 0.95, LEAFY);
+  collar(B, col, 17 * s, at(60, 1), 60 * s);
 }
 function willow(B, r, s = 1) {
   B.lathe(C.bark, [[19 * s, -3], [12 * s, 8 * s], [9 * s, 34 * s], [11 * s, 60 * s], [16 * s, 74 * s]], 0, 0, 0, { rz: 0.06 });
   crown(B, C.willow, 46 * s, 0, 96 * s, 0, 1.25, 0.72, 1.2, LEAFY); crown(B, C.willow, 28 * s, 12 * s, 122 * s, 4 * s, 1.2, 0.7, 1.1, LEAFY);
-  for (let k = 0; k < 30; k++) { const a = (k / 30) * TAU * 3 + r() * 0.2, q = [58, 47, 30][k % 3] * s, y = (106 - (k % 3 === 0 ? 14 : 2)) * s; B.card([C.willow[1], '#8fbe52'], (38 + r() * 12) * s, -(58 + r() * 34) * s, Math.cos(a) * q, y, Math.sin(a) * q, { cell: LEAF.grass, ry: Math.PI / 2 - a, sway: 0.4 }); } // curtains of hanging twigs
+  for (let k = 0; k < 11; k++) { const a = k * 0.571; B.puff(C.willow, (15 + r() * 6) * s, Math.cos(a) * 50 * s, (92 + r() * 14) * s, Math.sin(a) * 48 * s, 1.1, 0.9, 1.1, { size: 0.6, n: 8, core: false }); } // leafy shoulders over the tops of the twigs
+  for (let k = 0; k < 42; k++) { // hanging twigs: each starts under the curved skin of the crown, those near the middle higher up, and ends where it likes
+    const a = k * 2.4 + r() * 0.3, u = 0.4 + 0.5 * Math.sqrt((k + 0.5) / 42), y = 92 + 18 * Math.sqrt(1 - u * u) - r() * 12, L = y - 18 - r() * r() * 50;
+    B.card([C.willow[1], '#8fbe52'], (24 + r() * 14) * s, -L * s, Math.cos(a) * 58 * u * s, y * s, Math.sin(a) * 56 * u * s, { cell: LEAF.grass, ry: Math.PI / 2 - a + (r() - 0.5) * 0.7, sway: 0.4 });
+  }
 }
 /** Low rounded shrub. */
 function shrub(B, col, s = 1, o = LEAFY) { crown(B, col, 17 * s, 0, 9 * s, 0, 1.25, 0.82, 1.1, o); crown(B, col, 11 * s, 17 * s, 6 * s, 5 * s, 1.1, 0.85, 1, o); }
@@ -156,8 +166,8 @@ function toadstool(B, s = 1) { B.lathe(['#e8d8c4', '#fff6ea'], [[7 * s, -1], [5 
 
 // ------------------------------------------------------------------ animals (all face +x)
 function sheep(B, s = 1, graze = false) {
-  crown(B, ['#e3d6d2', '#fffdf6'], 12 * s, 0, 16 * s, 0, 1.25, 0.95, 1, { cell: LEAF.cotton, n: 14, size: 0.62, sway: 0, coreCol: '#f3ebe2' });
-  const hx = graze ? 19 : 17, hy = graze ? 8 : 21; B.sph('#6a5560', 5.6 * s, hx * s, hy * s, 0, 1.15, 1, 0.86); B.sph(['#e3d6d2', '#fffdf6'], 4.6 * s, (hx - 2) * s, (hy + 4.6) * s, 0, 1, 0.7, 1);
+  crown(B, ['#ffe7c4', '#fffaf0'], 12 * s, 0, 16 * s, 0, 1.25, 0.95, 1, { cell: LEAF.cotton, n: 14, size: 0.62, sway: 0, coreCol: '#fbeedb' });
+  const hx = graze ? 19 : 17, hy = graze ? 8 : 21; B.sph('#6a5560', 5.6 * s, hx * s, hy * s, 0, 1.15, 1, 0.86); B.sph(['#f3dfc6', '#fffaf0'], 4.6 * s, (hx - 2) * s, (hy + 4.6) * s, 0, 1, 0.7, 1);
   for (const z of [-1, 1]) { B.sph('#6a5560', 2.5 * s, (hx - 2) * s, (hy + 2) * s, z * 6 * s, 0.7, 0.55, 1.4); B.sph('#fffaf0', 1.3 * s, (hx + 3.6) * s, (hy + 1.6) * s, z * 3.2 * s); B.sph('#2f2430', 0.8 * s, (hx + 4.5) * s, (hy + 1.6) * s, z * 3.4 * s); for (const x of [-6, 6]) B.cyl('#6a5560', 1.8 * s, 1.7 * s, 9 * s, x * s, 0, z * 4.4 * s, { seg: 6 }); }
 }
 function cow(B, s = 1, graze = false, spot = '#8d5a47') {
@@ -290,24 +300,40 @@ const sailGeo = () => proto((b) => {
 });
 /** Hump-backed stone bridge right over the river, with room for the whole race (and its camera) underneath. */
 function bridge(B, half, r) {
-  const st = ['#b9a990', '#ece0c6'], W = half + 34, deck = (x) => 172 * Math.pow(Math.cos(Math.min(1, Math.abs(x) / 560) * Math.PI / 2), 1.15), arch = [], top = [];
-  for (let k = 0; k <= 18; k++) { const t = (k / 18) * Math.PI; arch.push([Math.cos(t) * W, 88 + Math.sin(t) * 58]); }
-  for (let k = 0; k <= 20; k++) top.push([540 - k * 54, deck(540 - k * 54)]);
-  slab(B, st, [[540, -8], ...top, [-540, -8], [-W, -8], ...arch.slice().reverse(), [W, -8]], 58);
-  for (const s of [-1, 1]) { // parapets, coping, the ring of arch stones and a string course
-    for (let k = 0; k < 20; k++) { const x = -513 + k * 54, y0 = deck(x - 27), y1 = deck(x + 27), a = Math.atan2(y1 - y0, 54); if (deck(x) < 12) continue; B.box(st, 57, 13, 8, x, (y0 + y1) / 2 - 2, s * 27, { rz: a }); B.box(C.stoneD, 57, 4, 11, x - Math.sin(a) * 11, (y0 + y1) / 2 + 9, s * 27, { rz: a }); }
+  const st = '#b8aa91', W = half + 34, deck = (x) => 172 * Math.pow(Math.cos(Math.min(1, Math.abs(x) / 560) * Math.PI / 2), 1.15), X = Array.from({ length: 21 }, (_, k) => 540 - k * 54);
+  // body in upright slices from the ground, or the underside of the arch, up to the deck
+  const vault = (x) => (Math.abs(x) >= W - 0.01 ? -8 : 88 + 58 * Math.sqrt(1 - (x / W) ** 2)), cuts = [...Array.from({ length: 19 }, (_, k) => Math.cos((k / 18) * Math.PI) * W), ...X.filter((x) => Math.abs(x) > W)].sort((a, c) => a - c);
+  cuts.slice(1).forEach((x1, k) => { const x0 = cuts[k], solid = x1 <= -W + 0.01 || x0 >= W - 0.01, foot = (x) => (solid ? -8 : Math.abs(x) >= W - 0.01 ? 88 : vault(x)); slab(B, st, [[x0, foot(x0)], [x1, foot(x1)], [x1, deck(x1)], [x0, deck(x0)]], 58); });
+  const strip = (x0, x1, a, b) => [[x1, deck(x1) + a], [x1, deck(x1) + b], [x0, deck(x0) + b], [x0, deck(x0) + a]], tones = [['#b9ab92', '#d6c8ac'], ['#c4b69c', '#e2d5ba'], ['#cdbfa4', '#eaddc2']];
+  for (const s of [-1, 1]) {
+    // parapet and coping follow the deck without a gap, so they drop one clean shadow
+    slab(B, ['#b9ab92', '#ddd0b5'], [...X.map((x) => [x, deck(x) + 10]), ...X.slice().reverse().map((x) => [x, deck(x) - 7])], 8, 0, 0, s * 27);
+    for (let k = 0; k < 20; k++) slab(B, k % 2 ? C.stoneD : ['#9d9187', '#c9bdac'], strip(X[k + 1], X[k], 9, 14), 12, 0, 0, s * 27);
+    // coursed stone: staggered rows, close-set round the arch and thinning out towards the banks, mossy at the foot
+    for (let row = 0; row < 11; row++) for (let x = W + (row % 2 ? 26 : 38), n = row; x < 520; n++) {
+      const w = 26 + r() * 20, y = -6 + row * 14, mid = x + w / 2;
+      for (const e of [-1, 1]) if (y + 13 < deck(x + w) + 8 && r() > ss(W + 150, 520, mid) * 0.5) B.box(row < 2 && r() < 0.55 ? ['#8f9a68', '#b7bd84'] : tones[(n * 7 + row * 3) % 3], w - 1.6, 12.4, 2.6, e * mid, y, s * 29, { b: 0 });
+      x += w;
+    }
+    for (let row = 0; row < 4; row++) for (let x = -W + (row % 2) * 16, n = 0; x < W; x += 33, n++) { const y = 112 + row * 14, mid = x + 16, over = 88 + 80 * Math.sqrt(Math.max(0, 1 - (Math.max(Math.abs(x), Math.abs(x + 32)) / (W + 20)) ** 2)); if (y > over && y + 14 < deck(Math.max(Math.abs(x), Math.abs(x + 32))) + 7) B.box(tones[(n + row) % 3], 31, 12.4, 2.6, mid, y, s * 29, { b: 0 }); }
     const rim = (k, out) => { const t = (k / 23) * Math.PI, nx = Math.cos(t) * 58, ny = Math.sin(t) * W, L = Math.hypot(nx, ny); return [Math.cos(t) * W + (nx / L) * out, 88 + Math.sin(t) * 58 + (ny / L) * out]; };
     for (let k = 0; k < 23; k++) slab(B, k === 11 ? C.stone : k % 2 ? ['#c9b89c', '#fbf0d8'] : ['#b7a78e', '#e2d6bc'], [rim(k, 0), rim(k, k === 11 ? 24 : 18), rim(k + 1, k === 11 ? 24 : 18), rim(k + 1, 0)], 5, 0, 0, s * 29.6);
     for (const x of [-1, 1]) { for (let y = 2; y < 84; y += 17) B.box((y / 17 | 0) % 2 ? ['#c9b89c', '#fbf0d8'] : ['#a99982', '#d8ccb4'], (y / 17 | 0) % 2 ? 19 : 25, 15, 5, x * (W + 10), y, s * 29.4); B.box(C.stoneD, 46, 30, 16, x * (W + 26), -6, s * 34, { b: 4 }); }
-    for (let k = 0; k < 16; k++) { const x = (r() < 0.5 ? -1 : 1) * (W + 40 + r() * 190), y = r() * Math.max(0, deck(x) - 30); B.box(r() < 0.5 ? '#c2b298' : '#dccfb4', 15 + r() * 10, 8, 2, x, y, s * 28.8, { b: 0 }); }
   }
   for (const [x, y, q] of [[-W - 60, 96, 24], [-W - 92, 78, 20], [-W - 42, 72, 17], [W + 74, 100, 22], [W + 50, 84, 16]]) crown(B, C.deep, q, x, y, 30, 1.1, 1.1, 0.4, LEAFY);
 }
+/** Bough through points [x, y, z], thinning from r0 to r1. */
+function bough(B, P, r0, r1) {
+  P.slice(1).forEach((q, k) => { const p = P[k], [dx, dy, dz] = q.map((v, e) => v - p[e]), L = Math.hypot(dx, dy, dz), n = P.length - 1, w = (u) => r0 + (r1 - r0) * u / n; B.cyl(C.bark, w(k), w(k + 1), L, ...p, { ry: -Math.atan2(dz, dx), rz: -Math.acos(dy / L), seg: 9 }); B.sph(C.bark, w(k + 1), ...q); });
+}
 function oak(B) { // the old oak, with a swing
-  B.lathe(C.bark, [[52, -4], [31, 10], [23, 34], [22, 58], [30, 84], [38, 98]], 0, 0, 0, { seg: 14 }); for (let k = 0; k < 6; k++) { const a = k * 1.05 + 0.3; B.cone(C.bark, 11, 44, Math.cos(a) * 46, 2, Math.sin(a) * 46, { rz: Math.cos(a) * 1.25, rx: -Math.sin(a) * 1.25, seg: 8 }); }
-  for (const [a, L, y, t] of [[0.1, 92, 74, 1.1], [2.2, 80, 80, 0.95], [3.6, 88, 72, 1.1], [5.1, 70, 82, 0.8]]) B.cyl(C.bark, 14, 7, L, Math.cos(a) * 10, y, Math.sin(a) * 10, { ry: -a, rz: -t, seg: 9 });
-  for (const [x, y, z, q] of [[0, 168, 0, 74], [84, 138, 14, 52], [-82, 142, -10, 54], [10, 140, 74, 52], [-6, 146, -72, 50], [44, 206, 6, 44], [-42, 200, 18, 42], [112, 118, -8, 30], [-114, 120, 22, 32], [4, 228, -8, 34]]) crown(B, C.oak, q, x, y, z, 1.12, 0.8, 1.08, { size: 0.36, n: q > 60 ? 54 : 38 });
-  for (const s of [-1, 1]) B.cyl('#e7d3a4', 0.9, 0.9, 88, 74 + s * 9, 16, 34); B.box(C.wood, 26, 3, 9, 74, 14, 34);
+  B.lathe(C.bark, [[44, -4], [30, 8], [22, 28], [19, 50], [19, 74], [14, 100], [8, 140]], 0, 0, 0, { seg: 14 }); for (let k = 0; k < 6; k++) { const a = k * 1.05 + 0.3; B.cone(C.bark, 13, 56, Math.cos(a) * 20, 9, Math.sin(a) * 20, { ry: -a, rz: -1.72, seg: 8 }); } // roots running out into the grass
+  bough(B, [[-8, 62, -2], [-34, 90, -8], [-70, 122, -12], [-92, 148, -14]], 13, 5); bough(B, [[-2, 72, 8], [-6, 104, 38], [0, 142, 66]], 12, 5); bough(B, [[4, 70, -6], [18, 108, -34], [22, 150, -58]], 12, 5); bough(B, [[6, 78, 0], [40, 116, -8], [66, 156, -12]], 12, 5);
+  // one long level bough for the swing
+  const along = [0.909, 0.417], out = (d, y) => [along[0] * d, y, along[1] * d]; bough(B, [out(8, 62), out(34, 82), out(66, 90), out(108, 92), out(132, 102)], 12, 5);
+  const leaves = { size: 0.5, heart: 0.6 };
+  for (const [x, y, z, q] of [[0, 170, 0, 74], [88, 140, 20, 52], [-82, 144, -10, 54], [10, 142, 74, 52], [-6, 148, -72, 50], [44, 206, 6, 44], [-42, 200, 18, 42], [122, 124, 40, 32], [-116, 126, 22, 32], [4, 228, -8, 34]]) { crown(B, C.oak, q, x, y, z, 1.12, 0.8, 1.08, { ...leaves, n: q > 60 ? 84 : 56 }); B.puff(C.oak, q * 0.8, x, y - q * 0.42, z, 1.15, 0.45, 1.1, { size: 0.62, n: 16, core: false }); } // the second lot hangs below and hides the heart from the road
+  for (const d of [76, 94]) B.cyl('#e7d3a4', 0.9, 0.9, 76, along[0] * d, 16, along[1] * d); B.box(C.wood, 26, 3, 9, along[0] * 85, 14, along[1] * 85, { ry: -Math.atan2(along[1], along[0]) });
 }
 /** Roadside stall: honesty box, buckets of cut sunflowers, crates of fruit under a striped awning. */
 function stall(B, r) {
@@ -341,11 +367,11 @@ const along = (x0, z0, x1, z1, step, fn) => { const L = Math.hypot(x1 - x0, z1 -
 
 // ------------------------------------------------------------------ painted land: crop fields and cart tracks draped over the ground
 const FIELD_TEX = {
-  rows: (c, w, h, r) => { c.fillStyle = '#c9c9c9'; c.fillRect(0, 0, w, h); for (let k = 0; k < 4; k++) { const x = (k + 0.5) * w / 4; for (let i = 0; i < 34; i++) { const y = r() * h, v = 214 + r() * 41 | 0; c.fillStyle = `rgb(${v},${v},${v})`; for (const o of [-h, 0, h]) { c.beginPath(); c.ellipse(x + (r() - 0.5) * 3, y + o, 17 + r() * 5, 12, 0, 0, 7); c.fill(); } } } },
+  rows: (c, w, h, r) => { const g = c.createLinearGradient(0, 0, w, 0); for (let k = 0; k <= 32; k++) { const v = Math.round(232 - 22 * Math.cos((k / 32) * TAU * 4)); g.addColorStop(k / 32, `rgb(${v},${v},${v})`); } c.fillStyle = g; c.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { const x = r() * w, y = r() * h, L = 40 + r() * 50; c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(150,150,150,0.10)'; for (const o of [-h, 0, h]) { c.beginPath(); c.ellipse(x, y + o, 2.4, L, 0, 0, 7); c.fill(); } } }, // long soft furrows, four to a tile
   mown: (c, w, h, r) => { for (let k = 0; k < 2; k++) { c.fillStyle = k ? '#dcdcdc' : '#ffffff'; c.fillRect(k * w / 2, 0, w / 2, h); } c.lineWidth = 2.4; for (let i = 0; i < 260; i++) { const x = r() * w, y = r() * h, u = x < w / 2 ? -1 : 1; c.strokeStyle = `rgba(${r() < 0.5 ? '255,255,255' : '180,180,180'},0.4)`; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 2, y + u * 13); c.stroke(); } },
 };
 function fieldMesh(ctx, list, kind, tile) {
-  const pos = [], nor = [], uv = [], col = [], idx = [], c = new THREE.Color(), U = [0, 0.05, 0.28, 0.5, 0.72, 0.95, 1], K = U.length, H = ctx.heightAt;
+  const pos = [], nor = [], uv = [], col = [], idx = [], c = new THREE.Color(), U = [0, 0.08, 0.28, 0.5, 0.72, 0.92, 1], K = U.length, H = ctx.heightAt;
   for (const f of list) { // f.q: four corners in order, or f.at(u, v) giving points; f.a: direction of the rows
     const base = pos.length / 3, [p, q, s, t] = f.q || [], ca = Math.cos(f.a), sa = Math.sin(f.a); c.set(f.col);
     U.forEach((v, j) => U.forEach((u, i) => {
@@ -363,23 +389,35 @@ function drape(pos, nor, uv, col, idx, map) {
   const m = new THREE.Mesh(g, paint({ map, vertexColors: !!col, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, { grain: 0.12, rim: 0 }));
   m.receiveShadow = true; m.renderOrder = -2; return m;
 }
-/** Layered rock faces. walls: [{pts: [{x, z, nx, nz}] once round, n pointing out of the rock, top: height of the rim, bulge}] */
+const BED = -172; // river bed of the gorge
+/** How far the gorge walls must stand in front of the edge of the ground at (x, z) to hide the soil under it (see pit() in zones.js). */
+const standOff = (x, z) => 9 + 0.75 * Math.max(0, (noiseAt(x / 420, z / 420) - 0.5) * 44 + (noiseAt(z / 150 + 0.3, x / 150) - 0.5) * 20);
+/**
+ * Layered rock faces. walls: [{pts: [{x, z, nx, nz, calm}] once round, n pointing out of the rock, top: height of the rim, bulge, turf}]
+ * turf adds a thick lip of grass hanging over the rim: p.back is how far behind the face it dives into the lawn, p.rise (0-1) how proud it stands.
+ * Notes how far each point sticks out: p.foot at the water, p.brow at the edge of the grass.
+ */
 function cliffMesh(walls) {
-  const pos = [], col = [], idx = [], c = new THREE.Color(), BED = -172, BAND = ['#dba088', '#ffdcb8', '#eab296', '#ffe9cc', '#f2be9e', '#ffe0c0'];
-  for (const { pts, top, bulge } of walls) {
-    const n = pts.length, rows = [], layers = Math.max(3, Math.round((top - BED) / 30)); let u = 0;
+  const pos = [], col = [], idx = [], c = new THREE.Color(), BAND = ['#dba088', '#ffdcb8', '#eab296', '#ffe9cc', '#f2be9e', '#ffe0c0'];
+  for (const { pts, top, bulge, turf } of walls) {
+    const n = pts.length, rows = [], layers = Math.max(3, Math.round((top - BED) / 30)), K0 = layers * 4, K = K0 + (turf ? 8 : 0); let u = 0;
     for (let k = 0; k < layers; k++) for (const v of [0, 0.22, 0.86, 1]) rows.push([k, v]);
     for (let j = 0; j <= n; j++) {
-      const p = pts[j % n], q = pts[(j + 1) % n], w = Math.pow(0.5 + 0.5 * Math.sin(u / 47 + 1.7 * Math.sin(u / 131)), 0.7); if (j % n === 0) u = 0; else u += Math.hypot(q.x - p.x, q.z - p.z);
-      rows.forEach(([k, v]) => {
-        const out = bulge * (0.25 + w * (1.05 - 0.6 * (k / layers))) + 5 * Math.sin(k * 2.4 + u / 60) + [-3, 1.5, 2.5, -2][Math.round(v * 3)] + (k === 0 ? 5 : 0), y = BED + ((k + v) / layers) * (top - BED) + (k + v > 0 && k + v < layers ? 3 * Math.sin(u / 70 + k) : 0);
-        pos.push(p.x + p.nx * out, y, p.z + p.nz * out); c.set(BAND[k % 6]).multiplyScalar((v === 0 ? 0.74 : v === 1 ? 1.04 : 0.94) * (k ? 1 : 0.86)); col.push(c.r, c.g, c.b);
+      const p = pts[j % n], q = pts[(j + 1) % n], calm = p.calm ?? 1, w = Math.pow(0.5 + 0.5 * Math.sin(u / 47 + 1.7 * Math.sin(u / 131)), 0.7) * calm; if (j % n === 0) u = 0; else u += Math.hypot(q.x - p.x, q.z - p.z);
+      const put = (out, y, hex, k) => { pos.push(p.x + p.nx * out, y, p.z + p.nz * out); c.set(hex).multiplyScalar(k); col.push(c.r, c.g, c.b); };
+      let out = 0;
+      rows.forEach(([k, v], e) => {
+        out = bulge * (0.25 + w * (1.05 - 0.6 * (k / layers))) + 5 * calm * Math.sin(k * 2.4 + u / 60) + [-3, 1.5, 2.5, -2][Math.round(v * 3)] + (k === 0 ? 5 : 0); if (!e) p.foot = out;
+        put(out, BED + ((k + v) / layers) * (top - BED) + (k + v > 0 && k + v < layers ? 3 * Math.sin(u / 70 + k) : 0), BAND[k % 6], (v === 0 ? 0.74 : v === 1 ? 1.04 : 0.94) * (k ? 1 : 0.86));
       });
+      if (!turf) continue;
+      const hang = 8 + (5 * Math.sin(u / 23 + 2 * Math.sin(u / 61)) + 3 * Math.sin(u / 11)) * calm, h = p.rise; p.brow = out + 8;
+      for (const [o, y, hex, k] of [[out - 3, top - 1, '#6da34a', 0.8], [out + 6, -hang, '#5f9a45', 0.95], [out + 6, -hang, '#69a84a', 1], [out + 9, -hang * 0.45, '#7fbd55', 1], [out + 5, 1.2 * h, '#93cd62', 1.02], [out - 4, 2.6 * h, '#8fca60', 1], [(out - p.back) * 0.5, 1.9 * h, '#8ac65d', 1], [-p.back, -3, '#86c25a', 1]]) put(o, y, hex, k);
     }
-    const K = rows.length, b = pos.length / 3 - (n + 1) * K; for (let j = 0; j < n; j++) for (let k = 0; k < K - 1; k++) { const A = b + j * K + k; idx.push(A, A + 1, A + K, A + 1, A + K + 1, A + K); }
+    const b = pos.length / 3 - (n + 1) * K; for (let j = 0; j < n; j++) for (let k = 0; k < K - 1; k++) { if (turf && (k === K0 - 1 || k === K0 + 1)) continue; const A = b + j * K + k; idx.push(A, A + 1, A + K, A + 1, A + K + 1, A + K); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, paint({ vertexColors: true, side: THREE.DoubleSide }, { grain: 0.2, rim: 0.6 })); m.castShadow = m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(g, paint({ vertexColors: true, side: THREE.DoubleSide }, { grain: 0.2, rim: 0.6 })); m.receiveShadow = true; return m; // casts none: on its own narrow ledges a shadow only shows as stripes
 }
 /** Painted patches lying on the grass: 0 fallen petals, 1 daisies in the lawn, 2 buttercups and clover, 3 straw. list: [x, z, radius, picture] */
 function patchMesh(ctx, list) {
@@ -441,7 +479,10 @@ export function build(ctx, trackside, anim, scene, look) {
   const hedge = (x0, z0, x1, z1, s = 1, gap = 0) => along(x0, z0, x1, z1, 40 * s, (x, z, ry, L) => { if (r() < gap) return; const q = 19 * s * rr(0.9, 1.12); spot(x, z, ry, 1, () => { B.cyl(C.hedge, q * 0.62, q * 0.62, L + 8, L / 2 + 4, q * 0.42, 0, { rz: Math.PI / 2, seg: 5 }); B.puff(C.hedge, q, 0, q * 0.58, 0, 1.35, 0.85, 0.75, { size: 0.7, core: false, n: 10 }); }); });
   const wall = (i0, i1, side, d) => small(() => { for (let i = i0; i < i1; i += 2) put(i + 1, side, d, 0, 1, () => { B.box(C.stone, 30, 17, 10, 0, -2, 0, { b: 2 }); B.box(C.stoneD, 13, 7, 3, -6 + r() * 12, 3, 4.6); for (let k = 0; k < 3; k++) B.box(k % 2 ? ['#bdb1a0', '#e9dfcc'] : C.stone, 9.4, 6.5, 12, -10 + k * 10, 14 + r() * 1.6, 0, { rz: (r() - 0.5) * 0.25, b: 2.2 }); }); });
   const railFence = (P) => small(() => { for (let k = 0; k + 1 < P.length; k++) along(...P[k], ...P[k + 1], 46, (x, z, ry, L) => spot(x, z, ry, 1, () => { B.cyl(C.wood, 3.2, 2.8, 27, -L / 2, -2, 0, { seg: 7 }); for (const y of [9, 19]) B.box(C.pale, L + 2, 3.4, 2.4, 0, y + (r() - 0.5) * 1.4, 1.6, { rz: (r() - 0.5) * 0.03, b: 0 }); })); });
-  const flock = (x, z, R, n, fn) => small(() => { for (let k = 0; k < n; k++) { const a = (k / n) * TAU + r(), q = R * (0.35 + 0.65 * r()); const px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q; if (free(px, pz, 60)) spot(px, pz, r() * 6, rr(0.92, 1.1), () => fn(k)); } });
+  /** Animals spread over a paddock, never closer together than `gap`. */
+  const flock = (x, z, R, n, fn, gap = 62) => small(() => {
+    const placed = []; for (let k = 0, tries = 0; k < n && tries < 200; tries++) { const a = r() * TAU, q = R * (0.2 + tries * 0.006 + 0.8 * r()), px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q; if (!free(px, pz, 60) || placed.some((p) => Math.hypot(p[0] - px, p[1] - pz) < gap)) continue; placed.push([px, pz]); const i = k++; spot(px, pz, r() * 6, rr(0.92, 1.1), () => fn(i)); }
+  });
   /** A copse: one tall tree, a few shorter ones round it, bushes at the edge. */
   const copse = (x, z, n, s, cols, kind = tree) => { for (let k = 0; k < n; k++) { const a = k * 2.4 + r() * 0.6, q = k ? (52 + 26 * Math.sqrt(k)) * s : 0, px = x + Math.cos(a) * q, pz = z + Math.sin(a) * q * 0.8; if (free(px, pz, 70 + 25 * s)) spot(px, pz, r() * 6, 1, () => kind(B, pick(cols), s * (k ? rr(0.66, 0.92) : 1.18))); } for (let k = 0; k < 2; k++) { const a = r() * 6, px = x + Math.cos(a) * 95 * s, pz = z + Math.sin(a) * 80 * s; if (free(px, pz, 60)) spot(px, pz, r() * 6, 1, () => shrub(B, C.hedge, rr(0.9, 1.3))); } };
   const decals = []; // flat painted patches: [x, z, radius, picture]
@@ -468,6 +509,11 @@ export function build(ctx, trackside, anim, scene, look) {
   for (const [i0, i1, side, d0, d1, k, col] of [[470, 516, -1, 135, 400, mown, '#c9da7c'], [652, 682, 1, 125, 330, rows, '#a3cf62'], [854, 932, 1, 96, 330, mown, '#dfe08c'], [1186, 1218, -1, 130, 350, rows, '#c9d36c'], [764, 808, -1, 190, 430, rows, '#a5cc60'], [1010, 1040, 1, 110, 300, mown, '#b4d96c']]) {
     const a = ctx.frame((i0 + i1) / 2).a; k.push({ at: (u, v) => { const f = ctx.frame(i0 + (i1 - i0) * u, side * (half + d0 + (d1 - d0) * v)); return [f.x, f.z]; }, a: k === rows ? a + Math.PI / 2 : a, flip: side < 0, col });
   }
+  // young crops standing along the furrows of the plots nearest the road (furrows are 37.5 apart, see FIELD_TEX.rows)
+  small(() => { for (const [i0, i1, side, d0, d1, col] of [[652, 682, 1, 125, 250, ['#6aa844', '#c3e077']], [764, 808, -1, 190, 330, ['#6aa844', '#c3e077']], [1186, 1218, -1, 130, 270, ['#7fae48', '#dfe48a']]]) {
+    const a = ctx.frame((i0 + i1) / 2).a + Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+    for (let d = d0 + 24; d < d1; d += 37.5) for (let i = i0 + 2.5; i < i1 - 2.5; i += 1.5) { const f = ctx.frame(i + r() * 0.5, side * (half + d)), u = f.x * ca + f.z * sa, on = (Math.round(u / 37.5 - 0.5) + 0.5) * 37.5 - u; spot(f.x + ca * on, f.z + sa * on, 0, 1, () => B.tuft(col, rr(0.8, 1.15), 0, 0, 0, { n: 2, h: 0.9 })); }
+  } });
   scene.add(fieldMesh(ctx, rows, 'rows', 150), fieldMesh(ctx, mown, 'mown', 120));
 
   // ---------------------------------------------------------------- 1. the village
@@ -495,35 +541,65 @@ export function build(ctx, trackside, anim, scene, look) {
   // ---------------------------------------------------------------- 3. the gorge
   gorge();
   function gorge() {
-    const Z = ctx.glide[0], R = half + 130;
-    // Cliffs in worn layers: walls all the way round, then stacks standing clear in the water. The bed is 170 down.
-    const poly = [], stacks = [];
-    for (let i = Z.from; i < Z.to; i += 2) poly.push(ctx.frame(i, -R)); for (let k = 0; k < 14; k++) poly.push(ctx.frame(Z.to, -R + (k / 14) * 2 * R));
-    for (let i = Z.to; i > Z.from; i -= 2) poly.push(ctx.frame(i, R)); for (let k = 0; k < 14; k++) poly.push(ctx.frame(Z.from, R - (k / 14) * 2 * R));
-    const pt = poly.map(({ x, z }, k) => { const a = poly[(k + poly.length - 1) % poly.length], b = poly[(k + 1) % poly.length], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1; return { x, z, nx: -dz / L, nz: dx / L }; });
-    const walls = [{ pts: pt, top: 1, bulge: 24 }];
-    for (const [i, lat, top, q] of [[293, -192, -34, 44], [319, 200, -22, 50], [345, -196, -44, 38], [303, 212, -74, 32], [338, 214, -80, 30]]) {
+    // Cliffs in worn layers: walls that follow the edge of the ground all the way round, then stacks standing clear in the water.
+    const Z = ctx.glide[0], hole = holePoly(ctx, Z, half + 130), m = hole.length / 2, bank = (a) => a.filter((_, k) => k % 3 === 0 && k < m - 2).concat([a[m - 1]]), across = (a, b) => [0.1, 0.3, 0.5, 0.7, 0.9].map((t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    const LB = bank(hole.slice(0, m)), RB = bank(hole.slice(m)), rim = new THREE.CatmullRomCurve3([...LB, ...across(LB[LB.length - 1], RB[0]), ...RB, ...across(RB[RB.length - 1], LB[0])].map(([x, z]) => new THREE.Vector3(x, 0, z)), true); rim.arcLengthDivisions = 1500;
+    const falls = [[322, 40], [338, 24]].map(([i, w]) => { const f = ctx.frame(i, -(half + 130)); return { x: f.x, z: f.z, w }; }), poly = rim.getSpacedPoints(Math.round(rim.getLength() / 18)).slice(0, -1), stacks = [];
+    const pts = poly.map(({ x, z }, k) => {
+      const a = poly[(k + poly.length - 2) % poly.length], b = poly[(k + 2) % poly.length], L = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L, off = standOff(x, z);
+      const wet = Math.min(...falls.map((f) => Math.hypot(f.x - x, f.z - z) - f.w)); // the rock is worn smooth and the grass low where a stream goes over
+      return { x: x + nx * off, z: z + nz * off, nx, nz, back: off + 26, calm: 0.1 + 0.9 * ss(14, 130, wet), rise: Math.min(ss(half + 36, half + 80, ctx.near(x, z).d), ss(0, 30, wet)) };
+    });
+    const walls = [{ pts, top: -3, bulge: 24, turf: true }];
+    for (const [i, lat, top, q] of [[293, -192, -34, 44], [319, 200, -22, 50], [350, -186, -44, 38], [303, 212, -74, 32], [338, 214, -80, 30]]) {
       const f = ctx.frame(i, lat), n = 14; stacks.push([f.x, f.z, top, q]);
       walls.push({ top, bulge: q * 0.3, pts: Array.from({ length: n }, (_, k) => { const a = -(k / n) * TAU, w = q * (0.92 + 0.12 * Math.sin(k * 2.1 + i)); return { x: f.x + Math.cos(a) * w, z: f.z + Math.sin(a) * w * 0.86, nx: Math.cos(a), nz: Math.sin(a) }; }) });
     }
     scene.add(cliffMesh(walls));
     for (const [x, z, top, q] of stacks) spot(x, z, q, 1, () => {
-      B.blob(C.grass, q * 1.02, 0, top - 2, 0, 1.04, 0.24, 0.94, { seed: 1, rough: 0.14 }); for (let k = 0; k < 5; k++) B.frond(C.oak, q * 0.9, Math.cos(k * 1.26) * q * 0.72, top + 2, -Math.sin(k * 1.26) * q * 0.72, { ry: k * 1.26, rise: 0.1, droop: 1.8, wide: 0.7, cell: LEAF.broad, segs: 2 });
+      B.blob(C.grass, q * 1.26, 0, top - 3, 0, 1.04, 0.22, 0.94, { seed: 1, rough: 0.14 }); for (let k = 0; k < 5; k++) B.frond(C.oak, q * 0.9, Math.cos(k * 1.26) * q * 0.72, top + 2, -Math.sin(k * 1.26) * q * 0.72, { ry: k * 1.26, rise: 0.1, droop: 1.8, wide: 0.7, cell: LEAF.broad, segs: 2 });
       if (q > 35) B.at(0, top + 3, 0, 0, q / 74, () => tree(B, C.oak, 1)); else crown(B, C.hedge, 15, 4, top + 9, 0, 1.2, 0.85, 1, LEAFY); for (let k = 0; k < 3; k++) B.blob(C.rock, 13, Math.cos(k * 2) * q * 1.4, -168, Math.sin(k * 2) * q * 1.3, 1.3, 0.7, 1, { seed: k, rough: 0.3 });
     });
-    for (let i = Z.from + 5; i < Z.to; i += 11) for (const side of [-1, 1]) { const f = ctx.frame(i + r() * 4, side * (R - 6)); spot(f.x, f.z, -f.a, 1, () => { for (let k = 0; k < 3; k++) B.frond(C.oak, rr(40, 62), k * 15 - 15, 0, -side * 6, { ry: side * Math.PI / 2 + rr(-0.4, 0.4), rise: 0.1, droop: 1.8, wide: 0.62, cell: LEAF.broad, segs: 3 }); }); } // green spilling over the edge
-    for (let i = Z.from + 3; i < Z.to; i += 9) for (const side of [-1, 1]) if (r() < 0.6) { const f = ctx.frame(i, side * (R + 12)); spot(f.x, f.z, r() * 6, 1, () => shrub(B, C.hedge, rr(0.8, 1.2))); }
-    // waterfalls off the outer rim
-    const wm = waterMaterial(look.water, { space: 'uv', flow: 260, scale: 0.6 }), pos = [], uv = [], idx = [];
-    for (const [i, w] of [[322, 84], [338, 46]]) { const side = -1, b = pos.length / 3, f0 = ctx.frame(i, side * (R - 7)), tx = Math.cos(f0.a) * w / 2, tz = Math.sin(f0.a) * w / 2; for (const [y, out] of [[3, 26], [2, -30], [-24, -38], [-172, -42]]) for (const s of [-1, 1]) { const g = ctx.frame(i, side * (R - 7 + out)); pos.push(g.x + tx * s, y, g.z + tz * s); uv.push(s * w / 2, -y); } for (let k = 0; k < 3; k++) { const A = b + k * 2; idx.push(A, A + 1, A + 2, A + 1, A + 3, A + 2); } spot(f0.x, f0.z, -f0.a, 1, () => { for (let k = 0; k < 7; k++) B.sph(['#dff4f4', '#ffffff'], rr(12, 20), (k / 6 - 0.5) * w * 1.1, -168, rr(44, 58), 1.2, 0.7, 1); for (const s of [-1, 1]) B.blob(C.rock, 19, s * (w / 2 + 14), -2, 22, 1.1, 0.9, 1.1, { seed: 3, rough: 0.3 }); }); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); wm.side = THREE.DoubleSide; scene.add(new THREE.Mesh(g, wm));
-    for (const [i, s, n] of [[282, -1, 3], [312, -1, 4], [352, -1, 4], [290, 1, 3], [330, 1, 4], [362, 1, 3]]) { const f = ctx.frame(i, s * (R + 130)); copse(f.x, f.z, n, 1.15, [C.oak, C.deep, C.lime]); }
+    // ferns spilling over the grass edge and bushes just behind it
+    pts.forEach((p, k) => {
+      if (p.calm < 0.7 || p.rise < 0.9) return;
+      if (k % 9 === 4) for (const e of [-13, 0, 13]) spot(p.x + p.nx * (p.brow - 7) - p.nz * e, p.z + p.nz * (p.brow - 7) + p.nx * e, 0, 1, () => B.frond(C.oak, rr(34, 52), 0, 1, 0, { ry: -Math.atan2(p.nz, p.nx) + rr(-0.4, 0.4), rise: 0.15, droop: 1.8, wide: 0.62, cell: LEAF.broad, segs: 3 }));
+      if (k % 8 === 0 && r() < 0.7) spot(p.x - p.nx * (p.back + 16), p.z - p.nz * (p.back + 16), r() * 6, 1, () => shrub(B, C.hedge, rr(0.8, 1.2)));
+    });
+    // surf along the foot of the walls: ribbon of [near edge, far edge] pairs, u running 0-1 away from the rock
+    const surf = { pos: [], uv: [], idx: [] }, ribbon = (n, at) => { const b = surf.pos.length / 3; for (let k = 0; k <= n; k++) { const [x0, z0, x1, z1, v] = at(k); surf.pos.push(x0, BED + 3.4, z0, x1, BED + 3.4, z1); surf.uv.push(0, v, 1, v); if (k) { const A = b + k * 2 - 2; surf.idx.push(A, A + 1, A + 2, A + 1, A + 3, A + 2); } } };
+    ribbon(pts.length, (k) => { const p = pts[k % pts.length], e = [p.foot - 6, p.foot + 34]; return [p.x + p.nx * e[0], p.z + p.nz * e[0], p.x + p.nx * e[1], p.z + p.nz * e[1], k * 18]; });
+    // two brooks: each wells up in a stony pool in the lawn, winds to the edge, rounds the lip and falls
+    const wet = { pos: [], uv: [], idx: [] };
+    for (const f of falls) {
+      const p = pts.reduce((a, q) => (Math.hypot(q.x - f.x, q.z - f.z) < Math.hypot(a.x - f.x, a.z - f.z) ? q : a)), w = f.w, lip = p.brow, src = -150 - w, tx = -p.nz, tz = p.nx, b = wet.pos.length / 3; let v = 0, last;
+      const wind = (d) => 26 * Math.sin((d - lip) / 58) * ss(lip, lip - 90, d), course = []; // [distance out from the wall, height, half width]
+      for (let k = 0; k <= 5; k++) { const a = (k / 5) * Math.PI * 0.72; course.push([src + w * 1.3 * (1 - Math.cos(a)), 1.7, Math.max(1, w * 1.25 * Math.sin(a))]); }
+      for (let d = src + w * 2.5; d < lip - 16; d += 18) course.push([d, 1.7, w * (0.62 + 0.38 * ss(-90, lip, d))]);
+      course.push([lip - 7, 2, w], [lip, 0.2, w], [lip + 5, -7, w * 1.01], [lip + 10, -28, w * 1.03], [lip + 15, -70, w * 1.08], [lip + 20, -122, w * 1.16], [lip + 25, BED, w * 1.26]);
+      course.forEach(([d, y, q], k) => {
+        if (k) v += Math.hypot(d - last[0], y - last[1]); last = [d, y]; const x = p.x + p.nx * d + tx * wind(d), z = p.z + p.nz * d + tz * wind(d), g = d < lip - 10 ? ctx.heightAt(x, z) : 0;
+        for (const e of [-1, -0.5, 0, 0.5, 1]) { const bow = d > lip ? (1 - e * e) * 5 : 0; wet.pos.push(x + tx * q * e + p.nx * bow, y + g, z + tz * q * e + p.nz * bow); wet.uv.push(e * 40, v * 1.4); }
+        if (k) for (let e = 0; e < 4; e++) { const A = b + (k - 1) * 5 + e; wet.idx.push(A, A + 1, A + 5, A + 1, A + 6, A + 5); }
+        if (d < lip - 6) small(() => { for (const e of [-1, 1]) { const X = x + tx * (q + 4) * e, Z = z + tz * (q + 4) * e; spot(X, Z, r() * 6, 1, () => { if (r() < 0.62) rock(B, C.rock[0], rr(0.42, 0.72), C.rock[1]); if (r() < 0.6) B.tuft(r() < 0.4 ? C.reed : C.grass, rr(1.2, 1.7), rr(-6, 6), 0, rr(-6, 6), { cell: r() < 0.4 ? LEAF.reed : LEAF.grass, n: 2, h: 1.2 }); }); } });
+      });
+      const ry = -Math.atan2(tz, tx), foot = lip + 27;
+      spot(p.x, p.z, ry, 1, () => { // local x runs along the wall, -z out over the water
+        for (const e of [-1, 1]) B.blob(C.rock, 17, e * (w + 13), -1, -(lip - 10), 1.1, 0.8, 1.2, { seed: 3, rough: 0.3 });
+        for (let k = 0; k < 9; k++) { const e = (k / 8 - 0.5) * 2; B.sph('#ffffff', rr(9, 15), e * w * 1.2, BED + 4 + rr(0, 5), -(foot + (1 - e * e) * 9 + rr(-3, 3)), 1.25, 0.62, 1.05, { glow: true }); }
+        for (let k = 0; k < 7; k++) B.sph('#ffffff', rr(3, 4.6), (k / 6 - 0.5) * 2 * w * 0.94, 0.4, -(lip + 1), 1.5, 0.55, 0.8, { glow: true }); // the crest breaking white
+      });
+      ribbon(16, (k) => { const a = (k / 16) * Math.PI, c = Math.cos(a), h = Math.sin(a), at = (q) => [p.x + p.nx * (foot + h * q * 0.8) + tx * c * q, p.z + p.nz * (foot + h * q * 0.8) + tz * c * q]; return [...at(w * 1.9 + 34), ...at(w * 1.2), k * 20]; }); // rings spreading from the splash
+    }
+    const mesh = (q, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.uv, 2)); g.setIndex(q.idx); mat.side = THREE.DoubleSide; scene.add(new THREE.Mesh(g, mat)); };
+    mesh(wet, waterMaterial({ deep: '#58bfdc', light: '#c4f2f2', foam: '#ffffff' }, { space: 'uv', half: 40, flow: 230, scale: 0.8 })); mesh(surf, shoreMaterial('#ffffff'));
+    for (const [i, s, n] of [[282, -1, 3], [312, -1, 4], [352, -1, 4], [290, 1, 3], [330, 1, 4], [362, 1, 3]]) { const f = ctx.frame(i, s * (half + 280)); copse(f.x, f.z, n, 1.15, [C.oak, C.deep, C.lime]); }
   }
   // ---------------------------------------------------------------- 4. the farm
   {
     spot(4150, 2720, Math.PI + 0.12, 1.12, () => barn(B)); spot(4310, 2700, Math.PI, 1.05, () => silo(B)); ctx.mark('barn', 4150, 2720);
     spot(3800, 2920, Math.PI * 0.86, 1.1, () => { cottage(B, 1, smoke); garden(B, 80, 37, 100, r, [['#df5b4a', '#ff9a7a'], ['#f0c24a', '#fff0a8']]); });
-    put(462, -1, 96, 0.35, 1.1, () => haycart(B)); spot(4265, 2520, 2.2, 1.15, () => tractor(B)); flock(4120, 2540, 60, 6, (k) => hen(B, 1.25, k % 3 ? undefined : ['#e9d8c6', '#fffaf0']));
+    put(462, -1, 96, 0.35, 1.1, () => haycart(B)); spot(4265, 2520, 2.2, 1.15, () => tractor(B)); flock(4120, 2540, 60, 6, (k) => hen(B, 1.25, k % 3 ? undefined : ['#e9d8c6', '#fffaf0']), 26);
     copse(4440, 2860, 4, 1.25, [C.oak, C.deep]); copse(3980, 2900, 3, 1.1, [C.lime, C.oak]);
     // wheat on the outside, thick at the edge, poppies where the plough missed
     small(() => { for (let i = 378; i < 436; i += 1) for (let row = 0; row < 11; row++) { const f = ctx.frame(i + (row % 2) * 0.5, -(half + 76 + row * 26 + r() * 6)); if (free(f.x, f.z, 70)) spot(f.x, f.z, -f.a + (r() - 0.5) * 0.5, 1, () => { B.card(C.wheat, 40, rr(30, 37), 0, -2, 0, { sway: 0.8 }); B.card(C.wheat, 34, rr(26, 34), 3, -2, 8, { ry: 1.4, sway: 0.8 }); }); } });
@@ -556,15 +632,15 @@ export function build(ctx, trackside, anim, scene, look) {
   // ---------------------------------------------------------------- 6. the creek
   {
     { const f = ctx.frame(758, 0); spot(f.x, f.z, -f.a + Math.PI / 2, 1, () => bridge(B, half, r)); ctx.mark('bridge', f.x, f.z); }
-    small(() => { for (let i = 692; i < 819; i += 1.6) for (const side of [-1, 1]) { const c = Math.sin(i * 0.33 + side) + Math.sin(i * 0.13 + side * 3); if (c < 0.1) continue; const f = ctx.frame(i, side * (half + rr(9, 26))); spot(f.x, f.z, r() * 6, 1, () => B.tuft(C.reed, rr(1.5, 2.3), 0, 3, 0, { cell: LEAF.reed, n: 2, h: 1.25 })); } });
+    small(() => { for (let i = 692; i < 819; i += 1.6) for (const side of [-1, 1]) { const c = Math.sin(i * 0.33 + side) + Math.sin(i * 0.13 + side * 3); if (c < 0.1) continue; const f = ctx.frame(i, side * (half + rr(24, 36))); spot(f.x, f.z, r() * 6, 1, () => B.tuft(C.reed, rr(1.5, 2.3), 0, 3, 0, { cell: LEAF.reed, n: 2, h: 1.25 })); } });
     for (const [i, s, q] of [[704, 1, 1.15], [729, -1, 1.25], [741, 1, 1], [782, 1, 1.2], [796, -1, 1.1], [812, 1, 0.95]]) put(i, s, 146, 0, 1, () => willow(B, r, q));
     small(() => { for (let i = 696; i < 818; i += 9) for (const s of [-1, 1]) if (r() < 0.62) put(i, s, rr(34, 58), r() * 6, 1, () => rock(B, C.rock[0], rr(0.6, 1), C.rock[1])); });
-    { const f = ctx.frame(752, -(half + 330)); flock(f.x, f.z, 70, 5, (k) => sheep(B, 1.2, k % 2 === 0)); }
+    { const f = ctx.frame(742, -(half + 270)); flock(f.x, f.z, 70, 5, (k) => sheep(B, 1.2, k % 2 === 0)); }
     // jetty with a red rowing boat drawn up beside it
     put(716, 1, 30, 0, 1, () => { for (const x of [-11, 11]) for (const z of [-20, 2, 24]) B.cyl(C.wood, 2.8, 2.8, 24, x, -9, z, { seg: 7 }); for (let z = -26; z < 14; z += 7) B.box(C.pale, 30, 2.4, 6.2, 0, 11, z, { b: 0 }); });
     put(711, 1, 48, 0.5, 1.1, () => { slab(B, C.red, [[-34, 14], [-24, 1], [24, 1], [34, 14]], 21, 0, 6, 0); slab(B, '#fff6e4', [[-36, 12], [36, 12], [36, 15], [-36, 15]], 24, 0, 6, 0); B.box('#8a4a40', 58, 1, 17, 0, 20.4, 0, { b: 0 }); for (const x of [-12, 12]) B.box(C.pale, 7, 2, 22, x, 21, 0); B.box(C.pale, 60, 1.8, 2, 4, 23, 7, { ry: 0.2, b: 0 }); });
     for (const i of [668, 680, 726, 786, 826, 838]) for (const s of [-1, 1]) if (r() < 0.8) drift(i, s, i > 688 && i < 822 ? 150 : 72, 34, ['#6f8be0', '#aebfff'], null, { n: 5 });
-    for (const [i, s, d] of [[676, -1, 230], [690, -1, 330], [745, -1, 330], [770, 1, 330], [800, 1, 300], [815, -1, 300], [836, 1, 230]]) { const f = ctx.frame(i, s * (half + d)); copse(f.x, f.z, 4, 1.15, [C.oak, C.lime, C.deep]); }
+    for (const [i, s, d] of [[676, -1, 230], [690, -1, 330], [722, -1, 330], [716, 1, 330], [815, -1, 300], [836, 1, 230]]) { const f = ctx.frame(i, s * (half + d)); copse(f.x, f.z, 4, 1.15, [C.oak, C.lime, C.deep]); }
     spot(1730, 3830, 2.85, 1.15, () => { cottage(B, 0, smoke); garden(B, 80, 37, 104, r, [['#df5b4a', '#ff9a7a'], ['#f0c24a', '#fff0a8']]); }); for (const x of [1560, 1605, 1880, 1925]) spot(x, 3890, 0, 1, () => poplar(B, C.deep, 1.1)); // the ferryman's cottage, straight ahead as you leave the water
     tufts(650, 688, C.grass); tufts(822, 852, C.grass);
   }
@@ -575,7 +651,7 @@ export function build(ctx, trackside, anim, scene, look) {
     for (const [i, d, t] of [[858, 130, 0.5], [866, 210, 1.2], [873, 120, 2.6], [884, 250, 0.2], [893, 150, 1.8], [905, 220, 0.9], [914, 130, 2.2]]) put(i, 1, d, t, 1, () => haybale(B, 1.25));
     put(880, 1, 170, 0.5, 1.15, () => haycart(B)); { const f = ctx.frame(886, -(half + 170)); flock(f.x, f.z, 85, 6, (k) => sheep(B, 1.2, k % 2 === 0)); }
     railFence([852, 864, 876, 888, 900, 912, 924].map((i) => { const f = ctx.frame(i, -(half + 88)); return [f.x, f.z]; }));
-    for (const [i, s, d] of [[862, -1, 260], [908, -1, 270], [930, -1, 220], [936, 1, 150], [852, 1, 320]]) { const f = ctx.frame(i, s * (half + d)); copse(f.x, f.z, 4, 1.15, [C.oak, C.lime]); }
+    for (const [i, s, d] of [[862, -1, 260], [908, -1, 270], [930, -1, 220], [936, 1, 150]]) { const f = ctx.frame(i, s * (half + d)); copse(f.x, f.z, 4, 1.15, [C.oak, C.lime]); }
     tufts(852, 946, C.tall); for (const [i, s] of [[860, 1], [880, 1], [900, 1], [922, 1], [870, -1], [916, -1]]) drift(i, s, 66, 32, ['#dfeec4', '#ffffff'], daisy, { big: 7 });
   }
   // ---------------------------------------------------------------- 8. sunflowers on the long bend
@@ -601,9 +677,9 @@ export function build(ctx, trackside, anim, scene, look) {
     const fly = swarm(balloonGeo(), sites.map((p, k) => ({ ...p, y: p.y + ctx.heightAt(p.x, p.z), ry: k, ph: k * 1.7 })), (it, t, o) => { o.y += Math.sin(t * 0.6 + it.ph) * (it.tied ? 4 : 12); if (it.tied) o.rz = Math.sin(t * 0.7) * 0.03; else { o.x += Math.sin(t * 0.06 + it.ph) * 60; o.ry += t * 0.04; } }); anim.push(fly.update); scene.add(fly.mesh);
     for (let k = 0; k < 4; k++) { const a = k * TAU / 4 + 0.4; spot(-1400 + Math.cos(a) * 80, 1010 + Math.sin(a) * 80, 0, 1, () => { B.cone(C.wood, 3, 14); B.sph(C.pale, 7, 7, 5, 0, 1, 0.9, 1); }); }
     spot(-1500, 1130, 0.9, 1, () => marquee(B, 90, 64)); spot(-1300, 1150, 0.4, 1, () => { crate(B, 0, 0, 0, 0.2); crate(B, 28, 0, 6, -0.3); });
-    for (const [i, s, d] of [[1150, 1, 200], [1172, 1, 230], [1196, 1, 190], [1220, 1, 260], [1206, -1, 200], [1226, -1, 230], [1244, -1, 200]]) { const f = ctx.frame(i, s * (half + d)); copse(f.x, f.z, 4, 1.15, [C.oak, C.lime]); }
-    { const f = ctx.frame(1186, half + 150); flock(f.x, f.z, 70, 5, (k) => sheep(B, 1.2, k % 2 === 0)); }
-    for (const [i, s] of [[1146, -1], [1160, 1], [1178, 1], [1198, -1], [1212, 1], [1230, -1], [1246, 1]]) drift(i, s, 72, 38, i % 4 ? ['#e8b52e', '#ffe873'] : ['#dfeec4', '#ffffff'], i % 4 ? buttercup : daisy, { big: 7, n: 6 });
+    for (const [i, s, d] of [[1150, 1, 200], [1168, 1, 330], [1200, 1, 330], [1220, 1, 260], [1206, -1, 200], [1226, -1, 230], [1244, -1, 200]]) { const f = ctx.frame(i, s * (half + d)); copse(f.x, f.z, 4, 1.15, [C.oak, C.lime]); }
+    { const f = ctx.frame(1186, half + 165); flock(f.x, f.z, 85, 5, (k) => sheep(B, 1.2, k % 2 === 0)); }
+    for (const [i, s] of [[1146, -1], [1154, 1], [1168, 1], [1198, -1], [1212, 1], [1230, -1], [1246, 1]]) drift(i, s, 72, 38, i % 4 ? ['#e8b52e', '#ffe873'] : ['#dfeec4', '#ffffff'], i % 4 ? buttercup : daisy, { big: 7, n: 6 });
     tufts(1141, 1262, C.grass);
     for (const [x, z, t] of [[-560, -330, 0.5], [-400, -400, 0.1], [-690, -210, 0.9]]) spot(x, z, t, 1.05, () => marquee(B)); copse(-820, -420, 4, 1.2, [C.oak, C.deep]); copse(-300, -560, 4, 1.2, [C.oak, C.lime]);
     copse(420, -480, 5, 1.2, [C.oak, C.lime]); copse(760, 330, 4, 1.15, [C.oak, C.deep]); copse(300, 420, 4, 1.2, [C.oak, C.lime]);
@@ -618,6 +694,7 @@ export function build(ctx, trackside, anim, scene, look) {
   scene.add(laneMesh(ctx, [
     [[edge(134, -1, 46), [1990, -240], [2060, -330], [2200, -380], [2330, -450], [2600, -640], [2900, -900]], 46], // village street
     [[edge(441, -1, 52), [4130, 2480], [4140, 2660]], 60], [[[4130, 2560], [4260, 2600], [4500, 2560], [4900, 2380]], 46], // farm yard
+    [[edge(758, -1, 360), [2400, 2285], [2492, 2221]], 46], [[edge(758, 1, 360), [1380, 2995], [1322, 3090], [1306, 3200], [1335, 3312]], 46], // over the stone bridge, from one stretch of road to the next
     [[edge(637, 1, 44), [1930, 1180], [1920, 1050], [1790, 900]], 40], // up to the mill
   ]));
   if (puffs.length) { const sm = swarm(proto((b) => { b.sph('#ffffff', 8, 0, 0, 0); b.sph('#ffffff', 6, 7, 3, 2); b.sph('#ffffff', 5.4, -6, 2, -3); }), puffs, (it, t, o) => { const u = (t * 0.12 + it.k) % 1; o.y = it.y + u * 62; o.x = it.x + u * u * 26; o.s = Math.sin(Math.min(1, u * 1.15) * Math.PI) * (0.4 + u * 0.75) + 0.001; }, { material: paint({ color: '#ffffff' }, { grain: 0 }) }); anim.push(sm.update); scene.add(sm.mesh); }
