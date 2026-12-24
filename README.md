@@ -94,7 +94,7 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 | Touch | Keyboard | Controller | |
 |---|---|---|---|
 | automatic | ↑ / W | A | Accelerate |
-| turn the wheel (bottom left; Pause → Steering switches to slide) | ← → / A D | stick / d-pad | Steer |
+| hold the left or right side of the screen (Pause → Settings → Steering switches to wheel, slide or tilt) | ← → / A D | stick / d-pad | Steer |
 | DRIFT | Space / Shift | R / RT | Tap to hop (clears oil); hold and steer to drift. Steer in to tighten, away to widen; release for a blue, then orange mini-turbo; tap mid-glide for a trick |
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
