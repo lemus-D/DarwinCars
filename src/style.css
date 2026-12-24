@@ -616,26 +616,6 @@ body.deep .shade::after { opacity: 1; }
 .touch.portrait.steer-wheel .steer-hint { left: calc(var(--safe-l) + 18px); bottom: calc(var(--safe-b) + 38px + clamp(104px, calc(100vw - 218px), 200px)); }
 .touch.portrait .place { font-size: 76px; top: calc(var(--safe-t) + 148px); right: calc(var(--safe-r) + 26px); }
 
-/* steering by holding a side: the whole screen steers, with Drift in both corners (Brake above the left, items above the right) */
-.side-arrows, .t-drift-l { display: none; }
-.steer-sides .t-drift-l { display: grid; right: auto; left: calc(var(--safe-l) + var(--R) - var(--safe-r)); }
-.steer-sides .steer-zone, .touch.portrait.steer-sides .steer-zone { top: 18%; width: 100%; }
-.steer-sides .steer-knob { display: none !important; }
-.steer-sides .t-item, .touch.portrait.steer-sides .t-item { right: calc(var(--R) + (var(--d) - var(--i)) / 2); bottom: calc(var(--B) + var(--d) + var(--g)); }
-.steer-sides .t-brake, .touch.portrait.steer-sides .t-brake { right: auto; left: calc(var(--safe-l) + var(--R) - var(--safe-r) + (var(--d) - var(--b)) / 2); bottom: calc(var(--B) + var(--d) + var(--g)); }
-.steer-sides .side-arrows { display: block; position: absolute; inset: 0; pointer-events: none; }
-.side-arrows i {
-  position: absolute; top: 42%; width: 54px; height: 54px; margin-top: -27px; padding: 11px; border: 3px solid var(--ink); border-radius: 50%; background: rgba(255, 255, 255, .6); opacity: .6;
-  transition: transform .12s, background .12s, opacity .12s;
-}
-.side-arrows .sl { left: calc(var(--safe-l) + 12px); } .side-arrows .sr { right: calc(var(--safe-r) + 12px); }
-.side-arrows svg { display: block; width: 100%; height: 100%; fill: none; stroke: var(--ink); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.side-arrows i.on { background: var(--lemon); opacity: 1; transform: scale(1.15); }
-.touch.steer-sides .steer-hint, .touch.portrait.steer-sides .steer-hint { left: 0; right: 0; margin: 0 auto; width: max-content; bottom: calc(var(--safe-b) + 44px); }
-.touch.portrait.steer-sides .steer-hint { bottom: calc(var(--B) + var(--d) + var(--g) + var(--i) + 14px); }
-.touch.steer-sides:not(.portrait) .place { top: calc(var(--safe-t) + 14px); right: calc(var(--safe-r) + 142px); } /* beside the minimap, clear of the arrow */
-@media (max-height: 480px) { .side-arrows i { top: 26%; width: 46px; height: 46px; margin-top: -23px; padding: 9px; } }
-
 /* ---------- tutorial card ---------- */
 .coach { position: absolute; left: 0; right: 0; top: calc(var(--safe-t) + 12px); z-index: 3; display: flex; justify-content: center; padding: 0 calc(var(--safe-r) + 14px) 0 calc(var(--safe-l) + 14px); pointer-events: none; }
 .coach.hidden { display: none; }
@@ -658,7 +638,6 @@ body.deep .shade::after { opacity: 1; }
 .tutoring .banner { top: 40%; } .tutoring .callouts { top: 54%; }
 .coach-hl { animation: coach-hl 1s ease-in-out infinite alternate; }
 .wheel.coach-hl { border-radius: 50%; }
-.side-arrows.coach-hl { animation: none; } .side-arrows.coach-hl i { opacity: 1; animation: coach-hl 1s ease-in-out infinite alternate; }
 @keyframes coach-hl { from { box-shadow: 0 5px 0 var(--ink), 0 0 0 3px var(--lemon); } to { box-shadow: 0 5px 0 var(--ink), 0 0 0 12px rgba(255, 227, 110, .75); } }
 @media (max-height: 480px) {
   .coach { top: calc(var(--safe-t) + 6px); } /* landscape phones: a flat strip, so the kart stays in view */

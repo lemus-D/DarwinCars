@@ -815,7 +815,7 @@ function endRace() {
 // correction instead of a 15-degree swerve at top speed.
 let kbSteer = 0;
 function readInput(dt = 1 / 60) {
-  const kTarget = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) || sideDir(); // holding a side of the screen steers like a key
+  const kTarget = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
   if (!kTarget || Math.sign(kTarget) !== Math.sign(kbSteer)) kbSteer = 0;
   if (kTarget) kbSteer = Math.max(-1, Math.min(1, kbSteer + kTarget * 7 * dt));
   const steer = Math.max(-1, Math.min(1, kbSteer || pad.steer || touch.steer));
@@ -1174,9 +1174,7 @@ function showSettings(on) {
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
-// Four ways to steer on a phone, picked in the pause menu:
-//   sides:  hold the left or right half of the screen (the default). There is a Drift button in each corner,
-//           so the thumb that isn't steering can always drift.
+// Three ways to steer on a phone, picked in the pause menu:
 //   wheel:  a steering wheel at the bottom left; put your thumb anywhere on the left half and turn it
 //           (about 100 degrees each way is full lock).
 //   slide:  drag left/right from wherever you touch (the original control).
@@ -1184,26 +1182,19 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && S.r
 //           gravity, so it works however far the phone is tipped back. iPhones ask permission on a tap.
 // All soften the middle of the range so small movements make small turns.
 const STEER_KEY = 'darwincars.steer';
-const STEER_MODES = ['sides', 'wheel', 'slide', ...(typeof DeviceOrientationEvent !== 'undefined' ? ['tilt'] : [])];
-const STEER_NAMES = { sides: 'Hold sides', wheel: 'Wheel', slide: 'Slide', tilt: 'Tilt' };
-let steerMode = 'sides';
+const STEER_MODES = ['wheel', 'slide', ...(typeof DeviceOrientationEvent !== 'undefined' ? ['tilt'] : [])];
+const STEER_NAMES = { wheel: 'Wheel', slide: 'Slide', tilt: 'Tilt' };
+let steerMode = 'wheel';
 try { const m = localStorage.getItem(STEER_KEY); if (STEER_MODES.includes(m)) steerMode = m; } catch {}
 const softSteer = (x) => Math.sign(x) * Math.pow(Math.min(1, Math.abs(x)), 1.4);
-const sides = new Map(); // finger -> side it holds (-1 left, 1 right); the newest finger wins
-function sideDir() { return [...sides.values()].pop() || 0; }
-function showSides() {
-  const d = sideDir();
-  $('.side-arrows .sl').classList.toggle('on', d < 0); $('.side-arrows .sr').classList.toggle('on', d > 0);
-}
 const tilt = { on: false, asked: false, steer: 0 };
 function applySteerMode() {
-  document.body.classList.toggle('steer-sides', steerMode === 'sides');
   document.body.classList.toggle('steer-wheel', steerMode === 'wheel');
   document.body.classList.toggle('steer-tilt', steerMode === 'tilt');
-  $('#steer-hint').textContent = steerMode === 'sides' ? 'Hold a side to steer' : steerMode === 'wheel' ? 'Turn the wheel' : steerMode === 'slide' ? 'Drag to steer'
+  $('#steer-hint').textContent = steerMode === 'wheel' ? 'Turn the wheel' : steerMode === 'slide' ? 'Drag to steer'
     : tilt.on ? 'Tilt to steer' : 'Tap here to turn on tilt';
   setLabel($('#btn-steer'), `Steering: ${STEER_NAMES[steerMode]}`);
-  touch.steer = 0; tilt.steer = 0; sides.clear(); showSides();
+  touch.steer = 0; tilt.steer = 0;
   if (steerMode === 'tilt') enableTilt(false);
 }
 // iOS 13+ only grants sensor access from a tap; elsewhere listening is enough.
@@ -1243,12 +1234,6 @@ function onTilt(e) {
   const setWheel = (deg) => { wheel.style.transform = `rotate(${deg}deg)`; };
   zone.addEventListener('pointerdown', (e) => {
     e.preventDefault(); sound.unlock();
-    if (steerMode === 'sides') {
-      zone.setPointerCapture(e.pointerId);
-      sides.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1); showSides();
-      $('#steer-hint').style.display = 'none';
-      return;
-    }
     if (id !== null) return;
     id = e.pointerId; ox = e.clientX;
     zone.setPointerCapture(id);
@@ -1260,11 +1245,6 @@ function onTilt(e) {
     knob.classList.add('on');
   });
   zone.addEventListener('pointermove', (e) => {
-    if (sides.has(e.pointerId)) { // sliding across the middle switches side
-      const d = e.clientX < innerWidth / 2 ? -1 : 1;
-      if (sides.get(e.pointerId) !== d) { sides.set(e.pointerId, d); showSides(); }
-      return;
-    }
     if (e.pointerId !== id || steerMode === 'tilt') return;
     if (steerMode === 'wheel') {
       const [cx, cy] = center();
@@ -1285,7 +1265,6 @@ function onTilt(e) {
     knob.style.left = (ox - r.left + dx) + 'px';
   });
   const end = (e) => {
-    if (sides.delete(e.pointerId)) showSides();
     if (e.pointerId !== id) return;
     id = null; rot = 0;
     if (steerMode !== 'tilt') touch.steer = 0;
@@ -1303,8 +1282,8 @@ function onTilt(e) {
 }
 $$('.tbtn').forEach((btn) => {
   const k = btn.dataset.k;
-  const down = (e) => { e.preventDefault(); btn.classList.add('on'); touch[k] = true; sound.unlock(); buzz(false); };
-  const up = (e) => { e.preventDefault(); btn.classList.remove('on'); touch[k] = !!$(`.tbtn.on[data-k=${k}]`); /* there can be two Drift buttons */ };
+  const down = (e) => { e.preventDefault(); touch[k] = true; btn.classList.add('on'); sound.unlock(); buzz(false); };
+  const up = (e) => { e.preventDefault(); touch[k] = false; btn.classList.remove('on'); };
   btn.addEventListener('pointerdown', down);
   btn.addEventListener('pointerup', up);
   btn.addEventListener('pointercancel', up);
