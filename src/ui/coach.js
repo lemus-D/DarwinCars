@@ -7,18 +7,19 @@ export const markTutorialDone = () => { try { localStorage.setItem(DONE_KEY, 'do
 const PRAISE_S = 0.9; // how long "Nice!" shows before the next step
 
 /** Step list for this device. `done(m, dt)` gets {input, me, hud, phase} plus a scratch object `m.s`, fresh for each step. */
-export function tutorialSteps({ touch = false, steerMode = 'wheel' } = {}) {
+export function tutorialSteps({ touch = false, steerMode = 'sides' } = {}) {
   const key = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('');
   const heldFor = (seconds, { s }, dt) => (s.t = (s.t || 0) + dt) >= seconds; // adds up over several tries
-  const steer = { wheel: 'Put your left thumb on the wheel and turn it.', slide: 'Drag left and right with your left thumb.', tilt: 'Tilt your phone left and right.' }[steerMode];
+  const sides = touch && steerMode === 'sides';
+  const steer = { sides: 'Hold the left or right side of the screen to turn.', wheel: 'Put your left thumb on the wheel and turn it.', slide: 'Drag left and right with your left thumb.', tilt: 'Tilt your phone left and right.' }[steerMode];
   const steps = [
     { title: 'Practice drive', text: 'A quick lesson with no rivals. Skip it any time.', done: (m) => m.phase === 'race' },
   ];
   if (!touch) steps.push({ title: 'Drive', text: `Hold ${key('↑')} or ${key('W')} to go.`, done: (m) => m.me.speed > 120 });
   steps.push(
-    { title: 'Steer', text: (touch ? 'The kart goes by itself. ' + steer : `Use ${key('←', '→')} or ${key('A', 'D')}.`), target: '#wheel',
+    { title: 'Steer', text: (touch ? 'The kart goes by itself. ' + steer : `Use ${key('←', '→')} or ${key('A', 'D')}.`), target: sides ? '.side-arrows' : '#wheel',
       done: (m, dt) => Math.abs(m.input.steer) > 0.25 && heldFor(0.8, m, dt) },
-    { title: 'Drift for a boost', text: `${touch ? 'Hold <b>Drift</b>' : `Hold ${key('Space')}`} while you turn. Let go when the sparks turn <b class="spark-b">blue</b>.`, target: '.t-drift',
+    { title: 'Drift for a boost', text: `${touch ? 'Hold <b>Drift</b>' : `Hold ${key('Space')}`} ${sides ? 'with one thumb and a side with the other' : 'while you turn'}. Let go when the sparks turn <b class="spark-b">blue</b>.`, target: '.t-drift',
       done: ({ me, s }) => {
         if (me.drifting) { s.charged = me.driftCharge > 0.7; return false; }
         const ok = s.charged && me.boost > 0;
@@ -74,9 +75,9 @@ export class Coach {
   }
 
   highlight(sel) {
-    this.lit?.classList.remove('coach-hl');
-    this.lit = sel && this.touch ? document.querySelector(sel) : null;
-    this.lit?.classList.add('coach-hl');
+    this.lit?.forEach((el) => el.classList.remove('coach-hl'));
+    this.lit = sel && this.touch ? [...document.querySelectorAll(sel)] : null;
+    this.lit?.forEach((el) => el.classList.add('coach-hl'));
   }
 
   next() {
