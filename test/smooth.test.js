@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS, CHARACTERS, KARTS, SKINS } from '../src/shared/data.js';
 import { buildTrack } from '../src/shared/track.js';
-import { TICK, makeKart, stepKart, packKart, trackEffects } from '../src/shared/physics.js';
+import { TICK, makeKart, stepKart, packKart, trackEffects, collide } from '../src/shared/physics.js';
 import { RaceClient } from '../src/game/race.js';
 import { tutorialSteps } from '../src/ui/coach.js';
 
@@ -65,4 +65,33 @@ test('tutorial: steps follow the player', () => {
   assert.ok(n > 40);
   assert.ok(!steps.some((x) => x.title === 'Drive')); // phones drive on their own
   assert.ok(tutorialSteps({ touch: false }).some((x) => x.title === 'Drive'));
+});
+
+test('rivals are drawn where the host has them now, and never inside my kart', () => {
+  // two karts side by side, the rival leaning on mine; the host is 5 ticks away each way
+  const LAG = 5, grid = [racer('me', 0), racer('cpu', 1)], toHost = [], toMe = [];
+  let now = 0;
+  const c = new RaceClient({ myId: 'me', track, laps: 3, cc: 100, grid, send: (o) => toHost.push([now + LAG, o.i]) });
+  const [me, cpu] = grid.map((g) => makeKart(g));
+  cpu.x = me.x - Math.sin(me.angle) * 45; cpu.y = me.y + Math.cos(me.angle) * 45; cpu.idx = me.idx;
+  const queue = [], drive = (steer) => ({ steer, gas: true, brake: false, drift: false, item: false }), path = [];
+  const drawn = [];
+  let ack = 0, last = 0, input = drive(0), apart = Infinity;
+  for (; now < 150; now++) {
+    while (toHost[0]?.[0] <= now) for (const e of toHost.shift()[1]) if (e[0] > last) { last = e[0]; queue.push(e); }
+    if (queue.length) { const e = queue.shift(); ack = e[0]; input = drive(e[1]); }
+    stepKart(me, input, TICK, track); stepKart(cpu, drive(now > 60 && now < 90 ? -0.15 : 0), TICK, track);
+    collide(me, cpu);
+    path.push([cpu.x, cpu.y]);
+    if (now % 3 === 0) toMe.push([now + LAG, { ph: 'race', cd: 0, rt: 0, h: [], b: [], ev: [], tick: now, k: [me, cpu].map((k) => [k.id, ...packKart(k), null, 0, 0, 1, 0, ack, 0, 0]) }]);
+    while (toMe[0]?.[0] <= now) c.onSnapshot(toMe.shift()[1], 0);
+    c.update(TICK, drive(0));
+    const [a, b] = c.kartsForRender();
+    if (!b || now < 60) continue;
+    apart = Math.min(apart, Math.hypot(a.x - b.x, a.y - b.y));
+    drawn.push([now + LAG, b.x, b.y]); // my kart runs one trip ahead of the host, and so does the rival
+  }
+  assert.ok(apart > 28, `closest drawn ${apart}`);
+  const off = Math.max(...drawn.filter(([t]) => path[t]).map(([t, x, y]) => Math.hypot(x - path[t][0], y - path[t][1])));
+  assert.ok(off < 20, `drawn ${off} from where the host puts it`);
 });

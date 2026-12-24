@@ -406,3 +406,12 @@ test('grand prix: guests cannot set the cup, one course is a single race, going 
   send(room, 'a', { t: 'config', cup: null });
   assert.equal(room.cup, null, 'back to single races');
 });
+
+test('a taken item box is back after a second', () => {
+  const { room, R, me } = racing({ bots: 1 });
+  const b = R.track.itemBoxes[0];
+  Object.assign(me, { x: b.x, y: b.y, mode: 'road', z: 0 });
+  room.items(me, { item: false }, 0);
+  assert.ok(R.boxes[0] > R.tick, 'taken');
+  assert.ok(R.boxes[0] <= R.tick + 1 / TICK, 'back within a second');
+});

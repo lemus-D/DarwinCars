@@ -1,7 +1,7 @@
 // The 3D race view: renderer, chase camera behind your kart, kart models, items, effects.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
-import { buildKart, poseKart, setDetail, prepareFar, clearFar, KART_NIGHT } from './models.js';
+import { buildKart, poseKart, setDetail, setFade, prepareFar, clearFar, KART_NIGHT } from './models.js';
 import { canvasTexture, mixHex } from './toon.js';
 import { ENV } from './scenery/shade.js';
 import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShocks } from './hazards.js';
@@ -20,6 +20,8 @@ function follow(cur, from, to, rate, dt) {
   return to - lag + (cur - from + lag) * Math.exp(-rate * dt);
 }
 
+// Seconds for a kart to appear as it drives out from under the camera, and to go when it drops back there.
+const FADE_IN = 0.6, FADE_OUT = 0.3;
 const HAZARD = { oil: oilSlick, bee: buzzyBee, cloud: rainCloud, bomb: boomBomb, zap: zapOrb };
 const nextPaint = () => new Promise((done) => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 250); }); // hidden tabs get no animation frames
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -42,10 +44,11 @@ export class RaceView {
     this.waiting = []; // the karts asked for in the meantime
   }
 
-  /** Show a cover, build the course behind it, then get everything a race can show onto the graphics card, so nothing stalls mid-race. */
-  async load(track) {
+  /** Show a cover, build the course behind it, then get everything a race can show onto the graphics card, so nothing stalls mid-race. karts: who will race ({ id, character, kart, skin, name, isMe }), as far as known. */
+  async load(track, karts = []) {
     const job = this.job = {}, replaced = () => job !== this.job;
     this.dispose();
+    this.waiting = karts;
     this.track = track;
     this.cover ||= new Cover(this.renderer.domElement);
     this.cover.show(this.attract ? null : track.def);
@@ -54,8 +57,15 @@ export class RaceView {
     this.build(track);
     const extras = new THREE.Group();
     for (const make of Object.values(HAZARD)) extras.add(make());
-    for (const k of this.waiting) prepareFar(this.kartModel(k), this.world.ctx.water.length > 0);
+    for (const k of this.waiting) {
+      prepareFar(this.kartModel(k), this.world.ctx.water.length > 0);
+      await wait(0); // one at a time, so the countdown keeps running
+      if (replaced()) return;
+    }
     this.scene.add(extras);
+    // one kart half faded, so those shaders are ready too
+    const rival = this.waiting.find((k) => !k.isMe), faded = rival && this.kartModel(rival);
+    if (faded) setFade(faded, 0.5);
     await wait(0);
     if (replaced()) return;
     await Promise.race([this.renderer.compileAsync(this.scene, this.camera), wait(5000)]);
@@ -71,6 +81,7 @@ export class RaceView {
     }
     if (replaced()) return;
     this.scene.remove(extras);
+    if (faded) setFade(faded, 1);
     this.ready = true;
     await nextPaint(); // the first real frame, still under the cover
     if (!replaced()) this.cover.hide();
@@ -179,7 +190,7 @@ export class RaceView {
 
   /** karts: display states (see RaceClient.kartsForRender). me: the display state of this phone's kart. */
   render(dt, time, karts, me, hazards, inactiveBoxes) {
-    if (!this.ready) { this.waiting = karts; return; }
+    if (!this.ready) { if (karts.length) this.waiting = karts; return; }
     // sparks and trails are emitted 60 times a second at most, whatever the screen's refresh rate
     this.fxAcc = Math.min(2, this.fxAcc + dt * 60);
     this.fx = this.fxAcc >= 0.99;
@@ -208,10 +219,12 @@ export class RaceView {
       m.rotation.z = k.spring > 0 ? (1 - k.spring / 1.05) * Math.PI * 2 : 0;
       const camDist = Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z);
       setDetail(m, camDist);
-      // other karts passing right under the chase camera would fill the screen: hide them there
-      // (on the grid that goes for every kart waiting behind mine)
-      const room = Math.max(m.visible ? 95 : 115, me ? Math.hypot(me.x - this.camera.position.x, me.y - this.camera.position.z) - 45 - 150 * (1 - (this.cam?.grid || 0)) : 0);
-      m.visible = !me || k === me || camDist > room;
+      // other karts passing right under the chase camera would fill the screen: they fade out there and
+      // fade back in as they pull ahead (on the grid that goes for every kart waiting behind mine)
+      const u = m.userData, room = Math.max(u.shown ?? true ? 95 : 115, me ? Math.hypot(me.x - this.camera.position.x, me.y - this.camera.position.z) - 45 - 150 * (1 - (this.cam?.grid || 0)) : 0);
+      u.shown = !me || k === me || camDist > room;
+      u.seen = clamp((u.seen ?? (u.shown ? 1 : 0)) + (u.shown ? dt / FADE_IN : -dt / FADE_OUT), 0, 1);
+      setFade(m, k === me ? 1 : u.seen);
       const mode = k.mode || 'road';
       const was = m.userData.prevMode || mode;
       m.userData.prevMode = mode;
@@ -287,7 +300,7 @@ export class RaceView {
       tag.scale.set(52 * s, 13.6 * s, 1);
       _p.copy(m.position); _p.y += tag.position.y; _p.project(cam);
       const w = (26 * s) / (d * tall * cam.aspect), h = (6.8 * s) / (d * tall);
-      const near = m.visible && d > 230 && Math.hypot(k.x - me.x, k.y - me.y) > 140;
+      const near = m.userData.shown && d > 230 && Math.hypot(k.x - me.x, k.y - me.y) > 140;
       const clear = near && d < 640 && _p.z < 1 && !shown.some((o) => Math.abs(o.x - _p.x) < o.w + w && Math.abs(o.y - _p.y) < o.h + h);
       if (clear) shown.push({ x: _p.x, y: _p.y, w, h });
       const mat = tag.material, want = clear ? Math.min(1, (640 - d) / 110) : 0;
