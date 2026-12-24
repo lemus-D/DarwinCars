@@ -106,6 +106,9 @@ it won't come back on its own, but **Tutorial** on the main menu replays it. Pho
 
 Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
 
+50cc and 100cc have a light **steering assist** (stronger at 50cc): it nudges your steering along the road and gives way when you steer hard, so
+you still drive. Each player can turn it off in Pause → Settings. There is none at 150cc and 200cc. Strengths are `assist` in `src/shared/data.js`.
+
 Weight never changes top speed (that comes from the kart). Light racers accelerate faster and lose less on the grass;
 heavy racers shove lighter karts aside in bumps and barely budge.
 

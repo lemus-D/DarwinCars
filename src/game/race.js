@@ -2,7 +2,7 @@
 // instant, and corrects it to the host's authoritative snapshots. Other karts are
 // shown slightly in the past, interpolated between host snapshots, so every phone
 // sees the same race.
-import { TICK, makeKart, stepKart, unpackKart, trackEffects, PACK_LEN } from '../shared/physics.js';
+import { TICK, makeKart, stepKart, assistSteer, unpackKart, trackEffects, PACK_LEN } from '../shared/physics.js';
 
 const INTERP_TICKS = 6; // show remote karts ~100 ms behind the newest snapshot
 const SNAP_DIST = 120; // corrections bigger than this jump instead of easing
@@ -35,7 +35,8 @@ export class RaceClient {
     this.hazards = [];
     this.inactiveBoxes = new Set();
     this.acc = 0;
-    this.steerInput = 0;
+    this.steerInput = 0; // what the kart is really steering, assist included
+    this.assist = 0; // steering assist strength, set by main.js from the class and the player's setting
     this.ready = false;
     this.events = [];
   }
@@ -98,7 +99,7 @@ export class RaceClient {
   // -------------------------------------------------------- per frame
   /** input: { steer, gas, brake, drift, item } sampled from controls */
   update(dt, input) {
-    this.steerInput = input.steer;
+    if (!this.assist || this.phase !== 'race') this.steerInput = input.steer;
     const t = Math.min(dt, 0.1);
     this.acc += t;
     // the interpolation clock runs on real frame time, so other karts glide at any refresh rate
@@ -109,6 +110,8 @@ export class RaceClient {
       this.acc -= TICK;
       if (this.phase !== 'race' || this.hud.finished || !this.ready) { this.step = { x: 0, y: 0, z: 0, a: 0 }; continue; }
       const p = { seq: ++this.seq, ...input };
+      // rounded the way it is sent, so the host and this phone simulate the same steering
+      if (this.assist) this.steerInput = p.steer = Math.round(assistSteer(this.me, this.track, p.steer, this.assist, p.drift) * 100) / 100;
       this.pending.push(p);
       this.recent.push([p.seq, Math.round(p.steer * 100) / 100, (p.gas ? 1 : 0) | (p.brake ? 2 : 0) | (p.drift ? 4 : 0) | (p.item ? 8 : 0)]);
       if (this.recent.length > 6) this.recent.shift();

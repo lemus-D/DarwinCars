@@ -134,12 +134,13 @@ export const TRACKS = [
 
 // ---------------------------------------------------------------- ENGINE CLASSES (difficulty)
 // speed: multiplier on every kart's top speed / acceleration (and the hazards that chase them).
+// assist: how strongly steering assist helps a player who has it on (see physics.js assistSteer()); 0 = none in this class.
 // cpu: CPU skill level 0..3 (top-speed share, racing line, drifting, item timing; see physics.js botProfile()).
 export const CLASSES = [
-  { id: 50, name: '50cc', blurb: 'Relaxed speed, easygoing CPU racers.', speed: 0.86, cpu: 0 },
-  { id: 100, name: '100cc', blurb: 'The standard race.', speed: 1.0, cpu: 1 },
-  { id: 150, name: '150cc', blurb: 'Faster karts, CPU racers drift and take the inside line.', speed: 1.15, cpu: 2 },
-  { id: 200, name: '200cc', blurb: 'Blistering speed and sharp CPU racers. Brake into corners!', speed: 1.3, cpu: 3 },
+  { id: 50, name: '50cc', blurb: 'Relaxed speed, easygoing CPU racers, a little steering help.', speed: 0.86, cpu: 0, assist: 0.2 },
+  { id: 100, name: '100cc', blurb: 'The standard race, with a touch of steering help.', speed: 1.0, cpu: 1, assist: 0.12 },
+  { id: 150, name: '150cc', blurb: 'Faster karts, CPU racers drift and take the inside line.', speed: 1.15, cpu: 2, assist: 0 },
+  { id: 200, name: '200cc', blurb: 'Blistering speed and sharp CPU racers. Brake into corners!', speed: 1.3, cpu: 3, assist: 0 },
 ];
 export const DEFAULT_CC = 100;
 export const classById = (id) => CLASSES.find((c) => c.id === id) || CLASSES.find((c) => c.id === DEFAULT_CC);

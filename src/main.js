@@ -773,7 +773,8 @@ function startRace(m) {
   const track = getTrack(m.trackId);
   view.load(track);
   const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
-  S.race = { client, track, laps: m.laps, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
+  S.race = { client, track, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
+  applySettings(false); // sets this race's steering assist
   S.results = null; clearTimeout(resTabTimer);
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
@@ -1126,14 +1127,14 @@ $('#btn-quit').onclick = () => { sfx.back(); leave(); };
 // ---------------------------------------------------------------- settings (pause > Settings)
 const SETTINGS_KEY = 'darwincars.settings';
 const TILT_LEVELS = [['Low', 40], ['Medium', 30], ['High', 22]]; // name, degrees of tilt for full lock
-const settings = { music: 10, sfx: 10, vibrate: true, tilt: 1 }; // volumes in tenths
+const settings = { music: 10, sfx: 10, vibrate: true, tilt: 1, assist: true }; // volumes in tenths
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
   if (localStorage.getItem('darwincars.music') === 'off' && !localStorage.getItem(SETTINGS_KEY)) settings.music = 0; // the old on/off switch
 } catch {}
 const clampInt = (v, lo, hi, d) => (Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : d);
 settings.music = clampInt(settings.music, 0, 10, 10); settings.sfx = clampInt(settings.sfx, 0, 10, 10);
-settings.tilt = clampInt(settings.tilt, 0, TILT_LEVELS.length - 1, 1); settings.vibrate = settings.vibrate !== false;
+settings.tilt = clampInt(settings.tilt, 0, TILT_LEVELS.length - 1, 1); settings.vibrate = settings.vibrate !== false; settings.assist = settings.assist !== false;
 const tiltLock = () => TILT_LEVELS[settings.tilt][1];
 if (navigator.vibrate) document.body.classList.add('can-buzz');
 function applySettings(store = true) {
@@ -1147,6 +1148,11 @@ function applySettings(store = true) {
   $('#tilt-sens').textContent = TILT_LEVELS[settings.tilt][0];
   $('#tilt-minus').disabled = settings.tilt === 0; $('#tilt-plus').disabled = settings.tilt === TILT_LEVELS.length - 1;
   setLabel($('#btn-vibrate'), `Vibration: ${settings.vibrate ? 'On' : 'Off'}`);
+  // steering assist only exists in the slower classes
+  const cls = S.race && classById(S.race.cc);
+  setLabel($('#btn-assist'), cls && !cls.assist ? `No steering assist at ${cls.name}` : `Steering assist: ${settings.assist ? 'On' : 'Off'}`);
+  $('#btn-assist').disabled = !!cls && !cls.assist;
+  if (cls) S.race.client.assist = settings.assist && !AUTOPILOT ? cls.assist : 0;
   if (store) try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
 }
 function showSettings(on) {
@@ -1167,6 +1173,7 @@ function showSettings(on) {
   $('#sfx-minus').onclick = step('sfx', -1, 10); $('#sfx-plus').onclick = step('sfx', 1, 10);
   $('#tilt-minus').onclick = step('tilt', -1, TILT_LEVELS.length - 1); $('#tilt-plus').onclick = step('tilt', 1, TILT_LEVELS.length - 1);
   $('#btn-vibrate').onclick = () => { settings.vibrate = !settings.vibrate; applySettings(); sfx.ok(); buzz(false); };
+  $('#btn-assist').onclick = () => { settings.assist = !settings.assist; applySettings(); sfx.ok(); };
   $('#btn-settings').onclick = () => { sfx.ok(); showSettings(true); };
   $('#btn-settings-done').onclick = () => { sfx.back(); showSettings(false); };
   applySettings(false);
@@ -1365,7 +1372,7 @@ function frame(now) {
   if (!R.paused) {
     const inp = readInput(dt);
     R.client.update(dt, inp);
-    R.steer = inp.steer;
+    R.steer = R.client.steerInput; // the wheels show the assist too
     S.coach?.update(dt, { input: inp, me: R.client.me, hud: R.client.hud, phase: R.client.phase });
     view.keepPace(realDt);
   }
