@@ -3,6 +3,8 @@
 // skating lake (520-700), gorge under Frosty Peak (719-803), ice arches (803-900), snowman field (905-1080).
 import * as THREE from 'three';
 import { tex, paint, proto, swarm, mulberry } from '../kit.js';
+import { noiseAt } from '../terrain.js';
+import { holePoly } from '../zones.js';
 
 const TAU = Math.PI * 2;
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -15,6 +17,7 @@ const BARK = ['#5d4450', '#8a6252'], WOOD = '#b0714a', WOOD_D = '#85503d', WOOD_
 const RED = '#d9483f', ORANGE = '#f28a3c', GLOW = '#ffc767', NAVY = '#37467c', STEEL = ['#5f76b4', '#8ba2d6'];
 const ICE = ['#7cc0ee', '#def6ff'], ICE_L = ['#b4e2f8', '#f8feff'], ICE_V = ['#a3b2f0', '#e6ecff'];
 const ROCK = ['#7488c6', '#94a8dc'];
+const BERG = ['#58a6e4', '#d4f1fd'];
 
 const LAKE = { x: 3330, z: 2200, rx: 560, rz: 430 };
 const lakeR = (x, z) => Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz);
@@ -120,12 +123,14 @@ function skirt(n, seed) {
     };
   })());
 }
-/** The same tier for trees in the distance: pointed boughs, a third of the triangles. */
-function farSkirt(seed) {
-  return (SHAPES[`f${seed}`] ||= (() => {
-    const r = mulberry(seed * 17 + 3), S = 10, J = Array.from({ length: S }, () => 0.9 + r() * 0.2), tip = (j) => j % 2;
+/** The same tier for trees in the distance: pointed boughs, a third of the triangles; half of that again without its underside. */
+function farSkirt(seed, under) {
+  return (SHAPES[`f${seed}|${under}`] ||= (() => {
+    const r = mulberry(seed * 17 + 3), S = under ? 10 : 8, J = Array.from({ length: S }, () => 0.9 + r() * 0.2), tip = (j) => j % 2;
+    const green = [ring(S, (j) => (tip(j) ? [0.84 * J[j], 0.2] : [0.5, 0.4])), ring(S, (j) => (tip(j) ? [J[j], -0.06] : [0.7, 0.1]))];
+    if (under) green.push(ring(S, () => [0.3, 0.16]));
     return {
-      green: rings([ring(S, (j) => (tip(j) ? [0.84 * J[j], 0.2] : [0.5, 0.4])), ring(S, (j) => (tip(j) ? [J[j], -0.06] : [0.7, 0.1])), ring(S, () => [0.3, 0.16])], S),
+      green: rings(green, S),
       snow: rings([ring(S, () => [0.03, 1.05]), ring(S, (j) => (tip(j) ? [0.86 * J[j], 0.2] : [0.53, 0.42]))], S),
     };
   })());
@@ -133,42 +138,87 @@ function farSkirt(seed) {
 /** Snowy fir, about 150 tall at s = 1. slim 0.7..1.2 sets the width. */
 function fir(B, s, cols, { slim = 1 } = {}) {
   const lo = B.lo, seed = Math.floor(B.rnd() * 4), tiers = lo ? 3 : 4, r0 = B.rnd() * TAU;
-  B.lathe(BARK, [[9 * s, -4], [6 * s, 5 * s], [5 * s, 26 * s]], 0, 0, 0, { seg: lo ? 5 : 8 });
+  if (!(B.level > 1)) B.lathe(BARK, [[9 * s, -4], [6 * s, 5 * s], [5 * s, 26 * s]], 0, 0, 0, { seg: lo ? 5 : 8 });
   for (let k = 0; k < tiers; k++) {
-    const u = k / (tiers - 0.35), R = 47 * (1 - u * 0.68) * slim * s, h = (lo ? 74 : 62) * (1 - u * 0.3) * s, y = (15 + u * 104) * s, g = lo ? farSkirt(seed + k) : skirt(6, seed + k), o = { ry: r0 + k * 0.9 };
+    const u = k / (tiers - 0.35), R = 47 * (1 - u * 0.68) * slim * s, h = (lo ? 74 : 62) * (1 - u * 0.3) * s, y = (15 + u * 104) * s, g = lo ? farSkirt(seed + k, !(B.level > 1)) : skirt(6, seed + k), o = { ry: r0 + k * 0.9 };
     put(B, g.green, cols, [R, h, R], 0, y, 0, o);
     put(B, g.snow, SNOW, [R, h, R], 0, y, 0, o);
   }
 }
 
-/** Mountain with soft facets: rock ribs breaking through snow, a clean white cap. Returns {rock, snow}. */
-function cragGeo(seed) {
+// Four kinds of mountain. ribs: ridges, p: how hollow the slopes are, side: a lower second summit [angle, distance, height]
+const PEAKS = [{ ribs: 5, p: 1.28, side: [2.4, 0.4, 0.62] }, { ribs: 7, p: 1.5, side: [0.7, 0.3, 0.5] }, { ribs: 4, p: 1.18, side: [4.2, 0.46, 0.78] }, { ribs: 6, p: 1.4, side: [5.4, 0.55, 0.42] }];
+/** How far a point (angle a) is from the bottom of a gully (0) to the crest of a ridge (1). */
+const ridge = (n, a) => 1 - Math.abs(Math.sin(a * PEAKS[n].ribs * 0.5 + n * 1.9 + 0.55 * Math.sin(a * 2 + n) + 0.2 * Math.sin(a * 5 + n * 3)));
+/** Height 0..1 of mountain n at angle a, r (0 summit .. 1 foot) away from the summit. */
+function peakHeight(n, a, r) {
+  const { p, side: [A, D, H] } = PEAKS[n], w = ridge(n, a), up = (q) => Math.pow(Math.max(0, 1 - q), p);
+  const d = Math.hypot(Math.cos(a) * r - Math.cos(A) * D, Math.sin(a) * r - Math.sin(A) * D) / (1 - D);
+  const y0 = up(r / (0.8 + 0.2 * w)), y1 = H * up(d * (1.1 - 0.16 * Math.cos(5 * Math.atan2(Math.sin(a) * r - Math.sin(A) * D, Math.cos(a) * r - Math.cos(A) * D))));
+  return Math.max(y0, y1);
+}
+/** Paints the four mountains, unrolled round their summits: snow cap, rock on the flanks of the ridges, tongues of snow in the gullies. */
+function paintPeaks(c, w, h) {
+  const im = c.createImageData(w, h), d = im.data, H = h / 4, col = (hex) => new THREE.Color(hex).convertLinearToSRGB().toArray().map((v) => v * 255);
+  const [snow, cool, rock, rockD] = ['#fffaf2', '#dfe8fd', '#93a5da', '#7c8fcc'].map(col);
+  for (let y = 0, o = 0; y < h; y++) {
+    const n = Math.min(3, (y / H) | 0), r = (y - n * H) / H;
+    for (let x = 0; x < w; x++, o += 4) {
+      const u = x / w, a = u * TAU, k = ridge(n, a), lee = Math.sin(a * PEAKS[n].ribs + n * 2) * 0.16; // one flank of a ridge holds less snow than the other
+      const streak = noiseAt(u * 9 + n * 0.3, r * 0.55), rough = noiseAt(u * 24, r * 2.6 + n * 0.2), big = noiseAt(u * 3 + n * 0.41, r * 0.8);
+      const flank = 1 - Math.abs(k - 0.56) * 1.75, cap = ss(0.42, 0.14, r + (streak - 0.5) * 0.34), foot = ss(0.6, 0.86, r + (streak - 0.5) * 0.3);
+      const m = ss(0.5, 0.56, flank * 0.55 + lee + (streak - 0.5) * 0.6 + (rough - 0.5) * 0.34 + (big - 0.5) * 0.5 + 0.17 - cap * 0.9 - foot * 0.9);
+      const s = ss(0.62, 0.2, k) * 0.75, q = ss(0.42, 0.58, rough * 0.6 + streak * 0.4);
+      for (let j = 0; j < 3; j++) { const white = snow[j] + (cool[j] - snow[j]) * s, stone = rockD[j] + (rock[j] - rockD[j]) * q; d[o + j] = white + (stone - white) * m; }
+      d[o + 3] = 255;
+    }
+  }
+  c.putImageData(im, 0, 0);
+}
+/** The mountains as painted meshes, one for each part of the land they stand in. list: [x, z, radius, height, kind, turn] */
+function mountains(ctx, scene, list) {
+  const map = tex(1024, 1024, paintPeaks), mat = paint({ map }, { grain: 0.08, rim: 0.4 }), S = 22, K = 9, parts = new Map();
+  map.wrapS = THREE.RepeatWrapping;
+  for (const [x, z, R, H, kind, turn = 0] of list) {
+    const n = kind % 4, key = `${Math.floor(x / 2400)}|${Math.floor(z / 2400)}`, q = parts.get(key) || { p: [], u: [], i: [], n: [] }; parts.set(key, q);
+    let y0 = Infinity; for (let k = 0; k < 10; k++) y0 = Math.min(y0, ctx.heightAt(x + Math.cos(k * TAU / 10) * R, z + Math.sin(k * TAU / 10) * R)); // stands on the lowest ground round its foot
+    const pos = [], uv = [], idx = [], W = S + 1;
+    for (let k = 0; k <= K; k++) for (let j = 0; j <= S; j++) { // the last ring runs on down into the ground
+      const r = k < K ? Math.pow(k / (K - 1), 1.1) : 1.08, a = (j / S) * TAU, y = k < K ? peakHeight(n, a, r) : -0.12;
+      pos.push(x + Math.cos(a + turn) * r * R, y0 - 8 + y * H, z - Math.sin(a + turn) * r * R); uv.push(j / S, 1 - (n + 0.01 + Math.min(1, r) * 0.98) / 4);
+      if (k < K && j < S) { const A = k * W + j; if (k) idx.push(A, A + W, A + 1); idx.push(A + 1, A + W, A + W + 1); }
+    }
+    const g = shape(pos, idx), base = q.p.length / 3;
+    for (let k = 0; k <= K; k++) for (let j = 0; j < 3; j++) { const a = (k * W) * 3 + j, b = (k * W + S) * 3 + j; g.n[a] = g.n[b] = (g.n[a] + g.n[b]) / 2; } // no crease where the picture meets itself
+    for (let j = 0; j < 3; j++) { let sum = 0; for (let k = 0; k < S; k++) sum += g.n[k * 3 + j]; for (let k = 0; k <= S; k++) g.n[k * 3 + j] = sum / S; } // one normal for the summit
+    for (const [to, from] of [[q.p, pos], [q.u, uv], [q.n, g.n]]) for (const v of from) to.push(v);
+    for (const v of idx) q.i.push(base + v);
+  }
+  for (const q of parts.values()) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(q.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(q.u, 2)); g.setIndex(q.i);
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
+}
+
+/** Spire of blue ice, radius 1 and height 1, with a hood of snow that hangs down in tongues. Returns {ice, snow}. */
+function spireGeo(seed) {
   return (SHAPES[`c${seed}`] ||= (() => {
-    const r = mulberry(seed * 977 + 5), S = 22, K = 8, ph = r() * TAU, ribs = 4 + Math.floor(r() * 3), lx = (r() - 0.5) * 0.3, lz = (r() - 0.5) * 0.3, pos = [], rib = [];
-    for (let k = 0; k <= K; k++) {
-      const t = k / K; // 0 top .. 1 foot, then a skirt that runs into the ground
-      for (let j = 0; j < S; j++) {
-        const a = (j / S) * TAU + t * 0.25, w = 0.5 + 0.5 * Math.cos(a * ribs + ph + Math.sin(a * 2 + ph) * 0.9), out = Math.pow(t, 0.92) * (0.78 + 0.34 * w * Math.min(1, t * 2)) + (r() - 0.5) * 0.07 * t;
-        rib.push(w); pos.push(Math.cos(a) * out + lx * (1 - t), (1 - Math.pow(t, 0.86)) + (k && k < K ? (r() - 0.5) * 0.07 : 0) + 0.05 * w * (k && k < K ? 1 : 0) - (k === K ? 0.06 : 0), -Math.sin(a) * out + lz * (1 - t));
-      }
-    }
-    for (let j = 0; j < S; j++) { const q = (K * S + j) * 3; rib.push(0); pos.push(pos[q] * 1.1, -0.2, pos[q + 2] * 1.1); }
-    const rock = [], snow = [];
-    for (let k = 0; k <= K; k++) for (let j = 0; j < S; j++) {
-      const a = k * S + j, b = k * S + (j + 1) % S, tri = k ? [[a, a + S, b], [b, a + S, b + S]] : [[a, a + S, b + S]];
-      for (const q of tri) {
-        const h = (pos[q[0] * 3 + 1] + pos[q[1] * 3 + 1] + pos[q[2] * 3 + 1]) / 3, w = (rib[q[0]] + rib[q[1]] + rib[q[2]]) / 3;
-        (h < 0.66 - 0.2 * r() && h > 0.10 + 0.1 * r() && w > 0.42 + 0.35 * h ? rock : snow).push(...q);
-      }
-    }
-    return { rock: shape(pos, rock, 0.7), snow: shape(pos, snow, 0.5), top: [lx, lz] };
+    const r = mulberry(seed * 977 + 5), S = 18, K = 6, ph = r() * TAU, ribs = 3 + (seed % 3), lx = (r() - 0.5) * 0.36, lz = (r() - 0.5) * 0.36;
+    const jag = Array.from({ length: K + 1 }, () => Array.from({ length: S }, () => r() - 0.5)), hem = Array.from({ length: S }, (_, j) => 0.36 + 0.2 * Math.sin((j / S) * TAU * ribs + ph) + 0.1 * (r() - 0.5));
+    const at = (j, t, out) => { // t: 0 tip .. 1 foot
+      const a = (j / S) * TAU, k = t * K, i = Math.min(K - 1, k | 0), f = k - i, e = jag[i][j] * (1 - f) + jag[i + 1][j] * f;
+      const q = Math.pow(t, 0.8) * (0.74 + 0.2 * Math.cos(a * ribs + ph) * Math.min(1, t * 2) + 0.16 * e) + out;
+      return [Math.cos(a) * q + lx * (1 - t), 1 - t + out * 0.8, -Math.sin(a) * q + lz * (1 - t)];
+    };
+    const row = (fn) => Array.from({ length: S }, (_, j) => fn(j));
+    return {
+      ice: rings([...Array.from({ length: K + 1 }, (_, k) => row((j) => at(j, Math.max(0.01, k / K), 0))), row((j) => at(j, 1, 0.1).map((v, i) => (i === 1 ? -0.12 : v)))], S, 0.8),
+      snow: rings([[0.004, 0.035], [0.35, 0.04], [0.7, 0.045], [0.94, 0.04], [1, -0.02]].map(([u, out]) => row((j) => at(j, Math.max(0.004, hem[j] * u), out))), S, 0.15),
+    };
   })());
 }
-function crag(B, x, z, R, H, seed, ry = 0) {
-  const g = cragGeo(seed); let y = Infinity; // stands on the lowest ground round its foot
-  for (let k = 0; k < 10; k++) y = Math.min(y, B.heightAt(x + Math.cos(k * TAU / 10) * R * 1.05, z + Math.sin(k * TAU / 10) * R * 1.05));
-  B.at(x, y - 10 - B.heightAt(x, z), z, ry, 1, () => { put(B, g.snow, ['#dbe6fd', '#fffaf2'], [R, H, R]); put(B, g.rock, ROCK, [R, H, R]); });
-}
+const spire = (B, R, H, seed, ice = BERG) => { const g = spireGeo(seed); put(B, g.ice, ice, [R, H, R]); put(B, g.snow, SNOW, [R, H, R]); };
 
 /** Six-sided ice crystal of height 1, radius about 0.2, with a slanted point. */
 const crystalGeo = () => (SHAPES.crystal ||= rings([ring(6, () => [0.004, 1]), ring(6, (j) => [0.17, 0.74 + 0.06 * Math.cos(j * 1.05)]), ring(6, () => [0.2, 0.3]), ring(6, () => [0.15, -0.05])], 6, 0.85));
@@ -237,11 +287,11 @@ function snowman(B, s, hat = 'top', scarf = RED) {
 }
 /** Penguin facing +x, 34 tall at s = 1. */
 function penguin(b, s = 1, scarf = RED) {
-  b.lathe(['#3d4f8c', '#566cab'], [[7 * s, 1.5 * s], [11 * s, 6 * s], [11.6 * s, 13 * s], [9 * s, 21 * s], [8.2 * s, 26 * s], [6.4 * s, 31 * s], [2.8 * s, 34 * s], [0, 34.4 * s]], 0, 0, 0, { seg: 12 });
+  b.lathe(['#3d4f8c', '#566cab'], [[7 * s, 1.5 * s], [11 * s, 6 * s], [11.6 * s, 13 * s], [9 * s, 21 * s], [8.2 * s, 26 * s], [6.4 * s, 31 * s], [2.8 * s, 34 * s], [0, 34.4 * s]], 0, 0, 0, { seg: b.lo ? 9 : 12 });
   b.sph('#fff9f0', 9.4 * s, 3.4 * s, 12 * s, 0, 0.92, 1.12, 0.92); for (const e of [-1, 1]) b.sph('#fff9f0', 4.2 * s, 4.6 * s, 26 * s, e * 2.7 * s, 0.9, 1, 0.9);
   b.cone([ORANGE, '#ffb45e'], 2.4 * s, 5.6 * s, 7.6 * s, 24.6 * s, 0, { rz: -Math.PI / 2, seg: 7 });
-  for (const e of [-1, 1]) { b.sph('#1f2a52', 1.7 * s, 8 * s, 27 * s, e * 2.7 * s); b.sph('#ffffff', 0.6 * s, 9.5 * s, 27.9 * s, e * 2.4 * s); b.sph('#ffb3a6', 1.8 * s, 7.4 * s, 23.4 * s, e * 4.6 * s, 0.6, 0.6, 1); b.sph('#45589a', 7.5 * s, -0.6 * s, 14.5 * s, e * 11 * s, 0.62, 1.15, 0.26, { rx: -e * 0.35 }); b.sph(ORANGE, 3.8 * s, 5 * s, 1.4 * s, e * 5 * s, 1.5, 0.42, 1); }
-  if (scarf) { b.lathe(scarf, [[8.2 * s, 19 * s], [10.4 * s, 20.6 * s], [10.4 * s, 22.4 * s], [8 * s, 24.2 * s]], 0, 0, 0, { seg: 12 }); b.box(scarf, 2.4 * s, 10 * s, 4.4 * s, 10 * s, 11 * s, 4 * s, { rz: 0.1, b: 0 }); }
+  for (const e of [-1, 1]) { b.sph('#1f2a52', 1.7 * s, 8 * s, 27 * s, e * 2.7 * s); if (!b.lo) { b.sph('#ffffff', 0.6 * s, 9.5 * s, 27.9 * s, e * 2.4 * s); b.sph('#ffb3a6', 1.8 * s, 7.4 * s, 23.4 * s, e * 4.6 * s, 0.6, 0.6, 1); } b.sph('#45589a', 7.5 * s, -0.6 * s, 14.5 * s, e * 11 * s, 0.62, 1.15, 0.26, { rx: -e * 0.35 }); b.sph(ORANGE, 3.8 * s, 5 * s, 1.4 * s, e * 5 * s, 1.5, 0.42, 1); }
+  if (scarf) { b.lathe(scarf, [[8.2 * s, 19 * s], [10.4 * s, 20.6 * s], [10.4 * s, 22.4 * s], [8 * s, 24.2 * s]], 0, 0, 0, { seg: b.lo ? 9 : 12 }); b.box(scarf, 2.4 * s, 10 * s, 4.4 * s, 10 * s, 11 * s, 4 * s, { rz: 0.1, b: 0 }); }
 }
 function igloo(B, s) { // rings of snow blocks and an entrance tunnel
   B.hemi('#bccdf0', 50 * s, 0, 0, 0, 1, 0.86, 1);
@@ -262,7 +312,7 @@ function icicles(B, x0, x1, y, z, n, size = 1) { for (let k = 0; k < n; k++) { c
 /** Lit window on a wall facing +z. */
 function pane(B, x, y, z, w, h, shut) {
   B.box('#fff3e0', w + 5, h + 5, 2.4, x, y - 2.5, z); B.box(['#ffb54e', '#ffd98a'], w, h, 2.8, x, y, z + 0.4, { glow: true, b: 0 });
-  B.box('#fff3e0', 1.8, h, 3.6, x, y, z + 0.4, { b: 0 }); B.box('#fff3e0', w, 1.8, 3.6, x, y + h * 0.55, z + 0.4, { b: 0 });
+  if (!B.lo) { B.box('#fff3e0', 1.8, h, 3.6, x, y, z + 0.4, { b: 0 }); B.box('#fff3e0', w, 1.8, 3.6, x, y + h * 0.55, z + 0.4, { b: 0 }); }
   if (shut) for (const e of [-1, 1]) B.box(shut, w * 0.5, h + 4, 2, x + e * (w * 0.78 + 2), y - 2, z);
   B.box(SNOW, w + 8, 3, 6, x, y - 4.6, z + 2, { b: 1.3 });
 }
@@ -275,14 +325,14 @@ function chalet(B, fx, { w = 118, d = 100, h = 58, steep = 0.52, shut = RED, woo
   B.box(STONE, w + 8, 10, d + 8, 0, 0, 0);
   if (lower) B.box(['#efe0d3', '#fff4e6'], w, lower, d, 0, 8, 0);
   B.box(wood, w + (lower ? 4 : 0), h - lower - 8, d + (lower ? 4 : 0), 0, lower + 8, 0);
-  for (let y = lower + 16; y < h - 3; y += 9) B.box(plank, w + (lower ? 5.4 : 1.4), 1.3, d + (lower ? 5.4 : 1.4), 0, y, 0, { b: 0 });
+  if (!B.lo) for (let y = lower + 16; y < h - 3; y += 9) B.box(plank, w + (lower ? 5.4 : 1.4), 1.3, d + (lower ? 5.4 : 1.4), 0, y, 0, { b: 0 });
   put(B, gable(), [wood, WOOD_L], [w + (lower ? 4 : 0), gh, d + (lower ? 4 : 0)], 0, h, 0);
   for (const e of [-1, 1]) { // roof: boards, painted verge, then a thick quilt of snow that overhangs a little
     const at = (l, y) => [e * (l / 2) * Math.cos(pitch), top + y - (l / 2) * Math.sin(pitch)], o = { rz: -e * pitch };
     let [x, y] = at(L, 0); B.box(WOOD_D, L, 5, d + 44, x, y, 0, o);
     [x, y] = at(L, -4); for (const f of [-1, 1]) B.box(shut, L, 8, 3, x, y, f * (d / 2 + 22), o);
     [x, y] = at(L + 5, 5); B.box(SNOW, L + 5, 13, d + 50, x, y, 0, { ...o, b: 5.5 });
-    B.at(e * (w / 2 + over + 1), h - over * steep, 0, Math.PI / 2, 1, () => icicles(B, -d / 2 - 16, d / 2 + 16, 2, 0, 9));
+    B.at(e * (w / 2 + over + 1), h - over * steep, 0, Math.PI / 2, 1, () => B.lo || icicles(B, -d / 2 - 16, d / 2 + 16, 2, 0, 9));
   }
   B.cyl(SNOW, 8, 8, d + 49, 0, top + 9, -(d + 49) / 2, { rx: Math.PI / 2, seg: 12 }); for (const f of [-1, 1]) B.box(shut, 12, 12, 3.4, 0, top - 10, f * (d / 2 + 22), { b: 2 });
   const zf = d / 2 + (lower ? 2 : 0);
@@ -396,49 +446,127 @@ function mug(B, s) {
   for (const [x, z, a] of [[-8, 4, 0.3], [7, 8, 1.2], [4, -9, 0.8]]) B.box('#fff4ee', 12 * s, 11 * s, 12 * s, x * s, 33 * s, z * s, { ry: a, rz: 0.2, b: 3 * s });
 }
 
-/** Ribs of clear ice arching over the road. Feet stand well off the kerb, the underside clears 125. */
-function iceArch(B, R, H, seed) {
-  const r = mulberry(seed), n = 15, S = 7, list = [];
-  for (let k = 0; k <= n; k++) {
-    const t = (k / n) * Math.PI, y = Math.sin(t) * H - 8, z = -Math.cos(t) * R, thick = 14 + 13 * Math.pow(Math.abs(Math.cos(t)), 1.5) + (k % 2) * 4, tw = r();
-    list.push(Array.from({ length: S }, (_, j) => { const a = (j / S) * TAU + tw * 0.6, o = Math.sin(a) * thick * (0.88 + r() * 0.24); return [Math.cos(a) * thick * 1.15, y + Math.sin(t) * o, z - Math.cos(t) * o]; }));
+/** Lake ice cut into an arch: pale rind, blue heart, cracks and strings of bubbles. Runs along v. */
+function paintClearIce(c, w, h) {
+  const r = mulberry(12), wrap = (y, fn) => { for (const dy of [-h, 0, h]) fn(y + dy); };
+  c.fillStyle = '#bfe6fa'; c.fillRect(0, 0, w, h);
+  for (let k = 0; k < 34; k++) { const x = r() * w, q = 30 + r() * 60, y0 = r() * h, a = 0.3 + r() * 0.4, col = k % 2 ? '70,150,224' : '252,255,255'; wrap(y0, (y) => { for (const dx of [-w, 0, w]) { const g = c.createRadialGradient(x + dx, y, 0, x + dx, y, q); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(x + dx - q, y - q, q * 2, q * 2); } }); }
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  for (let k = 0; k < 15; k++) { // grooves where the water ran down
+    const x = ((k + 0.3 + r() * 0.5) / 15) * w, y0 = r() * h, L = h * (0.25 + r() * 0.45), q = 4 + r() * 12, pale = k % 2, sway = (r() - 0.5) * 16;
+    wrap(y0, (y) => { c.strokeStyle = pale ? 'rgba(255,255,255,0.55)' : 'rgba(52,122,204,0.38)'; c.lineWidth = q; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + sway, y + L / 2, x + sway * 0.3, y + L); c.stroke(); });
   }
-  put(B, rings(list, S, 0.8), ['#a5d8f6', '#ffffff']);
-  for (let k = 5; k < 14; k++) { const t = (k / 18) * Math.PI; B.blob(SNOW, 21, 0, Math.sin(t) * (H + 15) - 8, -Math.cos(t) * (R + 13), 0.95, 0.42, 1.5, { seed: k % 4, rough: 0.2, rx: t - Math.PI / 2 }); }
-  for (const e of [-1, 1]) for (let k = 0; k < 5; k++) { const t = 1.02 + k * 0.1, y = Math.sin(t) * (H - 9) - 8; B.cone(['#f4fcff', '#cdeafb'], 3.4, Math.min(12 + r() * 16, y - 127), (r() - 0.5) * 14, y, e * Math.cos(t) * (R - 9), { rx: Math.PI, seg: 6 }); } // a fringe under the crown, above every kart
-  for (const e of [-1, 1]) drift(B, 46, 15, 0, e * R);
+  for (let k = 0; k < 9; k++) { // cracks with a bright edge
+    const P = [[r() * w, r() * h]]; let a = r() * 6.28; for (let j = 0; j < 6; j++) { a += (r() - 0.5) * 1.3; const [x, y] = P[j]; P.push([x + Math.cos(a) * 26, y + Math.sin(a) * 26]); }
+    for (const [o, col, q] of [[1.6, 'rgba(58,118,196,0.55)', 2], [0, 'rgba(255,255,255,0.9)', 2.2]]) wrap(0, (dy) => { c.strokeStyle = col; c.lineWidth = q; c.beginPath(); P.forEach(([x, y]) => c.lineTo(x + o, y + dy + o)); c.stroke(); });
+  }
+  for (let k = 0; k < 60; k++) { const x = r() * w, y = r() * h, q = 1 + r() * 2.6; c.fillStyle = 'rgba(255,255,255,0.6)'; c.beginPath(); c.arc(x, y, q, 0, 7); c.fill(); }
+}
+const clearIce = () => (clearIce.m ||= paint({ map: tex(512, 512, paintClearIce, true), emissive: '#7cc4f4', emissiveIntensity: 0.18 }, { grain: 0.06, rim: 5 }));
+
+/** Arch of clear ice over the road at lap sample i. The feet stand well off the kerb, the underside clears 125. */
+function iceArch(B, scene, f, R, H, seed) {
+  const r = mulberry(seed), n = 26, S = 15, ph = r() * TAU, pos = [], uv = [], idx = [];
+  const thick = (t) => 13 + 19 * Math.pow(Math.abs(Math.cos(t)), 2.2) + 7 * (noiseAt(t * 0.9 + seed * 0.13, 0.3) - 0.5);
+  const at = (t, a, k = 1) => { const q = thick(t) * k, o = Math.sin(a) * q; return [Math.cos(a) * q * 1.15, Math.sin(t) * (H + o) - 8, -Math.cos(t) * (R + o)]; };
+  for (let k = 0; k <= n; k++) for (let j = 0; j <= S; j++) {
+    const t = (k / n) * Math.PI, a = (j / S) * TAU, melt = 1 + 0.1 * Math.sin(a * 4 + ph + t * 1.3) + 0.12 * (noiseAt((j % S) / S * 2 + seed * 0.3, t * 0.8) - 0.5);
+    pos.push(...at(t, a, melt)); uv.push((j / S) * 0.9, (t * R) / 230);
+    if (k < n && j < S) { const A = k * (S + 1) + j, D = A + S + 1; idx.push(A, D, A + 1, A + 1, D, D + 1); }
+  }
+  const s = shape(pos, idx), g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(s.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, clearIce()); m.position.set(f.x, 0, f.z); m.rotation.y = -f.a; m.castShadow = m.receiveShadow = true; scene.add(m);
+  B.at(f.x, 0, f.z, -f.a, 1, () => {
+    // one long bank of snow along the crown, wider here and thinner there
+    const from = 0.72 + r() * 0.2, to = Math.PI - 0.7 - r() * 0.2, rows = [];
+    for (let k = 0; k <= 34; k++) {
+      const u = k / 34, t = from + (to - from) * u, end = Math.sqrt(Math.min(1, u * 5, (1 - u) * 5)), b = noiseAt(t * 1.1 + seed * 0.37, 0.6), reach = 0.3 + end * (0.45 + 0.55 * b), deep = end * (4 + 13 * noiseAt(t * 0.8 + seed * 0.2, 0.1));
+      rows.push([-1, -0.92, -0.55, 0, 0.55, 0.92, 1].map((x, j) => at(t, Math.PI / 2 - x * reach * (1 + 0.24 * (noiseAt(t * 2.3, 0.2 + (x > 0) * 0.4) - 0.5)), (j % 6 ? 1.1 + (deep * [0, 0.45, 0.85, 1, 0.85, 0.45, 0][j]) / thick(t) : 0.96))));
+    }
+    ribbon(B, rows, ['#e3ecff', '#fffdf8']);
+    // icicles in bunches, one long one in each, all above every kart
+    for (const c of [0.95, 1.22, 1.5, 1.92, 2.2]) { const size = 0.5 + r() * 0.7; for (let k = -2; k <= 2; k++) { const t = c + k * 0.035 + (r() - 0.5) * 0.02, [x, y, z] = at(t, -Math.PI / 2, 0.86), L = Math.min(y - 127, (36 - Math.abs(k) * 11 + r() * 8) * size); if (L > 5) B.cone(['#f4fcff', '#b9e2f8'], 1.5 + L * 0.085, L, x + (r() - 0.5) * 13, y, z, { rx: Math.PI, seg: 6 }); } }
+    for (const e of [-1, 1]) { // crystals grown up round each foot, on the sides away from the road
+      for (let k = 0; k < 6; k++) { const a = -1.8 + k * 0.72 + (r() - 0.5) * 0.3, d = 34 + r() * 9, h = 34 + r() * 30 + 30 * Math.cos(a * 0.8), x = Math.sin(a), z = e * Math.cos(a), lean = 0.18 + r() * 0.2; put(B, crystalGeo(), [ICE, ICE_L, ICE_V][k % 3], [h, h, h], x * d, 0, e * R + z * d, { rz: -x * lean, rx: z * lean, ry: r() * 6 }); }
+      drift(B, 62, 11, 0, e * R);
+    }
+  });
+}
+
+/** Skin over rows of points; neighbours in a row run left to right as seen from row to row. Cut into short pieces so they can be culled. */
+function ribbon(B, rows, col) {
+  const K = rows[0].length, idx = [], ao = B.ao;
+  for (let e = 0; e < rows.length - 1; e++) for (let k = 0; k < K - 1; k++) { const A = e * K + k; idx.push(A, A + 1, A + K, A + 1, A + K + 1, A + K); }
+  const { p, n, i, y0, y1 } = shape(rows.flat(2), idx), STEP = 20, per = (K - 1) * 6;
+  B.ao = false;
+  for (let a = 0; a < rows.length - 1; a += STEP) {
+    const b = Math.min(rows.length - 1, a + STEP), [x, , z] = rows[(a + b) >> 1][0], cut = (v) => v.slice(a * K * 3, (b + 1) * K * 3);
+    B._prim({ p: cut(p).map((v, q) => (q % 3 === 0 ? v - x : q % 3 === 2 ? v - z : v)), n: cut(n), i: i.slice(a * per, b * per).map((v) => v - a * K), y0, y1 }, col, x, 0, z, 1, 1, 1);
+  }
+  B.ao = ao;
+}
+
+// ------------------------------------------------------------------ things seen from near and from far
+const CELL = 800;
+/** A builder for things shown by distance; level 0 is the full version, higher ones are simpler. */
+function layer(B, level) { const b = new B.constructor({ chunk: CELL }); b.heightAt = B.heightAt; b.level = level; b.lo = level > 0; return b; }
+/** Adds layers of the same things to the scene, cell by cell: layers[k] shows from from[k] units away, and nothing beyond `gone`. */
+function byDistance(scene, layers, from, gone) {
+  const cells = new Map();
+  layers.forEach((b, level) => {
+    const keys = [...b.buckets.keys()];
+    b.build().children.slice().forEach((m, k) => {
+      const [, i, j] = keys[k].split('|').map(Number), key = `${i}|${j}`;
+      if (!cells.has(key)) {
+        const l = new THREE.LOD(); l.position.set((i + 0.5) * CELL, 0, (j + 0.5) * CELL); cells.set(key, l); scene.add(l);
+        for (const d of gone ? [...from, gone] : from) l.addLevel(new THREE.Group(), d);
+      }
+      const l = cells.get(key); m.position.copy(l.position).negate(); l.levels[level].object.add(m);
+    });
+  });
 }
 
 // ------------------------------------------------------------------ the course
-export function build(ctx, B, anim, scene) {
+export function build(ctx, land, anim, scene) {
+  const B = layer(land, 0); // everything goes in here and is left out when far away; landmarks go in `land` and always show
   const r = mulberry(578439590), half = ctx.half, fx = { smoke: [] };
-  /** Adds a swarm; it is skipped when the sphere (x, y, z, r) it lives in is out of view. */
-  const run = (s, x, y, z, rad) => { s.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), rad); s.mesh.frustumCulled = true; anim.push(s.update); scene.add(s.mesh); };
+  /** Adds a swarm that lives round (x, z); from further away than `seen` it is too small to matter and is left out. */
+  const run = (s, x, z, seen) => { const l = new THREE.LOD(); l.position.set(x, 0, z); s.mesh.position.set(-x, 0, -z); l.addLevel(s.mesh, 0); l.addLevel(new THREE.Group(), seen); anim.push(s.update); scene.add(l); };
   /** Local frame at lap sample i, `lat` from the centreline (+ = driver's right), front (+z) towards the road, turned by `turn`. */
-  const place = (i, lat, turn, s, fn, keep = 0) => {
-    const f = ctx.frame(i, lat); B.at(f.x, 0, f.z, -f.a + (lat > 0 ? Math.PI : 0) + turn, s, fn);
+  const place = (i, lat, turn, s, fn, keep = 0, b = B) => {
+    const f = ctx.frame(i, lat); b.at(f.x, 0, f.z, -f.a + (lat > 0 ? Math.PI : 0) + turn, s, fn);
     if (keep) ctx.reserve(f.x, f.z, keep);
   };
+  const houses = [], firs = []; // drawn at the end, in more detail close by than far away
+  /** Chalet (or draw(b, fx) instead) beside the road, placed like `place`. */
+  const house = (i, lat, turn, s, opts, keep = 125 * s, draw = (b, f) => chalet(b, f, opts)) => { const f = ctx.frame(i, lat); ctx.reserve(f.x, f.z, keep); houses.push([i, lat, turn, s, draw]); };
   /** Copse of firs: a tall one with smaller ones gathered round it. */
   const copse = (x, z, n, s = 1, cols = FIR) => {
     for (let k = 0, d = 0; k < n; k++) {
       const a = k * 2.4 + r() * 0.7; d = k ? (46 + 27 * Math.sqrt(k)) * s : 0;
       const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, q = (k ? 0.5 + r() * 0.42 : 1.12) * s;
       if (!ctx.clear(px, pz, 30 + 40 * q)) continue;
-      B.at(px, 0, pz, 0, 1, () => { fir(B, q, cols[Math.floor(r() * cols.length)], { slim: 0.86 + r() * 0.3 }); if (!B.lo && k % 2) drift(B, 30 * q, 8 * q, 10 * q, 8 * q); });
+      firs.push([px, pz, q, cols[Math.floor(r() * cols.length)], 0.86 + r() * 0.3, k % 2]);
     }
   };
-  const trees = (list, cols) => { for (const [i, lat, n, s = 1] of list) { const f = ctx.frame(i, lat); B.lo = Math.abs(lat) >= 300; copse(f.x, f.z, n, s, cols); } B.lo = false; };
-  const mount = (x, z, R, H, seed, ry) => { crag(B, x, z, R, H, seed, ry); ctx.reserve(x, z, R * 0.92); };
-  const tools = { ctx, B, fx, place, run, scene, r, half };
+  const trees = (list, cols) => { for (const [i, lat, n, s = 1] of list) { const f = ctx.frame(i, lat); copse(f.x, f.z, n, s, cols); } };
+  const tools = { ctx, B, land, place, house, run, scene, r, half };
 
-  B.lo = true;
-  // Frosty Peak itself, in the middle of the lap
-  mount(2290, 830, 560, 460, 1); mount(1900, 640, 400, 270, 2, 1); mount(2650, 1090, 400, 280, 3, 2); mount(2560, 560, 380, 230, 4, 4);
-  { const [lx, lz] = cragGeo(1).top; const x = 2290 + lx * 560, z = 830 + lz * 560; B.at(x, 440 - B.heightAt(x, z), z, -0.5, 1, () => { B.cyl(NAVY, 3, 2.4, 70, 0, 0, 0); B.box(RED, 40, 22, 2.5, 21, 46, 0); }); } // a flag on the summit
-  // the range all round
+  // Frosty Peak itself, in the middle of the lap, then the range all round
+  const peaks = [[2290, 830, 560, 500, 1, 0.4], [1900, 640, 400, 290, 2, 1], [2650, 1090, 400, 300, 3, 2], [2560, 560, 380, 250, 0, 4]], hero = peaks.slice();
+  land.at(2290, 500 - 8 - B.heightAt(2290, 830), 830, -0.5, 1, () => { land.cyl(NAVY, 3, 2.4, 70, 0, -4, 0); land.box(RED, 40, 22, 2.5, 21, 42, 0); }); // a flag on the summit
   [[500, -1900, 620, 380], [1450, -2150, 760, 480], [2450, -2250, 700, 400], [3450, -2050, 720, 470], [4700, -1700, 720, 420], [5700, -800, 700, 430], [6200, 500, 760, 480], [6700, 3300, 800, 500], [5500, 4200, 760, 440], [4200, 4500, 760, 500], [2900, 4350, 700, 400], [1650, 4500, 780, 500], [500, 4350, 640, 380], [-700, 4300, 760, 470], [-2100, 3700, 740, 430], [-2700, 2500, 760, 500], [-2600, 1100, 720, 420], [-2500, -200, 760, 480], [-1500, -1500, 720, 440]]
-    .forEach(([x, z, R, H], k) => { mount(x, z, R, H, k % 6, k * 1.9); mount(x + 520 * Math.cos(k * 2.1), z + 380 * Math.sin(k * 1.3), R * 0.6, H * 0.55, (k + 3) % 6, k); });
+    .forEach(([x, z, R, H], k) => { peaks.push([x, z, R, H * (0.92 + 0.3 * r()), k + (k >> 2), k * 1.9]); peaks.push([x + 520 * Math.cos(k * 2.1), z + 380 * Math.sin(k * 1.3), R * 0.6, H * (0.45 + 0.25 * r()), k + 2, k]); });
+  mountains(ctx, scene, peaks);
+  for (const [x, z, R] of peaks) ctx.reserve(x, z, R * 0.92);
+  // where the inner peaks meet the plain: boulders and drifts against the slope, spruces further out
+  B.lo = true;
+  hero.forEach(([x, z, R], m) => { for (let k = 0; k < 11; k++) {
+    const a = k * 0.571 + m + r() * 0.25, at = (d) => [x + Math.cos(a) * R * d, z + Math.sin(a) * R * d], [px, pz] = at(0.8 + r() * 0.12), q = 1.3 + r() * 1.3;
+    if (ctx.near(px, pz).d > half + 190) B.at(px, 0, pz, k, 1, () => { if (k % 3) { boulder(B, q); drift(B, 46 * q, 12 * q, -8, 22 * q); } else drift(B, 74 * q, 20 * q); });
+    if (k % 3 === 1) { const [tx, tz] = at(1.12); if (ctx.near(tx, tz).d > half + 170) copse(tx, tz, 3 + (k % 2) * 2, 0.95 + r() * 0.3); }
+  } });
   B.lo = false;
 
   village(tools); glacier(tools); woods(tools); skiHill(tools); lake(tools); gorge(tools); iceArches(tools); snowField(tools);
@@ -455,22 +583,27 @@ export function build(ctx, B, anim, scene) {
   ]);
 
   // forest edges far out
-  B.lo = true;
-  for (let t = 0, n = 0; t < 900 && n < 62; t++) {
+  for (let t = 0, n = 0; t < 900 && n < 52; t++) {
     const i = r() * ctx.N, lat = (r() < 0.5 ? -1 : 1) * (half + 420 + r() * 900), f = ctx.frame(i, lat), s = onSki(f.x, f.z);
     if (ctx.dist(f.x, f.z) < 470 || lakeR(f.x, f.z) < 1.3 || (s.u > -0.1 && Math.abs(s.v) < 420) || ctx.reserved.some((q) => (q[0] - f.x) ** 2 + (q[1] - f.z) ** 2 < (q[2] + 90) ** 2)) continue;
-    n++; for (let k = 0; k < 4; k++) { const a = k * 2.4 + t, d = k ? 60 + k * 14 : 0, q = k ? 0.8 + r() * 0.5 : 1.5; B.at(f.x + Math.cos(a) * d, 0, f.z + Math.sin(a) * d, 0, 1, () => fir(B, q, FAR_FIR[n % 2])); }
+    n++; for (let k = 0; k < 4; k++) { const a = k * 2.4 + t, d = k ? 60 + k * 14 : 0; firs.push([f.x + Math.cos(a) * d, f.z + Math.sin(a) * d, k ? 0.8 + r() * 0.5 : 1.5, FAR_FIR[n % 2], 1, 0, true]); }
   }
+  const levels = [0, 1, 2].map((k) => layer(land, k));
+  for (const b of levels) {
+    for (const [x, z, q, cols, slim, snowed, distant] of firs) b.at(x, 0, z, 0, 1, () => { const lo = b.lo; b.lo ||= !!distant; fir(b, q, cols, { slim }); b.lo = lo; if (snowed && !lo) drift(b, 30 * q, 8 * q, 10 * q, 8 * q); });
+    for (const [i, lat, turn, s, draw] of houses) place(i, lat, turn, s, () => draw(b, b.level ? { smoke: [] } : fx), 0, b);
+  }
+  byDistance(scene, levels, [0, 700, 1600]);
+  byDistance(scene, [B], [0], 2100);
   const puffs = fx.smoke.flatMap((p) => Array.from({ length: 6 }, (_, q) => ({ ...p, ph: q / 6 })));
-  run(swarm(proto((b) => { for (const [x, y, q] of [[0, 0, 4.4], [3.2, 2, 3.1], [-3, 2.6, 3]]) b.sph(['#dfe7fb', '#ffffff'], q, x, y, x * 0.5); }), puffs, (it, t, o) => { const u = (t * 0.16 + it.ph) % 1; o.y = it.y + u * 96; o.x = it.x + 8 * Math.sin(u * 5 + it.z) + u * 56; o.ry = it.ph * 9; o.s = (0.8 + u * 2.6) * Math.min(1, (1 - u) * 5); }), ctx.land.x0 + ctx.land.w / 2, 100, ctx.land.z0 + ctx.land.d / 2, 5000);
+  run(swarm(proto((b) => { for (const [x, y, q] of [[0, 0, 4.4], [3.2, 2, 3.1], [-3, 2.6, 3]]) b.sph(['#dfe7fb', '#ffffff'], q, x, y, x * 0.5); }), puffs, (it, t, o) => { const u = (t * 0.16 + it.ph) % 1; o.y = it.y + u * 96; o.x = it.x + 8 * Math.sin(u * 5 + it.z) + u * 56; o.ry = it.ph * 9; o.s = (0.8 + u * 2.6) * Math.min(1, (1 - u) * 5); }), 2000, 1100, 9000);
 }
 
-function village({ B, fx, place, half }) {
-  const cha = (i, lat, turn, s, o) => { B.lo = Math.abs(lat) > 450; place(i, lat, turn, s, () => chalet(B, fx, o), 125 * s); B.lo = false; };
-  place(1150, -350, 0.35, 1, () => church(B, fx), 160);
-  cha(1106, -310, 0.1, 1, {}); cha(1128, -330, -0.1, 1.05, { w: 134, wood: '#9c6246', shut: '#3f7f77' }); cha(1178, -500, 0.1, 1.05, { w: 104, h: 62, shut: NAVY });
-  cha(1106, 310, 0, 1, { w: 126, shut: '#3f7f77' }); cha(1164, 500, -0.1, 1, { wood: '#9c6246' });
-  cha(12, -520, 0, 1.15, { shut: '#3f7f77' }); cha(30, 500, 0, 1.15, {}); cha(10, 520, 0.2, 1.1, { wood: '#9c6246', shut: NAVY });
+function village({ B, place, house, half }) {
+  house(1150, -350, 0.35, 1, null, 160, church);
+  house(1106, -310, 0.1, 1, {}); house(1128, -330, -0.1, 1.05, { w: 134, wood: '#9c6246', shut: '#3f7f77' }); house(1178, -500, 0.1, 1.05, { w: 104, h: 62, shut: NAVY });
+  house(1106, 310, 0, 1, { w: 126, shut: '#3f7f77' }); house(1164, 500, -0.1, 1, { wood: '#9c6246' });
+  house(12, -520, 0, 1.15, { shut: '#3f7f77' }); house(30, 500, 0, 1.15, {}); house(10, 520, 0.2, 1.1, { wood: '#9c6246', shut: NAVY });
   // the square: a tall fir hung with lights, stalls round it
   place(1137, 330, 0, 1, () => {
     fir(B, 1.55, FIR[0]); drift(B, 70, 9);
@@ -485,39 +618,55 @@ function village({ B, fx, place, half }) {
 
 /** First jump: a crevasse in the glacier with floes, icebergs and a penguin colony. */
 function glacier({ ctx, B, run, r, half }) {
-  crevasse({ ctx, B, r, half }, ctx.glide[0]);
-  const floes = [], birds = [], mid = ctx.frame((ctx.glide[0].from + ctx.glide[0].to) / 2, 0);
-  for (let i = 52; i < 142; i += 8) for (const e of [-1, 1]) { const lat = e * (60 + r() * 130), f = ctx.frame(i, lat), s = 0.8 + r() * 0.8, ph = r() * 6; floes.push({ x: f.x, y: -170, z: f.z, ry: r() * 6, s, ph }); if (r() < 0.75) for (let k = 0; k < 1 + (r() * 2 | 0); k++) birds.push({ x: f.x + (k ? 24 : -8) * s, y: -160, z: f.z + (k ? 10 : -6), ry: r() * 6, s: 1.1 + r() * 0.3, ph }); }
-  run(swarm(proto((b) => { b.lathe(['#8ccdf2', '#d8f4ff'], [[30, -6], [44, -2], [47, 4], [43, 7]], 0, 0, 0, { seg: 9, sz: 0.8 }); b.lathe(SNOW, [[43, 6], [42, 10], [30, 13], [0, 14]], 0, 0, 0, { seg: 9, sz: 0.8 }); }), floes, (it, t, o) => { o.y = it.y + Math.sin(t * 0.9 + it.ph) * 2.4; o.rz = Math.sin(t * 0.7 + it.ph) * 0.03; }), mid.x, -170, mid.z, 900);
-  run(swarm(proto((b) => penguin(b, 1)), birds, (it, t, o) => { o.y = it.y + 4 * it.s + Math.sin(t * 0.9 + it.ph) * 2.4 + Math.max(0, Math.sin(t * 3 + it.ph * 9)) * 3; o.rz = Math.sin(t * 2 + it.ph * 5) * 0.06; }), mid.x, -150, mid.z, 900);
-}
-/** Dresses a glide gap as a crevasse: snow brow on the rim, ice curtains down the walls, icebergs along the sides. */
-function crevasse({ ctx, B, r, half }, z) {
-  const W = half + 130, brow = (i, lat, along) => {
-    const f = ctx.frame(i, lat);
-    B.at(f.x, 0, f.z, -f.a + (along ? 0 : Math.PI / 2), 1, () => { drift(B, 42 + r() * 20, 9 + r() * 10, 0, 0, { sx: 1.5 }); });
-  };
-  const curtain = (i, lat) => {
-    const f = ctx.frame(i, lat), n = 3;
-    B.at(f.x, -170, f.z, -f.a, 1, () => { for (let k = 0; k < n; k++) { const h = 50 + r() * 100; B.cone(k % 2 ? ICE_L : ['#6fb9ec', '#e6f9ff'], 11 + r() * 9, h, (k - 1) * 22 + r() * 8, 168, (r() - 0.5) * 12, { rx: Math.PI, seg: 7 }); } });
-  };
-  for (const e of [-1, 1]) for (let i = z.from + 2, last = null; i < z.to; i += 2) {
-    const f = ctx.frame(i, e * W); if ((i - z.from) % 4 === 2) curtain(i, e * (W - 4));
-    if (!last || Math.hypot(f.x - last.x, f.z - last.z) > 92) { brow(i, e * (W + 16 + r() * 10), true); last = f; }
+  const gap = ctx.glide[0], mid = ctx.frame((gap.from + gap.to) / 2, 0), floes = [], birds = [];
+  crevasse({ ctx, B, r, half }, gap);
+  for (let i = 52; i < 142; i += 9) for (const e of [-1, 1]) {
+    const f = ctx.frame(i, e * (38 + r() * 62)), s = 0.65 + r() * 0.6, ph = r() * 6; floes.push({ x: f.x, y: -170, z: f.z, ry: r() * 6, s, ph });
+    if (r() < 0.6) birds.push({ x: f.x - 8 * s, y: -160, z: f.z - 6, ry: r() * 6, s: 1.1 + r() * 0.3, ph, afloat: 1 });
+    if (i % 27 === 25) for (let k = 0; k < 3; k++) { const q = ctx.frame(i + k * 1.7 + r(), e * (half + 74 + r() * 22)); birds.push({ x: q.x, y: -161, z: q.z, ry: r() * 6, s: 1.05 + r() * 0.3, ph: r() * 6, afloat: 0 }); } // little groups on the ice shelf
   }
-  for (let lat = -W + 20; lat < W; lat += 44) { curtain(z.to - 0.5, lat); if (Math.abs(lat) > half + 30) brow(z.to + 1, lat, false); }
-  const shelf = (i, lat) => { const f = ctx.frame(i, lat); B.at(f.x, -171, f.z, r() * 6, 1, () => drift(B, 40 + r() * 26, 16 + r() * 16, 0, 0, { sx: 1.3, col: ['#a5dcf8', '#fbfeff'] })); }; // ice piled up at the waterline
-  for (let i = z.from + 3; i < z.to; i += 6) for (const e of [-1, 1]) shelf(i, e * (W - 6));
-  for (let lat = -W + 30; lat < W; lat += 78) shelf(z.to - 0.5, lat);
-  for (let i = z.from + 12, k = 0; i < z.to - 6; i += 15, k++) { // icebergs under both walls, clear of the flying line
-    const f = ctx.frame(i, (k % 2 ? 1 : -1) * (W - 58 - r() * 14)), g = cragGeo(k % 6), R = 62 + r() * 22, H = 95 + r() * 60;
-    B.at(f.x, -176, f.z, r() * 6, 1, () => { put(B, g.snow, ['#a9dcf7', '#ffffff'], [R, H, R]); put(B, g.rock, ICE, [R, H, R]); });
+  run(swarm(proto((b) => { b.lathe(['#8ccdf2', '#d8f4ff'], [[30, -6], [44, -2], [47, 4], [43, 7]], 0, 0, 0, { seg: 9, sz: 0.8 }); b.lathe(SNOW, [[43, 6], [42, 10], [30, 13], [0, 14]], 0, 0, 0, { seg: 9, sz: 0.8 }); }), floes, (it, t, o) => { o.y = it.y + Math.sin(t * 0.9 + it.ph) * 2.4; o.rz = Math.sin(t * 0.7 + it.ph) * 0.03; }), mid.x, mid.z, 1500);
+  run(swarm(proto((b) => { b.lo = true; penguin(b, 1); }), birds, (it, t, o) => { o.y = it.y + 4 * it.s + it.afloat * Math.sin(t * 0.9 + it.ph) * 2.4 + Math.max(0, Math.sin(t * 3 + it.ph * 9)) * 3; o.rz = Math.sin(t * 2 + it.ph * 5) * 0.06; }), mid.x, mid.z, 1250);
+}
+/** The rim of a glide gap as evenly spaced points: {x, z, nx, nz (pointing into the gap), s: distance along it, free: 0 where the road crosses .. 1}. */
+function gapRim(ctx, gap, step = 24) {
+  let raw = holePoly(ctx, gap, ctx.half + 130), area = 0, len = 0;
+  raw.forEach((p, e) => { const q = raw[(e + 1) % raw.length]; area += p[0] * q[1] - q[0] * p[1]; len += Math.hypot(q[0] - p[0], q[1] - p[1]); });
+  if (area < 0) raw = raw.reverse();
+  const n = Math.round(len / step), P = []; let s = 0;
+  raw.forEach((p, e) => { const q = raw[(e + 1) % raw.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); while (P.length < n && (P.length * len) / n < s + L) { const u = ((P.length * len) / n - s) / L; P.push([p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]); } s += L; });
+  return P.map(([x, z], e) => { const a = P[(e + n - 1) % n], b = P[(e + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1; return { x, z, nx: -dz / L, nz: dx / L, s: (e * len) / n, free: ss(ctx.half + 32, ctx.half + 80, ctx.near(x, z).d) }; });
+}
+/** Dresses a glide gap as a crevasse: a lip of snow all round the rim, icicles under it, an ice shelf at the waterline, icebergs. */
+function crevasse({ ctx, B, r, half }, gap) {
+  const rim = gapRim(ctx, gap), q0 = gap.from * 0.013, len = rim[rim.length - 1].s, wave = (s, size, k) => noiseAt(s / size + q0, k);
+  /** Skin that follows the rim; prof(point) lists [distance into the gap, height] from the land side to the water side. */
+  const follow = (prof, col) => { const rows = rim.map((p) => prof(p).map(([d, y]) => [p.x + p.nx * d, y, p.z + p.nz * d])); ribbon(B, [...rows, rows[0]], col); };
+  // the lip swells and thins out as the wind left it, with a few big drifts; where it is thin the bare ice shows to the top
+  const drifts = Array.from({ length: 6 }, (_, k) => [((k + r() * 0.8) / 6) * len, 45 + r() * 60, 9 + r() * 13]);
+  for (const p of rim) {
+    const full = 0.1 + 0.9 * ss(0.36, 0.6, wave(p.s, 620, 0.2)), heap = drifts.reduce((h, [s, w, top]) => h + top * Math.exp(-(((p.s - s) / w) ** 2)), 0);
+    p.h = 0.3 + p.free * (full * (4 + 13 * wave(p.s, 230, 0.5)) + heap); p.out = (1 - p.free) * (22 + 8 * wave(p.s, 90, 0.8)) + p.free * (5 + full * (5 + 17 * wave(p.s, 160, 0.9)) + heap * 0.35); p.back = 10 + p.free * (26 + full * 34 + heap * 2.4);
+  }
+  follow(({ h, out, back }) => [[-back, -1.5], [-back * 0.6, h * 0.4], [-back * 0.28, h * 0.84], [out * 0.25, h], [out * 0.72, h * 0.72], [out, -2.5], [out * 0.82, -10], [-4, -10]], ['#e0eaff', '#fffdf8']);
+  for (let s = 0; s < len; s += 7 + r() * 13) { // icicles in bunches, long in the middle of a bunch
+    const p = rim[Math.round((s / len) * (rim.length - 1))], c = ss(0.4, 0.72, wave(s, 150, 0.35)), L = 10 + r() * 20 + c * (0.35 + r()) * 78, d = p.out * 0.64, R = Math.min(p.out * 0.24, 2 + L * 0.06), k = (r() - 0.5) * 20;
+    if (c > 0.02) B.at(p.x + p.nx * d - p.nz * k, -5, p.z + p.nz * d + p.nx * k, r() * 6, 1, () => B.cone(r() < 0.5 ? ['#f4faff', '#a4d8f7'] : ['#eaf5ff', '#d2effd'], R, L, 0, 0, 0, { rx: Math.PI, seg: 7 }));
+  }
+  // shelf of ice frozen to the foot of the walls, with a line of foam along it
+  for (const p of rim) p.w = 80 + 24 * wave(p.s, 210, 0.15) + 7 * Math.sin(p.s * 0.05);
+  follow(({ w, s }) => { const y = 5 * wave(s, 130, 0.6); return [[-18, -146], [10, -153 + y], [w * 0.5, -158 + y], [w - 12, -161 + y * 0.5], [w - 4, -164]]; }, SNOW);
+  follow(({ w }) => [[w - 6, -162.5], [w, -165], [w + 2, -168.5], [w + 1, -176]], ['#7cc3ef', '#e4f8ff']);
+  follow(({ w, s }) => [[w - 2, -169.1], [w + 7 + 5 * wave(s, 60, 0.4), -169.1]], '#f4fcff');
+  for (let i = gap.from + 12, k = 0; i < gap.to - 6; i += 15, k++) { // icebergs caught in the shelf, clear of the flying line
+    const f = ctx.frame(i, (k % 2 ? 1 : -1) * (half + 62 + r() * 12)), R = 56 + r() * 20, H = 80 + r() * 70;
+    B.at(f.x, -176, f.z, r() * 6, 1, () => spire(B, R, H, k));
   }
 }
 
 /** Woodcutter's clearing on the outside of the first bend, then the frozen falls where the road turns downhill. */
-function woods({ B, fx, place, half }) {
-  place(212, -345, 0.25, 1.15, () => chalet(B, fx, { w: 112, d: 96, h: 40, steep: 0.72, balcony: false, shut: '#3f7f77', wood: '#a5673f' }), 150);
+function woods({ B, place, house, half }) {
+  house(212, -345, 0.25, 1.15, { w: 112, d: 96, h: 40, steep: 0.72, balcony: false, shut: '#3f7f77', wood: '#a5673f' }, 150);
   place(201, -262, 0.15, 1.1, () => logPile(B, 1, 4), 70); place(224, -262, -0.2, 1, () => logPile(B, 1, 3), 60);
   place(206, -222, 0.6, 1, () => sledge(B, 1), 30); place(218, -226, -0.3, 1, () => snowman(B, 0.72, 'bucket', ORANGE), 40);
   place(212, -238, 0, 1, () => { B.cyl(BARK, 13, 11, 16, 0, 0, 0); B.cyl(WOOD_L, 9.6, 9.6, 1.6, 0, 15, 0); B.cyl(WOOD, 1.5, 1.5, 28, 0, 16, 0, { rz: -0.7, seg: 6 }); B.box(STEEL, 9, 6, 2, 3, 15, 0); drift(B, 20, 7, -8, 6); });
@@ -529,7 +678,7 @@ function woods({ B, fx, place, half }) {
 }
 
 /** Lift hut at the foot, chairs climbing the hill, a slalom run beside it. */
-function skiHill({ ctx, B, fx, place, run, scene }) {
+function skiHill({ ctx, B, place, house, run, scene }) {
   const dx = SKI.x1 - SKI.x0, dz = SKI.z1 - SKI.z0, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, ry = -Math.atan2(uz, ux);
   const pt = (u, v) => [SKI.x0 + dx * u - uz * v, SKI.z0 + dz * u + ux * v], V = -110; // V: the lift line, left of the run
   const cable = (u) => { const [x, z] = pt(u, V); return ctx.heightAt(x, z) + 74; };
@@ -544,7 +693,7 @@ function skiHill({ ctx, B, fx, place, run, scene }) {
       B._prim(CABLE(), NAVY, (ax + bx) / 2, (ya + y) / 2, (az + bz) / 2, Math.hypot(D, y - ya), 1, 1, { ry, rz: a });
     }
   });
-  const hill = [(SKI.x0 + SKI.x1) / 2, 200, (SKI.z0 + SKI.z1) / 2, 820], chairs = []; for (let k = 0; k < 9; k++) for (const e of [-1, 1]) chairs.push({ x: 0, y: 0, z: 0, ph: k / 9 + (e > 0 ? 0.05 : 0), e });
+  const hill = [(SKI.x0 + SKI.x1) / 2, (SKI.z0 + SKI.z1) / 2, 2700], chairs = []; for (let k = 0; k < 9; k++) for (const e of [-1, 1]) chairs.push({ x: 0, y: 0, z: 0, ph: k / 9 + (e > 0 ? 0.05 : 0), e });
   const line = (u) => { let k = 1; while (k < P.length - 1 && P[k] < u) k++; const q = (u - P[k - 1]) / (P[k] - P[k - 1]); return cable(P[k - 1]) * (1 - q) + cable(P[k]) * q; };
   run(swarm(proto((b) => {
     b.cyl(NAVY, 0.9, 0.9, 30, 0, -30, 0, { seg: 5 }); b.box(RED, 13, 3, 34, 0, -34, 0); b.box(RED, 3, 15, 34, 6, -33, 0); b.box(NAVY, 2, 3, 38, -1, -30, 0, { b: 0 }); b.box(SNOW, 5, 3, 34, 6, -19, 0, { b: 1.2 }); for (const z of [-16, 16]) b.box(NAVY, 13, 2, 2, 0, -25, z, { b: 0 });
@@ -559,7 +708,7 @@ function skiHill({ ctx, B, fx, place, run, scene }) {
   }), ...hill);
   scene.add(piste(ctx, pt, weave));
   // lodge by the road, with skis planted in the snow outside
-  place(452, -345, 0.3, 1.2, () => chalet(B, fx, { w: 140, h: 62, wood: '#9c6246' }), 165);
+  house(452, -345, 0.3, 1.2, { w: 140, h: 62, wood: '#9c6246' }, 165);
   place(441, -250, 0, 1, () => { [RED, '#2f6fc4', ORANGE, '#3f7f77', RED].forEach((c, k) => { for (const e of [-3, 3]) { B.box(c, 4.4, 50, 1.8, k * 19 + e, -4, 0, { rz: e * 0.012, rx: -0.12 }); B.sph(c, 2.3, k * 19 + e * 1.1, 46, -6, 1, 1.4, 0.5); } }); B.box(WOOD_D, 100, 4, 4, 38, 24, -5); for (const x of [-10, 86]) B.box(WOOD_D, 5, 28, 5, x, 0, -5); drift(B, 34, 8, 14, 2); drift(B, 30, 7, 64, 3); }, 60);
   for (const i of [436, 466]) place(i, -(ctx.half + 62), -Math.PI / 2, 1, () => lantern(B));
   place(478, -238, 0.4, 1, () => snowman(B, 0.9, 'bobble', '#2f6fc4'), 40);
@@ -579,29 +728,29 @@ function piste(ctx, pt, weave) {
 }
 
 /** Frozen lake with a skating rink by the south shore, a cocoa hut and an ice fisher. */
-function lake({ B, fx, place, run, scene, half }) {
+function lake({ B, land, place, house, run, scene, half }) {
   const S = 72, edge = (a) => 1 + 0.05 * Math.sin(a * 3 + 1) + 0.035 * Math.sin(a * 7), P = (a, k) => [LAKE.x + Math.cos(a) * LAKE.rx * edge(a) * k, LAKE.z + Math.sin(a) * LAKE.rz * edge(a) * k];
   const sheet = new THREE.Shape(Array.from({ length: S }, (_, j) => { const [x, z] = P((j / S) * TAU, 1); return new THREE.Vector2(x, -z); }));
   const g = new THREE.ShapeGeometry(sheet).rotateX(-Math.PI / 2), U = g.attributes.uv, Q = g.attributes.position; for (let i = 0; i < U.count; i++) U.setXY(i, (Q.getX(i) - LAKE.x) / (LAKE.rx * 2.2) + 0.5, 0.5 - (Q.getZ(i) - LAKE.z) / (LAKE.rz * 2.2));
   const rink = { x: 3260, z: 2440, a: 186, b: 112 };
   const ice = new THREE.Mesh(g, paint({ map: tex(1024, 1024, (c, w, h) => paintIce(c, w, h, rink)) }, { grain: 0.05, rim: 0 })); ice.position.y = 0.7; ice.receiveShadow = true; scene.add(ice);
-  const ao = B.ao; B.ao = false;
   const bank = [[0.985, 0.4], [1.0, 6], [1.03, 9], [1.08, 6], [1.16, -0.6]].map(([k, y]) => Array.from({ length: S }, (_, j) => { const a = -(j / S) * TAU, [x, z] = P(a, k); return [x, y * (0.8 + 0.5 * Math.sin(a * 11) * Math.sin(a * 5)), z]; }));
-  put(B, rings(bank, S), DRIFT); B.ao = ao;
+  land.ao = false; put(land, rings(bank, S), DRIFT); land.ao = true;
   // rink: posts, strings of bulbs, skaters
+  B.lo = true;
   const n = 12, post = (k) => { const a = (k / n) * TAU; return [rink.x + Math.cos(a) * rink.a, 58, rink.z + Math.sin(a) * rink.b]; };
   for (let k = 0; k < n; k++) { const p = post(k); B.at(p[0], 0, p[2], 0, 1, () => { B.box(WOOD_D, 4.6, 60, 4.6, 0, 0, 0); B.box(SNOW, 7, 4, 7, 0, 60, 0, { b: 1.6 }); drift(B, 17, 7); }); bulbs(B, p, post(k + 1), 9, 9); }
+  B.lo = false;
   const skaters = Array.from({ length: 9 }, (_, k) => ({ x: 0, y: 1, z: 0, ph: (k / 9) * TAU + (k % 3) * 0.2, k: 0.45 + (k % 3) * 0.17, s: 1.15 + (k % 2) * 0.2, sp: 0.42 - (k % 3) * 0.06 }));
-  for (const [e, col] of [[0, RED], [1, ORANGE], [2, '#3f7f77']]) run(swarm(proto((b) => penguin(b, 1, col)), skaters.filter((_, k) => k % 3 === e), (it, t, o) => {
+  for (const [e, col] of [[0, RED], [1, ORANGE], [2, '#3f7f77']]) run(swarm(proto((b) => { b.lo = true; penguin(b, 1, col); }), skaters.filter((_, k) => k % 3 === e), (it, t, o) => {
     const a = it.ph + t * it.sp; o.x = rink.x + Math.cos(a) * rink.a * it.k; o.z = rink.z + Math.sin(a) * rink.b * it.k; o.ry = -Math.atan2(Math.cos(a) * rink.b, -Math.sin(a) * rink.a) + 0.35 * Math.sin(t * 2.6 + it.ph); o.rx = 0.14 + 0.1 * Math.sin(t * 2.6 + it.ph); o.rz = -0.12;
-  }), rink.x, 20, rink.z, 240);
-  // cocoa hut on the shore
-  place(597, 262, 0, 1, () => {
-    chalet(B, fx, { w: 96, d: 74, h: 44, steep: 0.62, balcony: false, shut: RED });
-    B.at(0, 70, 20, 0, 1, () => mug(B, 1)); B.at(-76, 0, 30, 0.4, 1, () => sledge(B, 1, '#2f6fc4'));
-  }, 120);
-  for (const i of [584, 610, 624]) place(i, half + 60, -Math.PI / 2, 1, () => lantern(B));
-  place(606, half + 82, 0.4, 1, () => snowman(B, 0.8, 'top')); place(589, half + 88, 2, 1, () => penguin(B, 1.3, ORANGE)); place(591, half + 78, 0.4, 1, () => penguin(B, 1.15, RED));
+  }), rink.x, rink.z, 2000);
+  // cocoa hut on the shore: sledge on one side, customers on the other
+  house(597, 262, 0, 1, { w: 96, d: 74, h: 44, steep: 0.62, balcony: false, shut: RED }, 120);
+  place(597, 262, 0, 1, () => { B.at(0, 70, 20, 0, 1, () => mug(B, 1)); });
+  place(605.5, half + 66, 1.2, 1, () => { sledge(B, 1, '#2f6fc4'); });
+  for (const i of [574, 612, 626]) place(i, half + 60, -Math.PI / 2, 1, () => lantern(B));
+  place(616, half + 88, 0.4, 1, () => snowman(B, 0.8, 'top')); place(586, half + 90, -0.4, 1, () => penguin(B, 1.3, ORANGE)); place(583.4, half + 96, -0.3, 1, () => penguin(B, 1.15, RED)); place(580.5, half + 88, 0.1, 1, () => penguin(B, 0.9, '#3f7f77'));
   // the fisher and his little hut
   B.at(3640, 0, 2380, -0.7, 1, () => { B.box(WOOD, 46, 44, 40, 0, 2, 0); B.box(WOOD_D, 16, 30, 2, 0, 2, 20.5); put(B, gable(), WOOD_L, [46, 18, 40], 0, 46, 0); for (const e of [-1, 1]) { B.box(RED, 34, 3, 50, e * 13, 57, 0, { rz: -e * 0.66 }); B.box(SNOW, 36, 8, 54, e * 14, 59, 0, { rz: -e * 0.66, b: 3.4 }); } B.cyl('#2f69b4', 10, 10, 1.2, 50, 0.6, 30); B.tor(SNOW, 11, 3, 50, 1.4, 30, { rx: Math.PI / 2 }); B.at(76, 1, 30, Math.PI, 1.2, () => { penguin(B, 1, '#3f7f77'); B.cyl(WOOD_L, 0.8, 0.5, 30, 6, 14, 7, { rz: -1.0, seg: 5 }); }); });
 }
@@ -618,23 +767,24 @@ function paintIce(c, w, h, rink) {
 }
 
 /** Second jump: the gorge at the foot of Frosty Peak. */
-function gorge({ ctx, B, r, half }) { crevasse({ ctx, B, r, half }, ctx.glide[1]); }
+function gorge(T) { crevasse(T, T.ctx.glide[1]); }
 
 /** Ice canyon after the landing: three clear arches with walls of ice between them. */
-function iceArches({ ctx, B, r, half }) {
-  for (const [k, i] of [826, 846, 884].entries()) { const f = ctx.frame(i, 0); B.at(f.x, 0, f.z, -f.a, 1, () => iceArch(B, half + 72, 206, 5 + k)); }
+function iceArches({ ctx, B, land, r, half, scene }) {
+  for (const [k, i] of [826, 846, 884].entries()) iceArch(B, scene, ctx.frame(i, 0), half + 74, 206, 5 + k);
   for (let i = 834, k = 0; i < 902; i += 9, k++) for (const e of [-1, 1]) {
     if ([846, 884].some((q) => Math.abs(q - i) < 4)) continue;
-    const R = 74 + r() * 46, f = ctx.frame(i + e * 2, e * (half + 78 + R)), g = cragGeo((k * 2 + (e > 0 ? 1 : 0)) % 6), H = 95 + r() * 85;
+    const R = 74 + r() * 46, f = ctx.frame(i + e * 2, e * (half + 78 + R)), H = 95 + r() * 85;
     if (ctx.near(f.x, f.z).d < half + 66 + R) continue;
-    B.at(f.x, -4, f.z, r() * 6, 1, () => { put(B, g.snow, ['#b9e2fa', '#ffffff'], [R, H, R]); put(B, g.rock, ['#4c9de2', '#a8e2fb'], [R, H, R]); }); ctx.reserve(f.x, f.z, R);
+    land.at(f.x, -4, f.z, r() * 6, 1, () => spire(land, R, H, (k * 2 + (e > 0 ? 1 : 0)) % 6)); ctx.reserve(f.x, f.z, R);
   }
-  for (const [i, lat, s, n] of [[816, 215, 0.9, 6], [818, -225, 1.1, 7], [838, -205, 0.6, 5], [855, 206, 0.8, 6], [869, -212, 0.9, 6], [893, 214, 1, 7], [900, -224, 0.8, 5]]) { const f = ctx.frame(i, lat); B.at(f.x, 0, f.z, i, s, () => crystals(B, 1, n)); }
+  // crystals, none of them in front of the arrow boards
+  for (const [i, lat, s, n] of [[816, 215, 0.9, 6], [818, -225, 1.1, 7], [838, -205, 0.6, 5], [871, 214, 0.8, 6], [869, -212, 0.9, 6], [893, 214, 1, 7], [917, -224, 0.8, 5]]) { const f = ctx.frame(i, lat); B.at(f.x, 0, f.z, i, s, () => crystals(B, 1, n)); }
 }
 
 /** Snowman field: a giant one, his family, igloos and a sledging hill. */
-function snowField({ ctx, B, place, run }) {
-  place(966, -335, -0.5, 2, () => snowman(B, 1), 120);
+function snowField({ ctx, B, land, place, run }) {
+  place(966, -335, -0.5, 2, () => snowman(land, 1), 120, land);
   place(957, -236, 0.1, 1, () => snowman(B, 0.8, 'bobble', '#3f7f77'), 40); place(950, -250, -0.2, 1, () => snowman(B, 0.6, 'bucket', ORANGE), 30); place(977, -240, 0.4, 1, () => snowman(B, 0.7, 'bobble', RED), 34);
   // one still being built
   place(1003, -250, 0.3, 1, () => { B.sph(SNOW, 26, 0, 22, 0); B.sph(SNOW, 17, 62, 15, 16); drift(B, 40, 9); drift(B, 24, 6, 66, 16); B.at(90, 0, 18, Math.PI, 1, () => penguin(B, 1.2, RED)); B.at(-38, 0, 20, -0.5, 1, () => penguin(B, 1.05, '#3f7f77')); }, 90);
@@ -643,7 +793,15 @@ function snowField({ ctx, B, place, run }) {
   // sledging hill
   const f = ctx.frame(1046, -470), R = 270, H = 120, y = (d) => H * 0.5 * (1 + Math.cos(Math.PI * Math.min(1, d / R)));
   const base = ctx.heightAt(f.x, f.z), a0 = f.a + Math.PI / 2; ctx.reserve(f.x, f.z, R - 40);
-  B.at(f.x, 0, f.z, 0, 1, () => { const ao = B.ao; B.ao = false; B.lathe(['#e9f0ff', '#fffdf8'], Array.from({ length: 13 }, (_, k) => { const d = R * (1 - k / 12); return [d, y(d) - (k ? 0 : 5)]; }), 0, 0, 0, { seg: 36 }); B.ao = ao; });
-  const riders = [[0, -0.75], [0.31, 0.15], [0.55, 0.8], [0.78, -0.3]].map(([ph, a]) => ({ x: 0, y: 0, z: 0, ph, a: a0 + a, s: 1.3 }));
-  run(swarm(proto((b) => { sledge(b, 1); b.at(-4, 13, 0, 0, 0.9, () => penguin(b, 1, '#ffcf6b')); }), riders, (it, t, o) => { const u = (t * 0.13 + it.ph) % 1, d = 14 + (R - 20) * u * u, d2 = d + 4; o.x = f.x + Math.cos(it.a) * d; o.z = f.z + Math.sin(it.a) * d; o.y = base + y(d) + 1; o.ry = -it.a; o.rz = Math.atan2(y(d2) - y(d), 4); o.s = it.s * Math.min(1, (1 - u) * 8, u * 12); }), f.x, base + 60, f.z, 340);
+  land.at(f.x, 0, f.z, 0, 1, () => { land.ao = false; land.lathe(['#e9f0ff', '#fffdf8'], Array.from({ length: 13 }, (_, k) => { const d = R * (1 - k / 12); return [d, y(d) - (k ? 0 : 5)]; }), 0, 0, 0, { seg: 36 }); land.ao = true; });
+  // round start hut on the summit and a powder bank at the foot of each track: the sledges come and go out of sight
+  const lanes = [-0.62, 0.06, 0.72], run2 = R - 62;
+  land.at(f.x, y(0) - 8, f.z, 0, 1, () => {
+    land.lathe(WOOD, [[50, 0], [50, 72]], 0, 0, 0, { seg: 18 }); land.lathe(WOOD_D, [[52, 0], [52, 9]], 0, 0, 0, { seg: 18 }); land.lathe([RED, '#ea6a58'], [[62, 70], [58, 74], [0, 112]], 0, 0, 0, { seg: 18 }); land.lathe(SNOW, [[61, 74], [58, 81], [30, 103], [8, 116], [0, 117]], 0, 0, 0, { seg: 18 });
+    land.cyl(NAVY, 1.6, 1.3, 34, 0, 112, 0); land.box('#ffcf6b', 22, 13, 1.6, 11, 131, 0);
+    for (const a of lanes) land.at(0, 0, 0, -(a0 + a), 1, () => { land.box(WOOD_L, 5, 72, 52, 49, 0, 0); land.box('#33284a', 5.4, 67, 42, 49.4, 0, 0, { b: 0 }); });
+  });
+  for (const a of lanes) B.at(f.x + Math.cos(a0 + a) * (run2 + 14), 0, f.z + Math.sin(a0 + a) * (run2 + 14), -(a0 + a), 1, () => { drift(B, 60, 62, 0, 0, { sx: 0.8 }); drift(B, 36, 26, 6, 44); drift(B, 32, 20, 4, -46); });
+  const riders = lanes.flatMap((a, k) => [0, 0.5].map((ph) => ({ x: 0, y: 0, z: 0, ph: ph + k / 6, a: a0 + a, s: 1.3 })));
+  run(swarm(proto((b) => { sledge(b, 1); b.at(-4, 13, 0, 0, 0.9, () => penguin(b, 1, '#ffcf6b')); }), riders, (it, t, o) => { const u = (t * 0.13 + it.ph) % 1, d = 6 + run2 * (0.55 * u + 0.45 * u * u), d2 = d + 4; o.x = f.x + Math.cos(it.a) * d; o.z = f.z + Math.sin(it.a) * d; o.y = base + y(d) + 1; o.ry = -it.a; o.rz = Math.atan2(y(d2) - y(d), 4); }), f.x, f.z, 2600);
 }

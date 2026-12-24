@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { LEAF, SIGN_FONT, tex, paint, proto, swarm, mulberry, glowMat } from '../kit.js';
 import { ribbonGeo } from '../base.js';
 import { waterMaterial } from '../shade.js';
+import { holePoly } from '../zones.js';
 
 const TAU = Math.PI * 2;
 const WARM = '#ffd27a',
@@ -42,13 +43,13 @@ export const look = {
   shade: '#8478c8',
   rim: '#ffb9dd',
   rimK: 0.35,
-  ground: { a: '#322d68', b: '#383272', c: '#2c285e', detail: 'pave', tile: 300, k: 0.35 },
+  ground: { a: '#322d68', b: '#383272', c: '#2c285e', detail: 'pave', tile: 300, k: 0.7 },
   verge: null,
   water: { deep: '#27347f', light: '#4079b2', foam: '#c4e2ff' },
   pit: { top: '#6a5fae', mid: '#4b3f8c', low: '#3a4a94' },
   bank: '#383168',
   bankTop: '#5a4f98',
-  clouds: { n: 11, lit: '#d489b4', under: '#5a418f', y: [0.05, 0.3], hazeK: 0.15 },
+  clouds: { n: 9, lit: '#a582c8', under: '#7a56a6', y: [0.05, 0.24], hazeK: 0.3 },
   horizon: [
     {
       R: 5600,
@@ -982,6 +983,7 @@ function rod(B, col, t, [x0, y0, z0], [x1, y1, z1], o) {
 }
 
 // ------------------------------------------------------------------ working tools for one build
+const NEAR = 900; // size of the squares in which small things come and go
 function tools(ctx, B, scene, anim) {
   const Q = facades(B),
     G = new B.constructor({ chunk: 2300, ao: false }),
@@ -992,6 +994,14 @@ function tools(ctx, B, scene, anim) {
     v = new THREE.Vector3();
   G.M = B.M;
   G.lo = true; // the glow builder follows the main builder's local frame
+  /** What fn draws is small: it is left out when it is far away. */
+  const near = new B.constructor({ chunk: NEAR });
+  const small = (fn) => {
+    const keep = [B, G].map((b) => [b.buckets, b.chunk]);
+    for (const b of [B, G]) [b.buckets, b.chunk] = [near.buckets, NEAR];
+    fn();
+    [B, G].forEach((b, k) => ([b.buckets, b.chunk] = keep[k]));
+  };
   /** soft bloom round a lamp */
   const halo = (hex, size, x, y, z, a = 0.5) => {
     v.set(x, y, z).applyMatrix4(B.M);
@@ -1075,6 +1085,24 @@ function tools(ctx, B, scene, anim) {
   };
   const finish = () => {
     scene.add(G.build(), Q.build());
+    // small things: each square hides its own beyond 1800
+    const cells = new Map(),
+      keys = [...near.buckets.keys()];
+    near.build().children.slice().forEach((m, k) => {
+      const [, i, j] = keys[k].split('|').map(Number),
+        key = `${i}|${j}`;
+      if (!cells.has(key)) {
+        const l = new THREE.LOD();
+        l.position.set((i + 0.5) * NEAR, 0, (j + 0.5) * NEAR);
+        l.addLevel(new THREE.Group(), 0);
+        l.addLevel(new THREE.Group(), 1800);
+        cells.set(key, l);
+        scene.add(l);
+      }
+      const l = cells.get(key);
+      m.position.copy(l.position).negate();
+      l.levels[0].object.add(m);
+    });
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.Float32BufferAttribute(pools.p, 3));
     pg.setAttribute('color', new THREE.Float32BufferAttribute(pools.c, 3));
@@ -1129,7 +1157,7 @@ function tools(ctx, B, scene, anim) {
     hp.frustumCulled = false;
     scene.add(hp);
   };
-  return { ctx, B, G, Q, r, halo, pool, claim, side, row, finish, scene, anim, half: ctx.half };
+  return { ctx, B, G, Q, r, small, halo, pool, claim, side, row, finish, scene, anim, half: ctx.half };
 }
 
 // ------------------------------------------------------------------ buildings (local frame: centred, front towards +z)
@@ -1253,7 +1281,7 @@ function awning(B, w, y, z, [a, b], out = 25) {
     const c = k % 2 ? b : a,
       x = (k - (n - 1) / 2) * q;
     B.box(c, q, 2.2, out, x, y, z + out / 2 - 1, { rx: 0.42, b: 0 });
-    B.cyl(c, q / 2, q / 2, 1.8, x, y - out * 0.2 - 1, z + out - 3.4, { rx: Math.PI / 2, seg: 8 });
+    B.lathe(c, [[q / 2, 0], [q / 2, 1.8], [0, 1.8]], x, y - out * 0.2 - 1, z + out - 3.4, { rx: Math.PI / 2, seg: 8 });
   }
 }
 /** Sign sticking out of a front: seen by drivers coming down the street. */
@@ -1292,7 +1320,7 @@ function house(T, o) {
     if (s in SHOPS) {
       const n = SHOPS[s];
       Q.add(shopCell(n), trim, each - 8, 54, x, 0, zf + 0.5);
-      awning(B, each - 14, 53, zf, o.awn || ['#e2608f', '#f7e6ee']);
+      T.small(() => awning(B, each - 14, 53, zf, o.awn || ['#e2608f', '#f7e6ee']));
       signBox(T, o.signs ? o.signs[k] : n, Math.min(98, each - 14), x, 57, zf);
       pool(s === 'arcade' ? '#b060e0' : s === 'laundry' || s === 'tea' ? '#5fd0d0' : '#ff9a58', each * 1.2, 130, x, zf + 44, 0.3);
     } else {
@@ -1519,8 +1547,7 @@ function tower(T, o) {
 
 // ------------------------------------------------------------------ street furniture (local +z faces the road)
 const lamp = (T, h = 88) => {
-  const { B, G, halo, pool } = T;
-  B.lathe(
+  T.B.lathe(
     STEEL,
     [[7, 0], [6, 4], [3.2, 9], [2.4, h * 0.6], [2, h]],
     0,
@@ -1528,6 +1555,11 @@ const lamp = (T, h = 88) => {
     0,
     { seg: 8 },
   );
+  lampArm(T, h);
+};
+/** The bent arm with the light, for a post of its own or one that also carries a cable. */
+const lampArm = (T, h = 88) => {
+  const { B, G, halo, pool } = T;
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI,
       b = ((k + 1) / 6) * Math.PI;
@@ -1664,7 +1696,10 @@ const paperLantern = (T, col, x, y, z, s = 1) => {
   G.cyl(WARM, 0.8 * s, 0.8 * s, 6 * s, x, y - 25 * s, z, { seg: 5, glow: true });
   halo(col, 70 * s, x, y - 10 * s, z, 0.22);
 };
-/** cable with lanterns or bulbs over the road; everything stays above 130 */
+/** where the garlands hang: over Noodle Lane and along the fair; the street lamps keep clear of their posts */
+const LANE_STRINGS = [350, 378, 419, 436],
+  FAIR_STRINGS = [998, 1040, 1080, 1125, 1156];
+/** cable with lanterns or bulbs over the road; everything stays above 130. Its posts carry street lamps too. */
 function garland(T, i, { cols, n = 7, bulbs = false } = {}) {
   const { B, G, ctx } = T,
     f = ctx.frame(i, 0),
@@ -1680,6 +1715,7 @@ function garland(T, i, { cols, n = 7, bulbs = false } = {}) {
         { seg: 8 },
       );
       B.sph(TRIM.blush, 5, 0, 190, s * R);
+      B.at(0, 0, s * R, s > 0 ? Math.PI : 0, 1, () => lampArm(T));
     }
     let p = null;
     for (let k = 0; k <= n + 1; k++) {
@@ -1693,7 +1729,27 @@ function garland(T, i, { cols, n = 7, bulbs = false } = {}) {
     }
   });
 }
-const blossomTree = ({ B, pool }, s = 1, cols = ['#8c4a8c', '#ff9fd0']) => {
+/** round planting bed with a stone edge */
+const bed = (B, r) => {
+  B.lathe(
+    ['#5f57a4', '#a59ce0'],
+    [[r + 5, -1], [r + 4, 6], [r, 6.4], [r - 1, 4]],
+    0,
+    0,
+    0,
+    { seg: 14 },
+  );
+  B.lathe(
+    '#2f5a6c',
+    [[r, 5], [0, 7.5]],
+    0,
+    0,
+    0,
+    { seg: 14 },
+  );
+};
+const blossomTree = ({ B, pool }, s = 1, cols = ['#8c4a8c', '#ff9fd0'], wild = false) => {
+  if (!wild) bed(B, 27 * s);
   B.lathe(
     '#6a4a72',
     [[13 * s, -2], [8 * s, 8 * s], [6 * s, 30 * s], [8 * s, 56 * s]],
@@ -1706,7 +1762,8 @@ const blossomTree = ({ B, pool }, s = 1, cols = ['#8c4a8c', '#ff9fd0']) => {
     B.puff(cols, r * s, x * s, y * s, z * s, 1.08, 0.82, 1.08, { cell: LEAF.blossom });
   pool('#d9629f', 150 * s, 150 * s, 0, 0, 0.18);
 };
-const darkTree = ({ B }, s = 1) => {
+const darkTree = ({ B }, s = 1, wild = false) => {
+  if (!wild) bed(B, 26 * s);
   B.lathe(
     '#5a4a78',
     [[12 * s, -2], [7 * s, 8 * s], [6 * s, 40 * s]],
@@ -1873,8 +1930,9 @@ function capsuleMachine(T, x, z, ry) {
           px = Math.cos(a) * R,
           pz = Math.sin(a) * R,
           q = r() * 3;
-        B.hemi(C[n % 5], 14, px, y, pz, 1, 1, 1, { rx: q, rz: q * 0.7 });
-        B.hemi('#fff6ee', 14, px, y, pz, 1, -1, 1, { rx: q, rz: q * 0.7 });
+        // a coloured half and a white half
+        B.lathe(C[n % 5], [[14, 0], [11.5, 8], [5.5, 13], [0, 14]], px, y, pz, { seg: 9, rx: q, rz: q * 0.7 });
+        B.lathe('#fff6ee', [[0, -14], [5.5, -13], [11.5, -8], [14, 0]], px, y, pz, { seg: 9, rx: q, rz: q * 0.7 });
       }
     }
     B.lo = false;
@@ -2091,10 +2149,11 @@ function sweep(pts, prof, col, closed = true) {
     a = new THREE.Color(col[0]),
     b = new THREE.Color(col[1]),
     t = new THREE.Vector3(),
-    s = new THREE.Vector3();
+    s = new THREE.Vector3(),
+    at = (k) => (closed ? pts[(k + n) % n] : pts[Math.min(n - 1, Math.max(0, k))]);
   for (let k = 0; k <= (closed ? n : n - 1); k++) {
-    const q = pts[k % n];
-    t.subVectors(pts[(k + 1) % n], pts[(k - 1 + n) % n])
+    const q = at(k);
+    t.subVectors(at(k + 1), at(k - 1))
       .setY(0)
       .normalize();
     s.set(-t.z, 0, t.x);
@@ -2219,6 +2278,7 @@ function monorail(T) {
         0,
         { seg: 12 },
       );
+      if (q.x < 3480 || q.z > 2480) bed(B, 30); // not where it stands in the bay
       B._prim(TAPER, '#9c93d8', 0, 134, 0, 16, -20, 42);
     });
   });
@@ -2313,6 +2373,610 @@ const pavement = () =>
     },
     true,
   );
+
+/** Paving that covers any shape: painted once and laid by position on the map. size: world units for one repeat. */
+const paving = (size, base, tones, rows, round) => {
+  const map = tex(
+    512,
+    512,
+    (c, w, h) => {
+      const r = mulberry(rows * 7 + 1),
+        q = h / rows;
+      c.fillStyle = base;
+      c.fillRect(0, 0, w, h);
+      for (let j = 0; j < rows; j++)
+        for (let i = 0, x = (j % 2) * q * 0.7; i < rows / 1.6; i++) {
+          const L = w / (rows / 1.6);
+          c.fillStyle = mix(tones[0], tones[1], r());
+          for (const dx of [0, -w]) {
+            c.beginPath();
+            c.roundRect(x + i * L + dx + 2, j * q + 2, L - 4, q - 4, round);
+            c.fill();
+          }
+        }
+    },
+    true,
+  );
+  map.repeat.set(1 / size, 1 / size);
+  return paint({ map }, { grain: 0.16, rim: 0 });
+};
+const v3 = ([x, z]) => new THREE.Vector3(x, 0, z);
+const ellipse = (x, z, a, b, n = 36) => Array.from({ length: n }, (_, k) => [x + Math.cos((k / n) * TAU) * a, z + Math.sin((k / n) * TAU) * b]);
+/** raised kerb stone along a line of [x, z] points */
+const kerb = (B, pts, closed = false, h = 5) => {
+  const [x, z] = pts[0],
+    col = ['#5f57a4', '#a59ce0'],
+    g = sweep(
+      pts.map((p) => v3([p[0] - x, p[1] - z])),
+      [[-4.5, -1], [-4.5, h], [4.5, h], [4.5, -1]],
+      col,
+      closed,
+    );
+  B._prim({ p: g.attributes.position.array, n: g.attributes.normal.array, i: g.index.array, y0: -1, y1: h }, col, x, 0, z, 1, 1, 1);
+};
+/** footpath w wide that winds through a few points */
+const footpath = (scene, pts, w, mat, y) => {
+  const line = new THREE.CatmullRomCurve3(pts.map((p) => v3(p)), false, 'centripetal').getSpacedPoints(pts.length * 7),
+    edge = (s) =>
+      line.map((p, k) => {
+        const a = line[Math.max(0, k - 1)],
+          b = line[Math.min(line.length - 1, k + 1)],
+          L = Math.hypot(b.x - a.x, b.z - a.z);
+        return [p.x - ((b.z - a.z) / L) * s * (w / 2), p.z + ((b.x - a.x) / L) * s * (w / 2)];
+      });
+  patch(scene, [...edge(1), ...edge(-1).reverse()], mat, y);
+};
+/** low fence through [x, z] points */
+const fence = ({ B, G }, pts) => {
+  const col = '#f3cfe2';
+  pts.forEach(([x, z], k) => {
+    B.at(x, 0, z, 0, 1, () => {
+      B.box(col, 4, 21, 4, 0, 0, 0, SHARP);
+      G.sph('#ffe6ae', 2.6, 0, 23, 0, 1, 1, 1, GL);
+    });
+    const q = pts[k + 1];
+    if (!q) return;
+    for (const y of [9, 17]) rod(B, col, 2, [x, y, z], [q[0], y, q[1]]);
+  });
+};
+/** poles with a string of bulbs from each one to the next */
+const bulbLine = ({ B, G, pool }, pts, cols) => {
+  pts.forEach(([x, z], k) => {
+    B.at(x, 0, z, 0, 1, () => {
+      B.lathe(
+        STEEL,
+        [[6, 0], [5, 4], [2.4, 8], [2, 92]],
+        0,
+        0,
+        0,
+        { seg: 7 },
+      );
+      B.sph(TRIM.blush, 3.6, 0, 93, 0);
+      pool('#ff9a5c', 190, 190, 0, 0, 0.24, 2);
+    });
+    if (!k) return;
+    const [a, b] = pts[k - 1],
+      n = Math.max(4, Math.round(Math.hypot(x - a, z - b) / 26));
+    let p = null;
+    for (let j = 0; j <= n; j++) {
+      const u = j / n,
+        q = [a + (x - a) * u, 91 - 17 * 4 * u * (1 - u), b + (z - b) * u];
+      if (p) rod(G, '#3a2c62', 1.4, p, q, GL);
+      if (j && j < n) G.sph(cols[j % cols.length], 3.2, q[0], q[1] - 3.6, q[2], 1, 1, 1, GL);
+      p = q;
+    }
+  });
+};
+
+/** All the ground behind the kerbs: cobbled yards along the whole lap, the pavements and their edging, the plaza by the planetarium. */
+function ground(T) {
+  const { ctx, B, scene, side, half } = T,
+    N = ctx.N;
+  const show = (geo, mat) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.receiveShadow = true;
+    scene.add(m);
+  };
+  const setts = paving(150, '#322b66', ['#3f3779', '#4a4189'], 11, 9),
+    slab = paint({ map: pavement() }, { grain: 0.12, rim: 0 });
+  const RIGHT = [[0, 86], [166, 604], [772, N]],
+    LEFT = [[0, 86], [166, N]];
+  for (const [s, ranges] of [[1, RIGHT], [-1, LEFT]]) {
+    const prof = (a, b, y) => [{ l: half + a, y, u: 0 }, { l: half + b, y, u: 1 }].map((q) => ({ ...q, l: q.l * s })).sort((p, q) => p.l - q.l);
+    show(ribbonGeo(ctx, ranges, prof(16, 118, 0.5), { vLen: 110 }), slab);
+    const yard = ribbonGeo(ctx, ranges, prof(112, 330, 0.3)),
+      P = yard.attributes.position;
+    for (let k = 0; k < P.count; k++) yard.attributes.uv.setXY(k, P.getX(k), -P.getZ(k));
+    show(yard, setts);
+    for (const [from, to] of ranges)
+      for (let i = from; i < to; i += 60) {
+        const end = Math.min(to, i + 60),
+          line = [];
+        for (let j = i; j <= end; j = j < end ? Math.min(end, j + 3) : end + 1) {
+          const f = ctx.frame(j, s * (half + 118));
+          line.push([f.x, f.z]);
+        }
+        kerb(B, line, false, 3.6);
+      }
+  }
+
+  // the pavement on the park side ends in a rounded corner, and a kerb runs from it along the lawn
+  const flags = paving(130, '#453e7c', ['#5c5598', '#6a62a8'], 5, 8),
+    turn = (i0, dir) =>
+      Array.from({ length: 9 }, (_, k) => {
+        const a = (k / 8) * (Math.PI / 2),
+          p = side(i0 + dir * 7 * Math.sin(a), half + 19 + 99 * Math.cos(a));
+        return [p.x, p.z];
+      });
+  const start = turn(604, 1),
+    end = turn(772, -1),
+    along = [];
+  for (let i = 613; i <= 763; i += 3) {
+    const p = side(i, half + 19);
+    along.push([p.x, p.z]);
+  }
+  for (const [i, arc] of [[604, start], [772, end]]) {
+    const p = side(i, half + 16);
+    patch(scene, [...arc, [p.x, p.z]], flags, 0.55);
+  }
+  kerb(B, [...start, ...along, ...end.reverse()], false, 4);
+
+  // plaza round the planetarium: pale slabs with a kerb, open towards the street
+  const edge = [],
+    back = [];
+  for (let i = 592; i <= 712; i += 4) {
+    const f = ctx.frame(i, -(half + 121)),
+      d = 330 + 330 * Math.min(1, Math.max(0, (i - 604) / 16)) * Math.min(1, (712 - i) / 24),
+      q = ctx.frame(i, -(half + d));
+    edge.push([f.x, f.z]);
+    if (i % 8 === 0) back.push([q.x, q.z]);
+  }
+  patch(scene, [...edge, ...back.slice().reverse()], paving(210, '#4b437f', ['#5a5296', '#665da4'], 6, 5), 0.4);
+  kerb(B, back);
+}
+
+/** The night fair: paved ground inside its own kerb, lit paths from ride to ride, visitors, and a second field round the big wheel. */
+function fairGround(T) {
+  const { ctx, B, G, Q, scene, anim, side, claim, half, pool, halo } = T;
+  const field = paving(170, '#4a3672', ['#5a4584', '#644c8e'], 9, 14),
+    walk = paving(120, '#8a6a9c', ['#a27fae', '#b18cb8'], 6, 9),
+    base = paving(120, '#6b5794', ['#7f6aa8', '#8d77b4'], 7, 12);
+  const back = [[-560, 560], [-330, 600], [-60, 690], [230, 760], [420, 960], [470, 1250], [420, 1560], [300, 1800]],
+    front = [];
+  for (let i = 985; i <= 1168; i += 4) {
+    const f = side(i, half + 116);
+    front.push([f.x, f.z]);
+  }
+  const outer = new THREE.CatmullRomCurve3([front[front.length - 1], ...back, front[0]].map((p) => v3(p)), false, 'centripetal').getPoints(54).map((p) => [p.x, p.z]);
+  patch(scene, [...front, ...outer.slice(1, -1)], field, 0.4);
+  kerb(B, outer);
+  const posts = [];
+  for (const p of outer) if (ctx.near(...p).d > half + 150 && (!posts.length || Math.hypot(p[0] - posts[posts.length - 1][0], p[1] - posts[posts.length - 1][1]) > 40)) posts.push(p);
+  T.small(() => fence(T, posts));
+  // field round the big wheel, behind the entrance arch
+  const gate = [];
+  for (let i = 990; i <= 1054; i += 4) {
+    const f = side(i, -(half + 116));
+    gate.push([f.x, f.z]);
+  }
+  const rim = new THREE.CatmullRomCurve3([gate[gate.length - 1], [-1130, 1880], [-1400, 1840], [-1620, 1980], [-1660, 2330], [-1480, 2620], [-1060, 2720], [-560, 2650], gate[0]].map((p) => v3(p)), false, 'centripetal').getPoints(44).map((p) => [p.x, p.z]);
+  patch(scene, [...gate, ...rim.slice(1, -1)], field, 0.4);
+  kerb(B, rim);
+  footpath(scene, [[-870, 2080], [-960, 2130], [-1080, 2110], [-1200, 2085]], 84, walk, 0.6);
+  footpath(scene, [[-960, 2130], [-980, 2270], [-1080, 2380]], 64, walk, 0.6);
+
+  // round paved floors with a fence, open where the path arrives
+  const floor = (x, z, a, b, gap) => {
+    const rail = ellipse(x, z, a, b, Math.round((a + b) / 13)),
+      n = rail.length,
+      k0 = Math.round((gap / TAU) * n);
+    patch(scene, ellipse(x, z, a, b), base, 0.7);
+    kerb(B, ellipse(x, z, a, b), true, 4);
+    T.small(() => fence(T, Array.from({ length: n - 2 }, (_, k) => rail[(k0 + 2 + k) % n])));
+  };
+  floor(-420, 1000, 318, 196, 1.0);
+  floor(-330, 1500, 132, 132, 4.2);
+  floor(-1290, 2070, 90, 150, 0);
+  for (const [x, z, q] of [[40, 1560, 126], [300, 1420, 100], [150, 860, 100], [-1180, 2420, 112], [-800, 2480, 88]]) {
+    patch(scene, ellipse(x, z, q, q, 28), base, 0.7);
+    kerb(B, ellipse(x, z, q, q, 28), true, 4);
+  }
+  coaster(T, -420, 1000);
+  carousel(T, -330, 1500);
+  bigTop(T, 40, 1560, 1.25, ['#ff72ae', '#fff0e6']);
+  bigTop(T, 300, 1420, 0.9, ['#5fb8b8', '#fff0e6'], 0.85);
+  bigTop(T, 150, 860, 0.9, ['#9a7ae0', '#fff0e6'], 1.1);
+  slideTower(T, 190, 1130);
+
+  // paths from the street and between the rides
+  const paths = [
+    [[-455, 1740], [-500, 1610], [-500, 1440], [-400, 1310], [-190, 1270], [20, 1290], [190, 1260]],
+    [[-850, 1235], [-690, 1265], [-540, 1290], [-400, 1310]],
+    [[-190, 1270], [-40, 1160], [-20, 1000], [-30, 840], [-160, 740], [-380, 740], [-620, 780], [-860, 830]],
+    [[-190, 1270], [-140, 1400], [-130, 1560], [-60, 1700], [-20, 1790]],
+  ];
+  paths.forEach((p, k) => footpath(scene, p, 74 - k * 4, walk, 0.55 + k * 0.03));
+  const bulbs = [WARM, '#ff9ccb', '#fff0c4', '#9fe8e0'];
+  const strings = [
+    [[-405, 1700], [-560, 1560], [-430, 1420], [-450, 1260], [-250, 1330], [-120, 1215], [70, 1345], [130, 1215]],
+    [[-800, 1290], [-650, 1220], [-540, 1345]],
+    [[-90, 1060], [30, 960], [-90, 840], [-60, 700], [-240, 790], [-420, 700], [-560, 820], [-760, 750]],
+    [[-200, 1480], [-80, 1620], [-120, 1740]],
+    [[-905, 2170], [-1000, 2050], [-1070, 2180], [-1170, 2010]],
+  ];
+  T.small(() => strings.forEach((p) => bulbLine(T, p, bulbs)));
+
+  // ticket booth where the path comes in from the street, food stalls along the way
+  claim(-585, 1385, 0, 70, 70, { force: true });
+  B.at(-585, 0, 1385, -0.5, 1.25, () => {
+    striped(
+      B,
+      ['#d8507f', '#f7e6ee'],
+      [[23, 0], [23, 28], [27, 29], [27, 32], [18, 32]],
+      12,
+    );
+    G.cyl(['#ffc27a', '#ffe9b4'], 17, 17, 22, 0, 32, 0, { seg: 12, glow: true });
+    for (let k = 0; k < 6; k++) B.cyl('#f7e6ee', 1.8, 1.8, 24, Math.cos(k * 1.047) * 23, 31, Math.sin(k * 1.047) * 23, { seg: 6 });
+    striped(
+      B,
+      ['#d8507f', '#f7e6ee'],
+      [[33, 54], [32, 58], [16, 74], [0, 92]],
+      12,
+    );
+    Q.add(board(2), '#ffffff', 42, 26, 0, 55, 32);
+    pool('#ffb878', 200, 200, 0, 0, 0.4);
+    halo(WARM, 110, 0, 42, 0, 0.3);
+  });
+  for (const [x, z, ry, cols, n] of [
+    [-300, 1210, 0.2, ['#e8a856', '#fff2e0'], 6], [75, 1000, -1.5, ['#4f9fa8', '#eef6f4'], 3], [-250, 640, 0.1, ['#e2608f', '#f7e6ee'], 2],
+    [-215, 1640, -1.4, ['#8a6fd0', '#f1eafc'], 5], [-950, 2010, 2.4, ['#e2608f', '#f7e6ee'], 6],
+  ])
+    if (claim(x, z, ry, 90, 90)) T.small(() => B.at(x, 0, z, ry, 1, () => stall(T, cols, n)));
+  for (const [x, z] of [[-555, 1450], [-250, 1250], [40, 1240], [-75, 930], [-330, 695], [-95, 1500], [-925, 2240]])
+    B.at(x, 0, z, 0, 1, () => {
+      B.lathe(
+        ['#3f7f92', '#7fd0cc'],
+        [[7, 0], [8.5, 2], [9, 20], [10, 21], [8, 23], [0, 27]],
+        0,
+        0,
+        0,
+        { seg: 10 },
+      );
+    });
+
+  // visitors in twos and threes along the paths
+  const r = mulberry(61),
+    guests = [];
+  const walks = [...paths, [[-920, 2110], [-1010, 2130], [-1120, 2100]]].map((p) => new THREE.CatmullRomCurve3(p.map((q) => v3(q)), false, 'centripetal'));
+  for (let k = 0; k < 30; k++) {
+    const c = walks[k % walks.length],
+      u = 0.04 + 0.92 * r(),
+      p = c.getPointAt(u),
+      n = 1 + Math.floor(r() * 3),
+      turn = r() * TAU;
+    for (let q = 0; q < n; q++) {
+      const a = turn + (q / n) * TAU;
+      guests.push({ x: p.x + Math.cos(a) * 17 + (r() - 0.5) * 34, y: 0.6, z: p.z + Math.sin(a) * 17 + (r() - 0.5) * 34, ry: Math.PI - a, ph: r() * 6, s: 1.05 + r() * 0.35, kind: guests.length % 3 });
+    }
+  }
+  [['#f2d6c4', '#e8588e', 'bunny'], ['#b9a6e0', '#e8a856', 'cat'], ['#d9a07e', '#4f9fa8', 'bear']].forEach(([fur, coat, ears], kind) => {
+    const s = swarm(
+      proto((b) => visitor(b, fur, coat, ears)),
+      guests.filter((g) => g.kind === kind),
+      (it, t, o) => {
+        o.y = it.y + Math.max(0, Math.sin(t * 4 + it.ph)) * 2.4;
+        o.rz = Math.sin(t * 2 + it.ph) * 0.05;
+      },
+    );
+    anim.push(s.update);
+    // too small to see from across the city
+    const l = new THREE.LOD();
+    l.position.set(-300, 0, 1300);
+    s.mesh.position.copy(l.position).negate();
+    l.addLevel(s.mesh, 0);
+    l.addLevel(new THREE.Group(), 1900);
+    scene.add(l);
+  });
+}
+/** Small animal in a coat, facing +x, about 34 tall. */
+function visitor(b, fur, coat, ears) {
+  b.lathe(
+    [mix(coat, DARK, 0.25), coat],
+    [[7, 0], [8, 3], [6.6, 13], [3.4, 18]],
+    0,
+    0,
+    0,
+    { seg: 9 },
+  );
+  b.sph(fur, 7.8, 0, 24, 0, 0.95, 0.9, 1);
+  b.lo = true;
+  b.sph('#fff4ea', 3.4, 5.6, 22, 0, 0.7, 0.7, 1);
+  b.sph('#3a2450', 1.2, 8.4, 23, 0);
+  for (const s of [-1, 1]) {
+    b.sph('#3a2450', 1.1, 6.6, 26, s * 3.2);
+    b.sph(coat, 2.8, 1.5, 12, s * 7.4, 1, 1.7, 1);
+    if (ears === 'cat') b.cone(fur, 3, 6.5, 0, 28.5, s * 4.6, { seg: 5 });
+    else if (ears === 'bunny') b.sph(fur, 2.6, 0, 35, s * 3.2, 0.7, 2.4, 1);
+    else b.sph(fur, 2.9, 0, 30, s * 5.6, 0.7, 1, 1);
+  }
+}
+/** Lighthouse-shaped slide: a striped tower with a chute winding down round it. */
+function slideTower(T, x, z) {
+  if (!T.claim(x, z, 0, 150, 150)) return;
+  const { G, pool, halo, scene } = T;
+  T.B.at(x, 0, z, 0, 1, (B) => {
+    for (let k = 0; k < 6; k++)
+      B.lathe(
+        k % 2 ? '#fff0e6' : '#ff72ae',
+        [[38 - k * 3, k * 26], [35 - k * 3, k * 26 + 26]],
+        0,
+        0,
+        0,
+        { seg: 16 },
+      );
+    B.cyl(TRIM.lilac, 27, 27, 4, 0, 156, 0);
+    for (let k = 0; k < 6; k++) B.cyl('#fff0e6', 1.8, 1.8, 26, Math.cos(k * 1.047) * 21, 160, Math.sin(k * 1.047) * 21, { seg: 5 });
+    G.cyl(['#ffc27a', '#ffe9b4'], 13, 13, 22, 0, 160, 0, { seg: 10, glow: true });
+    striped(
+      B,
+      ['#8a6fd0', '#fff0e6'],
+      [[31, 184], [30, 188], [14, 206], [0, 230]],
+      10,
+    );
+    G.sph(WARM, 5, 0, 232, 0, 1, 1, 1, GL);
+    halo(WARM, 170, 0, 170, 0, 0.35);
+    pool('#ffb878', 300, 300, 0, 0, 0.4);
+  });
+  const chute = Array.from({ length: 74 }, (_, k) => {
+    const u = k / 73,
+      a = u * TAU * 2.6,
+      d = 46 + u * 26;
+    return new THREE.Vector3(x + Math.cos(a) * d, 150 * (1 - u) + 5, z + Math.sin(a) * d);
+  });
+  swept(
+    scene,
+    sweep(
+      chute,
+      [[-11, 0], [11, 0], [11, 9], [9, 9], [8, 2.5], [-8, 2.5], [-9, 9], [-11, 9]],
+      ['#c23a78', '#ffd27a'],
+      false,
+    ),
+  );
+  chute.forEach((q, k) => {
+    if (k % 9 === 0 && q.y > 14) T.B.cyl('#8f86d8', 2, 1.8, q.y, q.x, 0, q.z, { seg: 6 });
+  });
+  patch(scene, ellipse(x, z, 104, 104, 28), paving(120, '#6b5794', ['#7f6aa8', '#8d77b4'], 7, 12), 0.5);
+}
+
+/** The working side of the harbour, behind the pavement: painted bays, crates, pallets and containers. */
+function harbourYard(T) {
+  const { B, side, half, claim, pool, r } = T;
+  const put = (i, l, turn, w, d, fn) => {
+    const p = side(i, half + l);
+    if (claim(p.x, p.z, p.ry + turn, w, d, { gap: 20 })) B.at(p.x, 0, p.z, p.ry + turn, 1, fn);
+  };
+  const pallet = (x, y, z) => {
+    for (const q of [-12, 0, 12]) B.box('#7c5478', 34, 2.4, 6, x, y + 2.6, z + q, SHARP);
+    for (const q of [-13, 0, 13]) B.box('#64426a', 4, 2.6, 30, x + q, y, z, SHARP);
+  };
+  const crates = () => {
+    pallet(0, 0, 0);
+    pallet(44, 0, 6);
+    pallet(44, 5, 6);
+    pallet(44, 10, 6);
+    for (const [x, y, z, q] of [[-8, 5, -6, 17], [9, 5, 5, 15], [-3, 22, -2, 14]]) {
+      B.box(['#8a5f84', '#b98aa0'], q, q, q, x, y, z);
+      B.box('#6f4a70', q + 1, 2, q + 1, x, y + q * 0.45, z, SHARP);
+    }
+  };
+  const container = (col) => {
+    B.box([mix(col, DARK, 0.35), col], 118, 44, 46, 0, 2, 0, { b: 2 });
+    for (let k = -6; k <= 6; k++) for (const s of [-1, 1]) B.box(mix(col, '#ffffff', 0.12), 3.4, 36, 1.6, k * 8.6, 6, s * 23.4, SHARP);
+    for (const s of [-1, 1]) for (const z of [-14, 14]) B.box(TRIM.lilac, 1.4, 36, 2, s * 59.6, 6, z, SHARP);
+  };
+  // two marked bays, each with a parked van
+  put(244, 285, 0, 176, 110, () => {
+    for (const x of [-80, 0, 80]) B.box('#d9cdf4', 3, 0.7, 96, x, 0.3, 0, SHARP);
+    B.box('#d9cdf4', 163, 0.7, 3, 0, 0.3, -47, SHARP);
+    B.at(-40, 0, -4, Math.PI / 2, 1, () => van(T, '#4f9fa8', 7));
+    B.at(40, 0, -2, Math.PI / 2, 1, () => van(T, '#e8a856', 2));
+    pool('#ff9a5c', 260, 150, 0, 0, 0.16);
+  });
+  put(275, 212, 0, 124, 54, () => {
+    container('#4f97a4');
+    B.at(8, 46, 0, 0.06, 1, () => container('#c8587c'));
+  });
+  put(274, 290, 0, 124, 54, () => container('#8a6fd0'));
+  put(254, 172, 0, 110, 60, crates);
+  put(289, 280, 0, 110, 60, crates);
+  for (const [i, l] of [[232, 150], [256, 262], [264, 180], [236, 215]]) put(i, l, 0, 20, 20, () => globeLamp(T));
+  // yards behind the arcade corner: planting, benches and lamps between the back doors
+  for (const [i, l, q] of [[500, 285, 0.95], [528, 300, 1.05], [552, 290, 0.9], [566, 220, 1], [577, 175, 0.85], [585, 250, 1.1], [594, 180, 0.8]]) {
+    const p = side(i, -(half + l));
+    if (claim(p.x, p.z, 0, 76 * q, 76 * q, { gap: 20 })) B.at(p.x, 0, p.z, i, 1, () => (r() < 0.6 ? darkTree : blossomTree)(T, q));
+  }
+  for (const [i, l] of [[562, 165], [572, 260], [589, 200], [520, 250]]) {
+    const p = side(i, -(half + l));
+    if (claim(p.x, p.z, p.ry, 100, 30, { gap: 20 }))
+      B.at(p.x, 0, p.z, p.ry, 1, () => {
+        globeLamp(T);
+        B.at(-46, 0, 0, 0, 1, () => bench(T));
+      });
+  }
+}
+
+/** Plaza outside the bend by the planetarium: a hedge along the street, trees, lamps, and a quiet second street behind it. */
+function plaza(T, H) {
+  const { B, side, half, claim, row } = T;
+  const at = (i, l, w, fn, turn = 0) => {
+    const p = side(i, -(half + l));
+    if (claim(p.x, p.z, p.ry, w, w, { gap: 20 })) B.at(p.x, 0, p.z, p.ry + turn, 1, fn);
+  };
+  const steps = (i) => i > 634 && i < 646; // way in to the planetarium
+  for (let i = 611; i < 656; i += 3.2) {
+    if (steps(i)) continue;
+    const p = side(i, -(half + 142)),
+      q = side(i + 3.2, -(half + 142)),
+      L = Math.hypot(q.x - p.x, q.z - p.z);
+    B.at((p.x + q.x) / 2, 0, (p.z + q.z) / 2, Math.atan2(-(q.z - p.z), q.x - p.x), 1, () => {
+      B.box(['#5f57a4', '#a59ce0'], L + 1, 11, 24, 0, 0, 0, SHARP);
+      B.box(['#2a5a6c', '#4f9f98'], L + 3, 17, 18, 0, 9, 0, { b: 5 });
+    });
+  }
+  for (const [i, l, q, pink] of [
+    [609, 250, 1.1], [613, 330, 0.8], [605, 320, 0.75], [622, 230, 0.8, 1], [626, 300, 1.15, 1], [631, 240, 0.7, 1],
+    [650, 240, 1.15], [655, 310, 0.8], [647, 180, 0.65, 1], [664, 330, 1.05, 1], [676, 300, 0.85],
+  ])
+    at(i, l, 78 * q, () => (pink ? blossomTree : darkTree)(T, q));
+  for (const [i, l] of [[634, 200], [646, 200], [617, 180], [640, 160], [628, 370], [656, 400], [608, 400], [672, 390]]) at(i, l, 20, () => globeLamp(T));
+  for (const [i, l] of [[619, 250], [643, 260], [636, 260], [660, 250]]) at(i, l, 40, () => bench(T));
+  const homes = [
+    H(120, 96, 2, 'plum', ARCH, { trim: TRIM.blush, shops: ['door'], roof: 'mansard' }),
+    H(104, 96, 3, 'blue', SASH, { shops: ['door'], roof: 'gable' }),
+    H(130, 96, 2, 'teal', FRENCH, { trim: TRIM.mint, shops: ['door'], top: TOPS.garden }),
+    H(110, 96, 3, 'mauve', ROUND, { shops: ['door'], top: TOPS.washing }),
+    H(126, 96, 2, 'rose', SASH, { trim: TRIM.blush, shops: ['door'], roof: 'barrel', roofCol: '#4f3a78' }),
+  ];
+  row(597, 629, -1, half + 440, (k) => homes[k % 5]);
+  row(653, 706, -1, half + 440, (k) => homes[(k * 2 + 1) % 5]);
+}
+
+/** Stone lining of the canal basin: a coping, big courses with a wet foot, a ledge at the waterline, and what hangs on it. */
+function canalWalls(T) {
+  const { B, G, ctx, scene, side, half, pool, halo } = T,
+    gap = ctx.glide[0];
+  let P = holePoly(ctx, gap, half + 130);
+  const area = P.reduce((sum, p, k) => sum + p[0] * P[(k + 1) % P.length][1] - P[(k + 1) % P.length][0] * p[1], 0);
+  if (area < 0) P = P.reverse();
+  const n = P.length,
+    run = [0];
+  P.forEach((p, k) => run.push(run[k] + Math.hypot(P[(k + 1) % n][0] - p[0], P[(k + 1) % n][1] - p[1])));
+  const inward = P.map((_, k) => {
+    const a = P[(k + n - 1) % n],
+      b = P[(k + 1) % n],
+      L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+  });
+  /** skin along the whole wall; prof lists [height, how far it leans in, v] from the top down */
+  const skin = (prof, mat, wave = () => 0) => {
+    const pos = [],
+      uv = [],
+      idx = [],
+      K = prof.length;
+    for (let e = 0; e <= n; e++) {
+      const [x, z] = P[e % n],
+        [nx, nz] = inward[e % n];
+      prof.forEach(([y, d, v = 0], k) => {
+        const l = d + (k === K - 1 ? wave(run[e]) : 0);
+        pos.push(x + nx * l, y, z + nz * l);
+        uv.push(run[e] / 330, v);
+        if (e < n && k < K - 1) idx.push(e * K + k, (e + 1) * K + k, e * K + k + 1, (e + 1) * K + k, (e + 1) * K + k + 1, e * K + k + 1);
+      });
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.receiveShadow = true;
+    scene.add(m);
+  };
+  const plain = (color) => paint({ color, side: THREE.DoubleSide }, { grain: 0.2, rim: 0.2 }),
+    light = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+  const stone = tex(1024, 512, paintCourses, true);
+  stone.wrapT = THREE.ClampToEdgeWrapping;
+  skin([[-8, 10, 1], [-158, 27, 0]], paint({ map: stone, side: THREE.DoubleSide }, { grain: 0.1, rim: 0 }));
+  skin([[0.35, -8], [0.35, 17], [-9, 17], [-9, 8]], plain('#8f85cc'));
+  skin([[-40, 15.5], [-40, 18], [-44, 18]], light('#ff6fb5'));
+  skin([[-82, 20], [-82, 22.6], [-86, 22.6]], light('#63dcd6'));
+  skin([[-157, 24], [-158, 47], [-163, 49], [-176, 49]], plain('#5b61ae'));
+  skin([[-169.1, 46], [-169.1, 55]], light('#a9c6ee'), (s) => 3 * Math.sin(s * 0.05) + 2 * Math.sin(s * 0.13)); // soft line of foam
+
+  for (const s of [-1, 1])
+    for (let i = gap.from + 5, k = 0; i < gap.to - 3; i += 6, k++) {
+      const p = side(i, s * (half + 130)),
+        what = ['drain', 'ring', 'ladder', 'ring'][(k + (s > 0 ? 2 : 0)) % 4];
+      B.at(p.x, 0, p.z, p.ry, 1, () => {
+        // light of the two strips lying on the water
+        pool('#ff6fb5', 96, 34, 0, 62, 0.22, -168.4);
+        pool(TEAL, 110, 60, 0, 92, 0.2, -168.4);
+        if (what === 'drain') {
+          B.tor(TRIM.lilac, 21, 4.5, 0, -132, 27, { arc: Math.PI, seg: 14 });
+          for (const x of [-21, 21]) B.box(TRIM.lilac, 9, 26, 9, x, -158, 27, SHARP);
+          G.cyl(['#ff9a5c', '#ffd892'], 19, 19, 1, 0, -132, 26.4, { rx: Math.PI / 2, seg: 16, glow: true });
+          G.box(['#e8744e', '#ff9a5c'], 38, 26, 1, 0, -158, 26.8, GL);
+          for (const x of [-10, 0, 10]) B.box('#4a4088', 2.2, 46, 2.2, x, -158, 28, SHARP);
+          B.box('#8f85cc', 60, 4, 16, 0, -158.5, 33, SHARP);
+          halo('#ffb070', 130, 0, -136, 34, 0.32);
+          pool('#ffa866', 120, 130, 0, 82, 0.5, -168.2);
+        } else if (what === 'ladder') {
+          for (const x of [-8, 8]) rod(B, '#a59ce0', 2.6, [x, 6, 14], [x, -160, 33]);
+          for (let y = -4; y > -156; y -= 13) B.box('#a59ce0', 16, 2, 2, 0, y, 15.2 - y * 0.114, SHARP);
+          for (const x of [-8, 8]) B.box('#a59ce0', 2.6, 2.6, 16, x, 5, 8, SHARP);
+        } else {
+          B.box('#8f85cc', 15, 15, 4, 0, -66, 16, SHARP);
+          B.tor('#d9cdf4', 8, 1.8, 0, -66, 20, { seg: 12 });
+          // plants trailing over the coping
+          const pink = k % 8 === 1;
+          for (const [x, y, q] of [[34, -8, 13], [47, -17, 10], [23, -15, 9], [36, -27, 8]])
+            B.puff(pink ? ['#8a4a86', '#ee92c6'] : ['#2c5f70', '#5cae9e'], q, x, y, 18 - y * 0.1, 1.15, 0.95, 0.7, pink ? { cell: LEAF.blossom, n: 14 } : { n: 14 });
+        }
+      });
+    }
+}
+/** Wall of big stones in courses, unrolled along the basin; the lowest quarter is wet. */
+function paintCourses(c, w, h) {
+  const r = mulberry(23),
+    rows = 7,
+    q = h / rows;
+  c.fillStyle = '#3f3880';
+  c.fillRect(0, 0, w, h);
+  for (let j = 0; j < rows; j++)
+    for (let i = 0, n = 7 + (j % 2); i < n; i++) {
+      const L = w / n,
+        x = i * L + (j % 2) * L * 0.4,
+        lum = r();
+      for (const dx of [0, -w]) {
+        c.fillStyle = mix('#5c549f', '#7168b4', lum * (1 - j * 0.06));
+        c.beginPath();
+        c.roundRect(x + dx + 2.5, j * q + 2.5, L - 5, q - 5, 7);
+        c.fill();
+        c.fillStyle = 'rgba(190,178,240,0.28)'; // worn upper edge
+        c.beginPath();
+        c.roundRect(x + dx + 6, j * q + 4, L - 12, 4, 2);
+        c.fill();
+        if (lum > 0.72) {
+          c.fillStyle = 'rgba(48,40,104,0.22)';
+          c.beginPath();
+          c.ellipse(x + dx + L * 0.6, j * q + q * 0.55, L * 0.2, q * 0.2, 0.2, 0, 7);
+          c.fill();
+        }
+      }
+    }
+  const shade = c.createLinearGradient(0, 0, 0, h);
+  shade.addColorStop(0, 'rgba(36,28,84,0.35)');
+  shade.addColorStop(0.12, 'rgba(36,28,84,0)');
+  shade.addColorStop(0.5, 'rgba(34,40,104,0.05)');
+  shade.addColorStop(1, 'rgba(34,40,104,0.5)');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, w, h);
+  c.fillStyle = 'rgba(26,52,98,0.5)'; // wet stone, with an uneven upper line and a few streaks
+  c.beginPath();
+  c.moveTo(0, h);
+  for (let x = 0; x <= w; x += 16) c.lineTo(x, h * 0.78 + 8 * Math.sin((x / w) * TAU * 3) + 5 * Math.sin((x / w) * TAU * 8 + 1));
+  c.lineTo(w, h);
+  c.fill();
+  for (let k = 0; k < 16; k++) {
+    const x = r() * w,
+      y = r() * h * 0.45,
+      g = c.createLinearGradient(0, y, 0, y + h * 0.4);
+    g.addColorStop(0, 'rgba(40,34,92,0.32)');
+    g.addColorStop(1, 'rgba(40,34,92,0)');
+    c.fillStyle = g;
+    c.fillRect(x, y, 5 + r() * 10, h * 0.4);
+  }
+}
 
 function harbour(T, look) {
   const { B, G, Q, ctx, scene, anim, half, side, halo, pool } = T,
@@ -2503,69 +3167,37 @@ function lanternBoat(T, x, y, z, ry, k) {
 
 // ------------------------------------------------------------------ the lap
 export function build(ctx, B, anim, scene, look) {
+  B.chunk = 700; // streets are dense: fewer, bigger pieces
   const T = tools(ctx, B, scene, anim),
     { claim, side, row, r, half } = T,
     N = ctx.N,
     at = (x, z, ry, fn, s = 1) => B.at(x, 0, z, ry, s, fn);
   const H = (w, d, floors, wall, style, o = {}) => ({ w, d, floors, wall: WALL[wall], style, ...o, build: (q) => house(T, q) });
   const gap = (w, fn) => ({ w, d: 60, gap: 0, build: fn && (() => fn(T)) });
-  const list = (a) => (k) => a[k % a.length];
+  // when a row starts over, its shops trade under another name
+  const OTHER = { ramen: 9, arcade: 8, bakery: 10, tea: 9, records: 8 };
+  const list = (a) => (k) => {
+    const o = a[k % a.length];
+    return k < a.length || o.signs || !o.shops ? o : { ...o, signs: o.shops.map((n) => OTHER[n] ?? SHOPS[n]) };
+  };
   const FRONT = half + 122,
     RED = ['#e2608f', '#f7e6ee'],
     BLUE = ['#4f9fa8', '#eef6f4'],
     GOLD = ['#e8a856', '#fff2e0'],
     VIOLET = ['#8a6fd0', '#f1eafc'];
 
-  // --- ground: pavements, grass in the park, sand-coloured fairground
-  const slab = paint({ map: pavement() }, { grain: 0.12, rim: 0 }),
-    strip = (ranges, s) => {
-      const m = new THREE.Mesh(
-        ribbonGeo(
-          ctx,
-          ranges,
-          s > 0
-            ? [
-                { l: half + 16, y: 0.5, u: 0 },
-                { l: half + 118, y: 0.5, u: 1 },
-              ]
-            : [
-                { l: -(half + 118), y: 0.5, u: 1 },
-                { l: -(half + 16), y: 0.5, u: 0 },
-              ],
-          { vLen: 110 },
-        ),
-        slab,
-      );
-      m.receiveShadow = true;
-      scene.add(m);
-    };
-  strip(
-    [[0, 86], [166, N]],
-    -1,
-  );
-  strip(
-    [[0, 86], [166, 604], [772, N]],
-    1,
-  );
-  const lot = paint({ color: '#57427f' }, { grain: 0.35, rim: 0 }),
-    lawn = [],
-    fairLot = [];
+  // --- ground: pavements and yards, grass in the park
+  ground(T);
+  const lawn = [];
   for (let i = 566; i <= 800; i += 4) {
     const f = ctx.frame(i, half + (i < 604 || i > 772 ? 118 : 17));
     lawn.push([f.x, f.z]);
   }
+  const far = [lawn[lawn.length - 1], [1900, 3190], [2300, 3080], lawn[0]]; // the side away from the road, behind the houses
+  kerb(B, far);
+  lawn.push(far[1], far[2]);
   patch(scene, lawn, paint({ color: '#3d7a80' }, { grain: 0.35, rim: 0 }), 0.45);
-  for (let i = 985; i <= 1168; i += 4) {
-    const f = ctx.frame(i, half + 116);
-    fairLot.push([f.x, f.z]);
-  }
-  const gateLot = [];
-  for (let i = 990; i <= 1054; i += 4) {
-    const f = ctx.frame(i, -(half + 116));
-    gateLot.push([f.x, f.z]);
-  }
-  patch(scene, [...gateLot, [-1700, 1900], [-1500, 2700], [-500, 2700]], lot, 0.4);
-  patch(scene, [...fairLot, [380, 700], [380, 1860]], lot, 0.4);
+  fairGround(T);
 
   // --- landmarks first, so that streets are laid out around them
   catClock(T, 3960, -50, -Math.PI / 2);
@@ -2574,11 +3206,6 @@ export function build(ctx, B, anim, scene, look) {
   capsuleMachine(T, 1560, 3060, -0.25 + Math.PI);
   planetarium(T, 3850, 3330, -Math.PI / 2 - 0.1);
   ferrisWheel(T, -1290, 2070, Math.PI / 2 - 0.15);
-  coaster(T, -420, 1000);
-  carousel(T, -330, 1500);
-  bigTop(T, 40, 1560, 1.25, ['#ff72ae', '#fff0e6']);
-  bigTop(T, 300, 1420, 0.9, ['#5fb8b8', '#fff0e6'], 0.85);
-  bigTop(T, -640, 640, 1.0, ['#f0a850', '#fff0e6']);
   monorail(T);
   harbour(T, look);
 
@@ -2603,7 +3230,7 @@ export function build(ctx, B, anim, scene, look) {
     -1,
     FRONT,
     list([
-      H(190, 110, 4, 'mauve', ARCH, { trim: TRIM.blush, shops: ['bakery', 'tea'], signs: [11, 5], awn: GOLD, roof: 'mansard', lit: 0.65 }),
+      H(190, 110, 4, 'mauve', ARCH, { trim: TRIM.blush, shops: ['bakery', 'tea'], signs: [10, 5], awn: GOLD, roof: 'mansard', lit: 0.65 }),
       H(122, 96, 2, 'plum', SASH, { shops: ['arcade'], awn: VIOLET, blade: 1, top: TOPS.board(2) }),
       gap(50),
       H(130, 100, 3, 'indigo', FRENCH, { shops: ['flowers'], awn: RED, top: TOPS.washing }),
@@ -2625,6 +3252,7 @@ export function build(ctx, B, anim, scene, look) {
     );
 
   // --- canal basin: merchant houses along both quays, lantern boats below
+  canalWalls(T);
   const quay = [
     H(74, 90, 2, 'rose', ARCH, { trim: TRIM.blush, shops: ['door'], roof: 'step' }),
     H(82, 90, 3, 'blue', SASH, { shops: ['door'], roof: 'gable' }),
@@ -2685,6 +3313,7 @@ export function build(ctx, B, anim, scene, look) {
   );
   row(322, 332, -1, FRONT + 6, list([gap(90, (q) => blossomTree(q, 0.85)), gap(80, (q) => darkTree(q, 0.75))]));
 
+  T.small(() => harbourYard(T));
   // a few trees fill the open yard behind the harbour street
   for (const [i, l, q] of [[236, 150, 0.9], [246, 215, 1.05], [254, 120, 0.8], [262, 190, 1.1], [274, 230, 0.95], [286, 170, 0.85]]) {
     const p = side(i, half + l);
@@ -2703,7 +3332,7 @@ export function build(ctx, B, anim, scene, look) {
   ];
   row(337, 470, 1, FRONT, list(lane));
   row(332, 472, -1, FRONT, (k) => lane[(k * 3 + 5) % lane.length]);
-  for (const i of [350, 378, 408, 436]) garland(T, i, { cols: ['#ff5a6e', '#ff8a4c'] });
+  for (const i of LANE_STRINGS) T.small(() => garland(T, i, { cols: ['#ff5a6e', '#ff8a4c'] }));
 
   // --- arcade corner: louder, teal and violet
   const pop = [
@@ -2720,7 +3349,7 @@ export function build(ctx, B, anim, scene, look) {
 
   // --- night park: lawn, pond and pavilion inside the long bend; calm houses and trees outside
   park(T, look);
-  row(606, 632, -1, FRONT + 40, list([H(92, 96, 2, 'blue', SASH, { shops: ['door'], roof: 'mansard' }), gap(60)]));
+  plaza(T, H);
   row(
     652,
     694,
@@ -2728,7 +3357,7 @@ export function build(ctx, B, anim, scene, look) {
     FRONT + 20,
     list([
       gap(100, (q) => darkTree(q, 1)),
-      H(104, 96, 1, 'rose', ARCH, { trim: TRIM.blush, shops: ['tea'], awn: BLUE, roof: 'gable' }),
+      H(104, 96, 1, 'rose', ARCH, { trim: TRIM.blush, shops: ['bakery'], signs: [10], awn: BLUE, roof: 'gable' }),
       gap(84, (q) => blossomTree(q, 0.85)),
       H(92, 96, 2, 'blue', SASH, { shops: ['door'], roof: 'mansard' }),
       H(86, 96, 2, 'mauve', ARCH, { shops: ['door'], roof: 'gable' }),
@@ -2770,9 +3399,9 @@ export function build(ctx, B, anim, scene, look) {
     [1126, 62, RED, 1], [1144, 62, GOLD, 6],
   ]) {
     const p = side(i, half + l + 64);
-    if (claim(p.x, p.z, p.ry, 96, 96)) at(p.x, p.z, p.ry, () => stall(T, c, n));
+    if (claim(p.x, p.z, p.ry, 96, 96)) T.small(() => at(p.x, p.z, p.ry, () => stall(T, c, n)));
   }
-  for (const i of [1006, 1040, 1086, 1112, 1156]) garland(T, i, { cols: [WARM, '#ff9ccb', '#fff0c4'], n: 13, bulbs: true });
+  for (const i of FAIR_STRINGS) T.small(() => garland(T, i, { cols: [WARM, '#ff9ccb', '#fff0c4'], n: 13, bulbs: true }));
   const fairSide = list([
     H(118, 96, 2, 'indigo', SASH, { shops: ['bakery'], signs: [10], awn: RED, blade: 6, top: TOPS.washing }),
     H(108, 96, 1, 'plum', ROUND, { shops: ['flowers'], awn: GOLD, roof: 'gable' }),
@@ -2832,7 +3461,7 @@ function fairGate(T) {
     const p = side(i, -(half + l + 64));
     if (claim(p.x, p.z, p.ry, 96, 96)) B.at(p.x, 0, p.z, p.ry, 1, () => stall(T, c, n));
   }
-  for (const [x, z, s] of [[-1050, 1700, 0.8], [-1180, 2420, 1], [-800, 2480, 0.75]])
+  for (const [x, z, s] of [[-1180, 2420, 1], [-800, 2480, 0.75]])
     bigTop(T, x, z, s, s > 0.9 ? ['#f0a850', '#fff0e6'] : ['#5fb8b8', '#fff0e6']);
 }
 
@@ -2914,7 +3543,7 @@ function park(T, look) {
   const copse = (i, l, s, dark, q = 0) => {
     for (const [di, dl, k] of [[0, 0, 1], [6, 62, 0.72], [-6, 46, 0.62], [3, -52, 0.5]].slice(0, 4 - q)) {
       const p = side(i + di, half + l + dl);
-      if (claim(p.x, p.z, 0, 80 * k * s, 80 * k * s, { gap: 34 })) B.at(p.x, 0, p.z, i, 1, () => (dark ? darkTree : blossomTree)(T, s * k));
+      if (claim(p.x, p.z, 0, 80 * k * s, 80 * k * s, { gap: 34 })) B.at(p.x, 0, p.z, i, 1, () => (dark ? darkTree(T, s * k, true) : blossomTree(T, s * k, undefined, true)));
     }
   };
   copse(612, 130, 1.15, false);
@@ -2984,6 +3613,11 @@ function city(T) {
   put(1180, 2330, 110, 235, 'indigo', 'ears', { tiers: TWO });
   put(1330, 2680, 110, 200, 'plum', 'garden', { tiers: ONE, trim: TRIM.blush });
   put(1120, 1830, 110, 215, 'teal', 'tank', { tiers: ONE, trim: TRIM.mint });
+  // beyond the planetarium
+  put(4400, 2960, 130, 300, 'plum', 'dome', { tiers: TWO, trim: TRIM.blush });
+  put(4560, 3330, 120, 230, 'blue', 'garden', { tiers: ONE });
+  put(4400, 3700, 130, 340, 'indigo', 'spire', { tiers: TWO });
+  put(3980, 4260, 120, 240, 'mauve', 'tank', { tiers: ONE, style: SASH });
   // behind the arcade corner
   put(2350, 2230, 130, 330, 'plum', 'halo', { tiers: TWO, trim: TRIM.blush });
   put(2620, 2080, 120, 270, 'blue', 'spire', { tiers: TWO });
@@ -3036,11 +3670,16 @@ function street(T) {
     put = (i, l, fn, turn = 0) => {
       if (busy(i)) return;
       const p = side(i, l);
-      B.at(p.x, 0, p.z, p.ry + turn, 1, () => fn(T));
+      T.small(() => B.at(p.x, 0, p.z, p.ry + turn, 1, () => fn(T)));
     };
-  for (let i = 40, k = 0; i < N - 40; i += 13, k++) {
-    const s = k % 2 ? 1 : -1;
-    if ((s > 0 && i > 598 && i < 776) || (s < 0 && i > 226 && i < 326)) continue;
+  // turn arrows on the outside of the bends [first sample, side], with a clear view on the way up to them; posts of item gates
+  const arrows = [[216, -1], [323, -1], [394, 1], [508, 1], [616, -1], [852, -1], [908, 1], [1016, -1], [1101, -1]],
+    gates = [221, 441, 638, 834, 1054, ...LANE_STRINGS, ...FAIR_STRINGS];
+  const free = (i, s) => gates.every((g) => Math.abs(g - i) > 11) && arrows.every(([a, side]) => side !== s || i < a - 12 || i > a + 18);
+  for (let i0 = 40, k = 0; i0 < N - 40; i0 += 13, k++) {
+    const s = k % 2 ? 1 : -1,
+      i = [0, 3, -3, 5, -5].map((d) => i0 + d).find((q) => free(q, s));
+    if (!i || (s > 0 && i > 598 && i < 776) || (s < 0 && i > 226 && i < 326)) continue;
     put(i, s * (half + 48), (q) => lamp(q));
   }
   // [sample, lateral beyond the road edge, what]
