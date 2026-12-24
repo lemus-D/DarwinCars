@@ -12,7 +12,7 @@ src/
   game/race.js       client side: sends inputs, predicts your kart, smooths other karts
   render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera, menu turntable
   net/net.js         room codes, host / join connections (PeerJS / WebRTC)
-  ui/                sound effects, music, item icons
+  ui/                sound effects, music, item icons, tutorial (coach.js)
   public/            icons and web-app manifest
 worker/            Cloudflare Worker that hands out relay (TURN) credentials
 server/peer-server.js  optional self-hosted matchmaking server (offline LAN parties, tests)
@@ -99,6 +99,10 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
 | ⏸ | Esc / P | Start | Pause |
+
+The first time the game opens, a short practice drive teaches steering, drifting, items and braking. **Skip tutorial** (Esc / Start) ends it;
+it won't come back on its own, but **Tutorial** on the main menu replays it. Phones go full screen on the first tap where the browser allows it
+(on iPhone, use Share → Add to Home Screen), and every screen has an upright layout.
 
 Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
 

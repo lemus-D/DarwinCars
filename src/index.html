@@ -21,6 +21,8 @@
       <symbol id="i-room" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.3"/><path d="m11 12.5 9-9"/><path d="m16.5 7 3 3"/><path d="m14 9.5 2 2"/></symbol>
       <symbol id="i-help" viewBox="0 0 24 24"><path d="M8.6 9.2a3.5 3.5 0 1 1 5.2 3c-1.2.8-1.8 1.4-1.8 2.800"/><path d="M12 19v.2"/></symbol>
+      <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2"/><path d="M3.700 11H10M14 11h6.300M12 14v6.300"/></symbol>
+      <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
       <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3c4 4.8 6.5 8 6.5 11a6.5 6.5 0 0 1-13 0c0-3 2.5-6.2 6.5-11z"/></symbol>
       <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 3 3 10.500l7 3 3 7.500z"/><path d="m10 13.5 4-4"/></symbol>
       <symbol id="i-uturn" viewBox="0 0 24 24"><path d="M7 20V9.500a4.5 4.5 0 0 1 9 0V17"/><path d="m12.5 13.5 3.5 3.5 3.5-3.500"/></symbol>
@@ -33,6 +35,8 @@
   <!-- the 3D world: drives behind the menus, becomes the race view -->
   <canvas id="world"></canvas>
   <div id="shade" class="shade"></div>
+
+  <button class="full-btn" id="btn-full" aria-label="Full screen"><svg viewBox="0 0 24 24"><use href="#i-full"/></svg></button>
 
   <!-- ============ TITLE ============ -->
   <section id="screen-title" class="screen active">
@@ -64,10 +68,16 @@
           <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-key"/></svg>
           <span class="tile-text"><span class="tile-title">Join with code</span><span class="tile-sub">Enter a friend’s room code</span></span>
         </button>
-        <button class="tile small" style="--c:var(--lemon);--t:var(--lemon-t)" data-nav data-go="howto">
-          <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-help"/></svg>
-          <span class="tile-text"><span class="tile-title">How to play</span></span>
-        </button>
+        <div class="tile-row">
+          <button class="tile small" style="--c:var(--peach);--t:var(--peach-t)" data-nav data-go="tutorial">
+            <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-wheel"/></svg>
+            <span class="tile-text"><span class="tile-title">Tutorial</span></span>
+          </button>
+          <button class="tile small" style="--c:var(--lemon);--t:var(--lemon-t)" data-nav data-go="howto">
+            <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-help"/></svg>
+            <span class="tile-text"><span class="tile-title">How to play</span></span>
+          </button>
+        </div>
       </nav>
       <aside class="racer-card" id="racer-card">
         <div class="card-label">Your racer</div>
@@ -234,6 +244,14 @@
       <button class="tbtn t-item" data-k="item" aria-label="Use item"><span class="item-icon" id="t-item-icon"></span></button>
       <button class="tbtn t-drift" data-k="drift">Drift</button>
       <button class="tbtn t-brake" data-k="brake">Brake</button>
+    </div>
+    <!-- practice-drive tutorial (src/ui/coach.js) -->
+    <div class="coach hidden" id="coach">
+      <div class="coach-card">
+        <div class="coach-dots" aria-hidden="true"></div>
+        <div role="status"><b class="coach-title"></b><p class="coach-text"></p></div>
+        <div class="coach-row"><button class="btn ghost coach-skip">Skip tutorial</button><button class="btn coach-next">Next</button></div>
+      </div>
     </div>
     <div class="overlay hidden" id="pause">
       <div class="panel" id="pause-main">

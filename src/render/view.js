@@ -8,10 +8,24 @@ import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShock
 // Chase camera: raised and pulled back so the road ahead is easy to read.
 export const CAM = { back: 165, up: 100, ahead: 50, lookY: 6 };
 
+// Smoothing that behaves the same at 30, 60 or 120 frames a second.
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+// Follow a moving target: the exact answer for a target that moved steadily from `from` to `to` over dt,
+// so an uneven frame doesn't make the camera lurch.
+function follow(cur, from, to, rate, dt) {
+  if (dt <= 0) return cur;
+  const lag = (to - from) / dt / rate;
+  return to - lag + (cur - from + lag) * Math.exp(-rate * dt);
+}
+
 export class RaceView {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.maxRatio);
+    this.pace = { t: 0, n: 0, before: 0, locked: false };
+    this.fxAcc = 0; this.fx = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(68, 1, 2, 9000);
     this.karts = new Map();
@@ -42,6 +56,25 @@ export class RaceView {
     this.scene = null;
   }
 
+  /** Phones that can't keep up get fewer pixels instead of a choppy race. Call once per race frame with real frame time. */
+  keepPace(dt) {
+    const p = this.pace;
+    if (p.locked || dt > 0.25) return; // a pause or tab switch isn't a slow frame
+    p.t += dt; p.n++;
+    if (p.t < 2) return;
+    const avg = p.t / p.n, ratio = this.renderer.getPixelRatio();
+    p.t = 0; p.n = 0;
+    if (p.before && avg > p.before * 0.9) {
+      // fewer pixels didn't help (say, a phone in low-power mode capped at 30): put them back and stop trying
+      this.renderer.setPixelRatio(p.prevRatio); p.locked = true;
+      return;
+    }
+    p.before = 0;
+    if (avg < 0.021 || ratio <= 1) return;
+    p.before = avg; p.prevRatio = ratio;
+    this.renderer.setPixelRatio(Math.max(1, ratio * 0.8));
+  }
+
   resize() {
     const c = this.renderer.domElement;
     const w = c.clientWidth, h = c.clientHeight;
@@ -68,6 +101,10 @@ export class RaceView {
   /** karts: display states (see RaceClient.kartsForRender). me: the display state of this phone's kart. */
   render(dt, time, karts, me, hazards, inactiveBoxes) {
     if (!this.scene) return;
+    // sparks and trails are emitted 60 times a second at most, whatever the screen's refresh rate
+    this.fxAcc = Math.min(2, this.fxAcc + dt * 60);
+    this.fx = this.fxAcc >= 0.99;
+    if (this.fx) this.fxAcc = Math.max(0, this.fxAcc - 1);
     const seen = new Set();
     for (const k of karts) {
       const m = this.kartModel(k);
@@ -82,7 +119,7 @@ export class RaceView {
       let turn = k.angle - prev; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       m.userData.prevAngle = k.angle;
       const steerTarget = k.isMe && k.steerInput !== undefined ? k.steerInput : Math.max(-1, Math.min(1, turn / (dt || 0.016) / 2.5));
-      k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * Math.min(1, dt * 12);
+      k.steerVis = m.userData.steerVis = (m.userData.steerVis || 0) + (steerTarget - (m.userData.steerVis || 0)) * ease(12, dt);
       m.userData.k = k;
       poseKart(m, k, dt, time);
       // air trick: one full twirl
@@ -101,23 +138,23 @@ export class RaceView {
       m.userData.prevMode = mode;
       const gz = k.z || 0;
       // sparkles: drift sparks, boost flames, dust, water wake and splashes
-      if (k.drifting && k.driftCharge > 0.3 && Math.abs(k.speed) > 100 && mode === 'road') {
+      if (this.fx && k.drifting && k.driftCharge > 0.3 && Math.abs(k.speed) > 100 && mode === 'road') {
         const col = k.driftCharge > 1.3 ? 0xff9a3c : k.driftCharge > 0.7 ? 0x8fd3ff : 0xffffff;
         for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s), col, 2, 60, 0.25);
       }
-      if (k.boost > 0) this.particles.emit(rearWheel(k, 0, 30), Math.random() < 0.5 ? 0xffb38a : 0xffe36e, 1, 40, 0.3);
+      if (this.fx && k.boost > 0) this.particles.emit(rearWheel(k, 0, 30), Math.random() < 0.5 ? 0xffb38a : 0xffe36e, 1, 40, 0.3);
       // Sugar Rush: a rainbow trail
-      if (k.rush > 0) for (let r = 0; r < 2; r++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 2, 22), RAINBOW[Math.floor(Math.random() * RAINBOW.length)], 1, 90, 0.55);
+      if (this.fx && k.rush > 0) for (let r = 0; r < 2; r++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 2, 22), RAINBOW[Math.floor(Math.random() * RAINBOW.length)], 1, 90, 0.55);
       // slipstream: wind streaks around a kart that is tucked in behind someone
-      if (k.draft && Math.random() < 0.7) {
+      if (this.fx && k.draft && Math.random() < 0.7) {
         const fx = Math.cos(k.angle), fy = Math.sin(k.angle), s = Math.random() < 0.5 ? 1 : -1;
         this.particles.emit(new THREE.Vector3(k.x + fx * 30 - fy * s * 26, gzOf(k) + 18, k.y + fy * 30 + fx * s * 26), 0xe8f6ff, 1, 12, 0.3);
       }
-      if (k.offroad && Math.abs(k.speed) > 60 && mode === 'road') this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), 0xe8cfa0, 1, 30, 0.5);
+      if (this.fx && k.offroad && Math.abs(k.speed) > 60 && mode === 'road') this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), 0xe8cfa0, 1, 30, 0.5);
       if (mode === 'water') {
         if (was !== 'water') this.splash(k.x, k.y, 14);
         const sp = Math.abs(k.speed);
-        if (sp > 30) {
+        if (this.fx && sp > 30) {
           for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s * 0.9, 6), Math.random() < 0.5 ? 0xffffff : 0xbfe9ff, 1, 50 + sp * 0.12, 0.45);
           if (Math.random() < 0.6) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.6, 24), 0xdff4ff, 1, 40, 0.4);
         }
@@ -126,7 +163,7 @@ export class RaceView {
       } else if (was === 'water') this.splash(k.x, k.y, 10);
       if (was === 'air' && mode !== 'air') this.burst(k.x, k.y, 0xffffff, 18);
       // gliding: wind streams off the wing tips
-      if (mode === 'air' && Math.random() < (k.isMe ? 0.9 : 0.35)) {
+      if (this.fx && mode === 'air' && Math.random() < (k.isMe ? 0.9 : 0.35)) {
         const sx = Math.cos(k.angle), sy = Math.sin(k.angle), s = Math.random() < 0.5 ? 1 : -1;
         this.particles.emit(new THREE.Vector3(k.x - sx * 14 - sy * s * 44, gz + 52, k.y - sy * 14 + sx * s * 44), 0xffffff, 1, 18, 0.55);
       }
@@ -146,26 +183,29 @@ export class RaceView {
   updateCamera(dt, me, time = 0) {
     if (this.attract) return this.attractCamera(dt, me, time);
     // the camera follows a smoothed heading so drifts swing the view a little
-    if (!this.cam) this.cam = { a: me.angle, x: me.x, y: me.y };
-    let da = me.angle - this.cam.a; da = Math.atan2(Math.sin(da), Math.cos(da));
-    this.cam.a += da * Math.min(1, dt * (me.spin > 0 ? 1.5 : 5));
-    this.cam.x += (me.x - this.cam.x) * Math.min(1, dt * 20);
-    this.cam.y += (me.y - this.cam.y) * Math.min(1, dt * 20);
+    const c = this.cam ||= { a: me.angle, x: me.x, y: me.y, ta: me.angle, tx: me.x, ty: me.y };
+    if (Math.hypot(me.x - c.tx, me.y - c.ty) > 150) { c.x += me.x - c.tx; c.y += me.y - c.ty; c.tx = me.x; c.ty = me.y; } // put back on the road: go along
+    const ta = c.ta + wrap(me.angle - c.ta); // same heading, without the jump at +-180 degrees
+    c.a = follow(c.a, c.ta, ta, me.spin > 0 ? 1.5 : 5, dt);
+    if (Math.abs(ta - c.a) > Math.PI) c.a = ta - wrap(ta - c.a);
+    c.x = follow(c.x, c.tx, me.x, 20, dt);
+    c.y = follow(c.y, c.ty, me.y, 20, dt);
+    c.ta = ta; c.tx = me.x; c.ty = me.y;
     // while gliding the camera eases up and back so the landing stays in view
-    this.airLift += ((me.mode === 'air' ? 1 : 0) - this.airLift) * Math.min(1, dt * (me.mode === 'air' ? 1.8 : 2.6));
+    this.airLift += ((me.mode === 'air' ? 1 : 0) - this.airLift) * ease(me.mode === 'air' ? 1.8 : 2.6, dt);
     const lift = this.airLift * this.airLift * (3 - 2 * this.airLift);
     // follow the kart's height (glides, ramps) so it stays in the same spot on screen
     // (lags a little more in the air, so the glider floats up and down on screen instead of feeling bolted on)
-    this.camZ = (this.camZ ?? 0) + ((me.z || 0) - (this.camZ ?? 0)) * Math.min(1, dt * (me.mode === 'air' ? 2.6 : 6));
+    this.camZ = (this.camZ ?? 0) + ((me.z || 0) - (this.camZ ?? 0)) * ease(me.mode === 'air' ? 2.6 : 6, dt);
     const gz = this.camZ;
     const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a), back = CAM.back + lift * 40;
     this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 26 + gz, this.cam.y - fy * back);
     this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 40), CAM.lookY + gz - lift * 14, this.cam.y + fy * (CAM.ahead + lift * 40));
     // gliding: the view rolls gently with the bank
-    this.camRoll = (this.camRoll || 0) + ((lift * -(me.steerInput || 0) * 0.07) - (this.camRoll || 0)) * Math.min(1, dt * 3);
+    this.camRoll = (this.camRoll || 0) + ((lift * -(me.steerInput || 0) * 0.07) - (this.camRoll || 0)) * ease(3, dt);
     if (this.camRoll) this.camera.rotateZ(this.camRoll);
     const targetFov = this.baseFov + (me.boost > 0 ? 10 : 0) + lift * 7;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 4);
+    this.camera.fov += (targetFov - this.camera.fov) * ease(4, dt);
     this.camera.updateProjectionMatrix();
   }
 
@@ -173,9 +213,9 @@ export class RaceView {
   attractCamera(dt, me, time) {
     if (!this.cam) this.cam = { a: me.angle, x: me.x, y: me.y };
     let da = me.angle - this.cam.a; da = Math.atan2(Math.sin(da), Math.cos(da));
-    this.cam.a += da * Math.min(1, dt * 1.5);
-    this.cam.x += (me.x - this.cam.x) * Math.min(1, dt * 6);
-    this.cam.y += (me.y - this.cam.y) * Math.min(1, dt * 6);
+    this.cam.a += da * ease(1.5, dt);
+    this.cam.x += (me.x - this.cam.x) * ease(6, dt);
+    this.cam.y += (me.y - this.cam.y) * ease(6, dt);
     const orbit = this.cam.a + 2.3 + Math.sin(time * 0.12) * 0.9;
     const dist = 190 + Math.sin(time * 0.21) * 40;
     this.camera.position.set(this.cam.x + Math.cos(orbit) * dist, 100 + Math.sin(time * 0.17) * 20, this.cam.y + Math.sin(orbit) * dist);
@@ -211,17 +251,17 @@ export class RaceView {
         if (u.px !== undefined && Math.hypot(x - u.px, y - u.py) > 0.2) {
           const a = Math.atan2(-(y - u.py), x - u.px);
           let d = a - m.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
-          m.rotation.y += d * 0.3;
+          m.rotation.y += d * ease(20, dt);
         }
         u.px = x; u.py = y;
         m.position.set(x, 17 + h, y);
-        if (Math.random() < 0.5) this.particles.emit(new THREE.Vector3(x, 17 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffffff, 1, 14, 0.35);
+        if (this.fx && Math.random() < 0.5) this.particles.emit(new THREE.Vector3(x, 17 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffffff, 1, 14, 0.35);
       } else if (kind === 'bomb') {
         u.inner.userData.landed = u.prevZ !== undefined && Math.abs(h - u.prevZ) < 0.5;
         u.prevZ = h;
         m.position.set(x, 13 + h, y);
         // fuse sparks while it flies, a ring of sparks while it ticks on the ground
-        if (!u.inner.userData.landed) this.particles.emit(new THREE.Vector3(x, 36 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffb38a, 1, 50, 0.3);
+        if (!this.fx) { /* between sparks */ } else if (!u.inner.userData.landed) this.particles.emit(new THREE.Vector3(x, 36 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffb38a, 1, 50, 0.3);
         else if (Math.random() < 0.6) this.particles.emit(new THREE.Vector3(x, 34 + h, y), 0xff8fc7, 1, 90, 0.35);
       } else if (kind === 'cloud') {
         m.rotation.y = Math.atan2(-(cz - y), cx - x); // face the camera
@@ -230,7 +270,7 @@ export class RaceView {
         m.position.set(x, 14 + h, y);
         m.rotation.y = time * 8;
         // crackling trail behind the orb
-        for (let i = 0; i < 2; i++) this.particles.emit(new THREE.Vector3(x + (Math.random() - 0.5) * 10, 14 + h + (Math.random() - 0.5) * 10, y + (Math.random() - 0.5) * 10), ZAP_TRAIL[Math.floor(Math.random() * 3)], 1, 30, 0.3);
+        if (this.fx) for (let i = 0; i < 2; i++) this.particles.emit(new THREE.Vector3(x + (Math.random() - 0.5) * 10, 14 + h + (Math.random() - 0.5) * 10, y + (Math.random() - 0.5) * 10), ZAP_TRAIL[Math.floor(Math.random() * 3)], 1, 30, 0.3);
       }
       // pop in: oil splats flat and wide, everything else springs up from nothing
       const t = Math.min(1, (time - u.born) / (kind === 'oil' ? 0.35 : 0.3));
