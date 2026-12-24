@@ -1,17 +1,23 @@
 // Menu 3D: a turntable for the garage, and still images of racers and karts for lists.
 import * as THREE from 'three';
-import { buildKart, poseKart, makeDriver, poseArm, KART_SPEC } from './models.js';
+import { ENV } from './scenery/shade.js';
+import { buildKart, poseKart, makeDriver, poseArm, KART_SPEC, KART_SUN } from './models.js';
 
+const STUDIO = { shade: new THREE.Color('#a58fd0'), rim: new THREE.Color('#ffffff'), rimK: 0.45, sun: new THREE.Vector3(0.5, 0.95, 0.85).normalize() };
 export function studio() {
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xcdbdf0, 2.0));
-  const sun = new THREE.DirectionalLight(0xfff4ec, 2.0);
-  sun.position.set(1, 2, 1.5);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xd9c6f2, 1.35));
+  const sun = new THREE.DirectionalLight(0xfff4e2, 1.9);
+  sun.position.copy(STUDIO.sun);
   scene.add(sun);
-  const fill = new THREE.DirectionalLight(0xdfe8ff, 0.7);
-  fill.position.set(-1.5, 0.6, -1);
-  scene.add(fill);
   return scene;
+}
+/** Draw with studio light: the shading is shared with the race, so borrow it and put the course's values back. */
+function studioRender(renderer, scene, camera) {
+  const shade = ENV.uShade.value, rim = ENV.uRim.value, k = ENV.uRimK.value, sun = KART_SUN.value;
+  ENV.uShade.value = STUDIO.shade; ENV.uRim.value = STUDIO.rim; ENV.uRimK.value = STUDIO.rimK; KART_SUN.value = STUDIO.sun;
+  renderer.render(scene, camera);
+  ENV.uShade.value = shade; ENV.uRim.value = rim; ENV.uRimK.value = k; KART_SUN.value = sun;
 }
 
 /** Rotating kart in the garage. */
@@ -64,7 +70,7 @@ export class Turntable {
     st.speed = 40;
     st.steerVis = Math.sin(time * 0.9) * 0.45;
     poseKart(this.model, st, dt, time);
-    this.renderer.render(this.scene, this.camera);
+    studioRender(this.renderer, this.scene, this.camera);
   }
 }
 
@@ -98,12 +104,12 @@ export function portrait(characterId) {
   root.rotation.y = 0.0;
   scene.add(root);
   const extra = REACH[characterId] || 0;
-  const ty = 19 + extra * 0.55, dist = 100 + extra * 2.4;
+  const ty = 19 + extra * 0.55, dist = 92 + extra * 2.4;
   const az = 0.4; // from the character's right-hand side, front three-quarter
   camera.position.set(Math.cos(az) * dist, ty + 6, Math.sin(az) * dist);
   camera.lookAt(0, ty, 0);
   camera.fov = 30; camera.updateProjectionMatrix();
-  renderer.render(scene, camera);
+  studioRender(renderer, scene, camera);
   const url = renderer.domElement.toDataURL('image/png');
   scene.remove(root);
   cache.set(key, url);
@@ -124,7 +130,7 @@ export function kartShot(characterId, kartId, skinId) {
   camera.position.set(98 * k, 62 * k, 92 * k);
   camera.lookAt(0, 22 + (characterId === 'clover' ? 4 : 0), 0);
   camera.fov = 32; camera.updateProjectionMatrix();
-  renderer.render(scene, camera);
+  studioRender(renderer, scene, camera);
   const url = renderer.domElement.toDataURL('image/png');
   scene.remove(kart);
   cache.set(key, url);

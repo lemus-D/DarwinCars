@@ -1,11 +1,14 @@
 // Karts and drivers: buildKart() assembles a body, four wheels, a driver, and the water / glider / shield extras.
 // Kart faces +X, Y is up. One world unit = one physics unit (a kart is roughly 44 long).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTERS, KARTS, SKINS, byId } from '../shared/data.js';
-import { bakedGroup, UNLIT } from './toon.js';
-import { makeDriver, poseArm, SPL, HEAD_C, SKIN0 } from './chars.js';
+import { bakedGroup, paintMaterial, INK_FAR } from './toon.js';
+import { ENV } from './scenery/shade.js';
+import { SUN_DIR } from './scenery/atmosphere.js';
+import { makeDriver, poseArm, HEAD_C, SKIN0 } from './chars.js';
 import {
-  KART_SPEC, WAXIS, WRIM, kartBody, wheelBake, steeringBake, waterBake, propBake, finBake, wingBake, strutGeo, bubbleGeo,
+  KART_SPEC, WAXIS, WRIM, kartBody, wheelBake, steeringBake, waterBake, propBake, finBake, wingBake, dizzyBake, flameGeo, strutGeo, bubbleGeo,
 } from './karts.js';
 
 export { makeDriver, poseArm, KART_SPEC };
@@ -18,16 +21,81 @@ const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp
 const easeOutBack = (t) => { const c = 1.9; const x = t - 1; return 1 + (c + 1) * x * x * x + c * x * x; };
 
 // shared pieces
-const shadowGeo = new THREE.CircleGeometry(1, 24);
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x4a2d5c, transparent: true, opacity: 0.22, depthWrite: false });
-const flameGeo = SPL.clone().translate(0, 0, 0);
-const flameOuter = new THREE.MeshBasicMaterial({ color: 0xffb38a, transparent: true, opacity: 0.92 });
-const flameInner = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+/** Direction to the sun for kart shadows (the menu has its own light). */
+export const KART_SUN = { value: SUN_DIR.clone() };
+// Ground shadow: a dark contact patch between the wheels, plus the soft shape of kart and driver thrown away from the sun.
+// The mesh's Y scale carries the strength (a flat sheet has no use for it).
+const shadowGeo = new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2);
+const shadowMats = new Map();
+function shadowMat(spec) {
+  if (shadowMats.has(spec)) return shadowMats.get(spec);
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uHalf: { value: new THREE.Vector2(spec.L * 0.5, spec.W * 0.5 + 4) }, uSun: KART_SUN, uShade: ENV.uShade },
+    vertexShader: `
+      uniform vec3 uSun; varying vec2 vP; varying vec2 vSun; varying float vK; varying float vHigh;
+      void main() {
+        vP = position.xz; vK = length( modelMatrix[ 1 ].xyz ); vHigh = 1.0 - min( 1.0, length( modelMatrix[ 0 ].xyz ) );
+        vec3 toSun = uSun / uSun.y;
+        vSun = vec2( dot( normalize( modelMatrix[ 0 ].xyz ), toSun ), dot( normalize( modelMatrix[ 2 ].xyz ), toSun ) );
+        gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+      }`,
+    fragmentShader: `
+      uniform vec2 uHalf; uniform vec3 uShade; varying vec2 vP; varying vec2 vSun; varying float vK; varying float vHigh;
+      float box( vec2 p, vec2 h, float r ) { vec2 q = abs( p ) - h + r; return length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - r; }
+      void main() {
+        float blur = vHigh * 40.0; // a kart in the air throws a softer, rounder shadow
+        float touch = 1.0 - smoothstep( -7.0, 4.0, box( vP, uHalf, 9.0 ) );
+        float kart = 1.0 - smoothstep( -4.0 - blur, 4.0 + blur * 0.5, box( vP + vSun * 9.0, uHalf - 1.0 + blur * 0.2, 8.0 + blur * 0.4 ) );
+        float head = 1.0 - smoothstep( 8.0, 15.0, length( vP + vSun * 25.0 + vec2( 6.0, 0.0 ) ) );
+        touch *= 1.0 - min( 1.0, vHigh * 3.0 ); head *= 1.0 - min( 1.0, vHigh * 3.0 );
+        float thrown = max( kart, head * 0.9 );
+        gl_FragColor = vec4( uShade * 0.22, vK * min( 0.62, touch * 0.42 + thrown * 0.30 ) );
+        #include <colorspace_fragment>
+      }`,
+  });
+  shadowMats.set(spec, m);
+  return m;
+}
+// Boost flame: a hot core inside an orange tongue that licks and flickers.
+const flameMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { uTime: ENV.uTime },
+  vertexShader: `
+    attribute vec4 burn; uniform float uTime; varying float vT; varying float vLayer;
+    void main() {
+      vT = burn.x; vLayer = burn.y;
+      float t = burn.x, tm = uTime + burn.z * 0.13 + modelMatrix[ 3 ].x * 0.01;
+      float size = mix( 1.0, 0.56, burn.y ) * ( 1.0 + 0.16 * sin( burn.w * 18.85 + t * 9.0 - tm * 34.0 ) * t );
+      vec3 p = vec3( position.x * mix( 1.0, 0.62, burn.y ), position.yz * size * 2.7 );
+      p.y += t * t * ( 2.4 + 1.2 * sin( tm * 27.0 + t * 5.0 ) );
+      p.z += t * t * 1.2 * sin( tm * 31.0 + t * 6.0 + burn.z ) + burn.z;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1.0 );
+    }`,
+  fragmentShader: `
+    varying float vT; varying float vLayer;
+    void main() {
+      vec3 tongue = mix( vec3( 1.0, 0.42, 0.06 ), vec3( 1.0, 0.13, 0.22 ), smoothstep( 0.25, 0.95, vT ) );
+      vec3 core = mix( vec3( 1.0, 0.98, 0.82 ), vec3( 1.0, 0.72, 0.12 ), smoothstep( 0.25, 0.9, vT ) );
+      gl_FragColor = vec4( mix( tongue, core, vLayer ), mix( 0.92 * ( 1.0 - smoothstep( 0.72, 1.0, vT ) ), 1.0, vLayer ) );
+      #include <colorspace_fragment>
+    }`,
+});
 const strutMat = new THREE.MeshBasicMaterial({ color: 0x4a2d5c });
-const bubbleFront = new THREE.MeshBasicMaterial({ color: 0xcdeeff, transparent: true, opacity: 0.27, depthWrite: false });
-const bubbleBack = new THREE.MeshBasicMaterial({ color: 0xb9a2ff, transparent: true, opacity: 0.16, side: THREE.BackSide, depthWrite: false });
-const bubbleShine = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false });
-const starMat = new THREE.MeshBasicMaterial({ color: 0xffe36e });
+// Shield: a soap bubble, clear in the middle with a shimmering edge and two window glints.
+const bubbleMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { uTime: ENV.uTime },
+  vertexShader: 'varying vec3 vN; varying vec3 vV; varying vec3 vP; void main() { vP = position; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4( position, 1.0 ); vV = - mv.xyz; gl_Position = projectionMatrix * mv; }',
+  fragmentShader: `
+    uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+    void main() {
+      vec3 n = normalize( vN ); float fr = 1.0 - abs( dot( n, normalize( vV ) ) );
+      float film = 0.5 + 0.5 * sin( vP.y * 4.0 + sin( vP.x * 3.0 + uTime ) + fr * 5.0 + uTime * 0.8 );
+      vec3 c = mix( vec3( 0.42, 0.80, 1.0 ), vec3( 1.0, 0.55, 0.85 ), film );
+      float glint = smoothstep( 0.93, 0.95, dot( n, normalize( vec3( -0.45, 0.62, 0.64 ) ) ) ) + 0.6 * smoothstep( 0.982, 0.988, dot( n, normalize( vec3( 0.55, -0.45, 0.7 ) ) ) );
+      gl_FragColor = vec4( mix( c, vec3( 1.0 ), max( glint, smoothstep( 0.85, 1.0, fr ) * 0.6 ) ), clamp( 0.10 + 0.75 * fr * fr * fr + glint * 0.75, 0.0, 0.95 ) );
+      #include <colorspace_fragment>
+    }`,
+});
 
 const WU = new V3(0, 0, 1);
 const WV = new V3().crossVectors(WAXIS, WU).normalize();
@@ -53,12 +121,14 @@ export function buildKart(characterId, kartId, skinId) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  body.add(bakedGroup(kartBody(kart.id, skin), skin));
+  const near = new THREE.Group(); // everything that is swapped for one simple mesh far away
+  body.add(near);
+  near.add(bakedGroup(kartBody(kart.id, skin), skin));
 
   // driver
   const drv = makeDriver(ch.id);
   drv.group.position.set(spec.hip[0], spec.hip[1], 0);
-  body.add(drv.group);
+  near.add(drv.group);
 
   // steering wheel (the mittens follow its rim)
   const wheelOff = [spec.wheelOff[0], spec.wheelOff[1], 0];
@@ -68,7 +138,7 @@ export function buildKart(characterId, kartId, skinId) {
   const steeringWheel = new THREE.Group();
   steeringWheel.add(bakedGroup(steeringBake(skin), skin));
   swOuter.add(steeringWheel);
-  body.add(swOuter);
+  near.add(swOuter);
 
   // wheels
   const wheels = [];
@@ -77,23 +147,21 @@ export function buildKart(characterId, kartId, skinId) {
       const pivot = new THREE.Group();
       pivot.position.set(w.x, w.r, side * w.z);
       const spin = new THREE.Group();
-      spin.add(bakedGroup(wheelBake(w.r, w.w, skin), skin));
+      const tyre = bakedGroup(wheelBake(w.r, w.w, skin), skin);
+      if (side < 0) tyre.rotation.y = Math.PI; // hubcap outwards
+      spin.add(tyre);
       pivot.add(spin);
-      body.add(pivot);
+      near.add(pivot);
       wheels.push({ pivot, spin, front: w.front, radius: w.r, x: w.x, z: w.z, side });
     }
   }
 
   // boost flames
   const flames = new THREE.Group();
-  const flameParts = [];
-  for (const [ex, ey, ez] of spec.exhaust) {
-    for (const side of ez ? [1, -1] : [1]) {
-      const o = new THREE.Mesh(flameGeo, flameOuter), i = new THREE.Mesh(flameGeo, flameInner);
-      o.position.set(ex, ey, side * ez); i.position.set(ex, ey, side * ez);
-      flames.add(o, i);
-      flameParts.push({ o, i, x: ex });
-    }
+  for (const e of spec.exhaust) {
+    const f = new THREE.Mesh(flameGeo(e), flameMat);
+    f.position.set(e[0], e[1], 0);
+    flames.add(f);
   }
   flames.visible = false;
   body.add(flames);
@@ -133,30 +201,22 @@ export function buildKart(characterId, kartId, skinId) {
   body.add(glider);
 
   // shield bubble
-  const shield = new THREE.Group();
-  const R = spec.shield;
-  const b1 = new THREE.Mesh(bubbleGeo, bubbleFront), b2 = new THREE.Mesh(bubbleGeo, bubbleBack);
-  b1.scale.setScalar(R); b2.scale.setScalar(R * 0.99);
-  const shine = new THREE.Mesh(SPL, bubbleShine);
-  shine.position.set(R * 0.5, R * 0.55, R * 0.45); shine.scale.set(R * 0.07, R * 0.2, R * 0.06);
-  shine.lookAt(0, 0, 0);
-  shield.add(b1, b2, shine);
+  const R = spec.shield, shield = new THREE.Group(), bubble = new THREE.Mesh(bubbleGeo, bubbleMat);
+  bubble.scale.setScalar(R);
+  bubble.renderOrder = 4;
+  shield.add(bubble);
   shield.position.set(0, R * 0.78, 0);
   shield.visible = false;
   body.add(shield);
 
   // dizzy stars for spin-outs
-  const dizzy = new THREE.Group();
+  const dizzy = bakedGroup(dizzyBake(), SKIN0);
   dizzy.position.set(spec.hip[0] + HEAD_C[0], spec.hip[1] + HEAD_C[1] + 14, 0);
-  for (let i = 0; i < 3; i++) { const s = new THREE.Mesh(SPL, starMat); s.scale.setScalar(1.6); dizzy.add(s); }
   dizzy.visible = false;
   body.add(dizzy);
 
-  // soft blob shadow on the ground
-  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.scale.set(spec.L * 0.62, spec.W * 0.66, 1);
-  shadow.position.y = 0.7;
+  // soft shadow on the ground
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat(spec));
   shadow.renderOrder = 1;
   root.add(shadow);
 
@@ -164,9 +224,9 @@ export function buildKart(characterId, kartId, skinId) {
   root.traverse((o) => { if (o.userData.isInk) outlines.push(o); });
   const phase = (characterId.length * 1.7 + kart.id.length * 0.9) % 6.28;
   root.userData = {
-    body, head: drv.head, driver: drv, wheels, steeringWheel, flames, flameParts, water, prop, fins, glider, panels, struts, shield, dizzy,
+    body, near, head: drv.head, driver: drv, wheels, steeringWheel, flames, water, prop, fins, glider, panels, struts, shield, dizzy,
     shadow, spec, ch, kart, skin, phase, wheelOff, wt: 0, at: 0, st: 0, headY: 0, lastS: 99,
-    baseShadow: shadow.scale.clone(), outlines,
+    outlines, blink: phase % 3,
   };
   poseKart(root, { speed: 0 }, 0, 0);
   return root;
@@ -182,17 +242,43 @@ function aimStrut(m, from, to) {
 }
 const _f = new V3(), _g = new V3();
 
-/** Distant karts drop their ink outlines (they would be sub-pixel anyway). */
-export function setDetail(model, far) {
-  const u = model.userData;
+const farCache = new Map();
+/** The whole kart with its driver as one mesh, frozen looking straight ahead, for when it is only a few dozen pixels tall. */
+function farMesh(u) {
+  const key = [u.ch.id, u.kart.id, u.skin.id].join();
+  if (!farCache.has(key)) {
+    const parts = [];
+    const collect = (o, parent) => { // local transforms only, so it does not matter where the kart is right now
+      if (!o.visible || o.userData.isInk) return;
+      o.updateMatrix();
+      const m = new THREE.Matrix4().multiplyMatrices(parent, o.matrix);
+      if (o.isMesh) {
+        const g = o.geometry.clone().applyMatrix4(m);
+        g.deleteAttribute('ink');
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+        parts.push(g);
+      }
+      for (const c of o.children) collect(c, m);
+    };
+    collect(buildKart(u.ch.id, u.kart.id, u.skin.id).userData.near, new THREE.Matrix4()); // a fresh one: eyes open, wheels straight
+    const g = mergeGeometries(parts, false);
+    g.computeBoundingSphere();
+    farCache.set(key, g);
+  }
+  const mesh = new THREE.Mesh(farCache.get(key), paintMaterial(u.skin));
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Past the distance where outlines have thinned to nothing, a kart becomes one mesh (in water it keeps its parts, as the wheels fold away). */
+export function setDetail(model, dist) {
+  const u = model.userData, far = !(dist >= INK_FAR) ? 0 : u.wt > 0.02 ? 1 : 2; // an unknown distance (first frame) counts as near
   if (u.far === far) return;
   u.far = far;
+  if (far === 2 && !u.farMesh) { u.farMesh = farMesh(u); u.body.add(u.farMesh); }
   for (const o of u.outlines) o.visible = !far;
-  // far karts also drop the steering wheel, arms, tails and scarf (a few pixels at that range)
-  u.steeringWheel.parent.visible = !far;
-  for (const a of u.driver.arms) a.group.visible = !far;
-  if (u.driver.tail) u.driver.tail.visible = !far;
-  u.driver.scarfTail.visible = !far;
+  u.near.visible = far < 2;
+  if (u.farMesh) u.farMesh.visible = far === 2;
 }
 
 /** Animate a kart model from simulation state (wheels, steering, lean, drift, water boat, glider, shield). */
@@ -246,9 +332,13 @@ export function poseKart(model, k, dt, time) {
   u.head.rotation.y = u.headY;
   u.head.rotation.z = Math.sin(time * 3 + ph) * 0.035 + (k.boost > 0 ? -0.1 : 0) - steer * 0.05;
   u.head.rotation.x = -steer * 0.06 + (sp > 20 ? Math.abs(Math.sin(time * 22 + ph)) * 0.01 : 0);
+  // a quick blink every few seconds (eyes squeeze shut in a spin)
+  u.blink -= dt;
+  if (u.blink < -0.12) u.blink = 2.2 + ((ph * 7.3 + time * 1.7) % 2.6);
+  d.lids.visible = u.blink < 0 || k.spin > 0;
   const s = steer * 0.9;
   u.steeringWheel.rotation.z = -s;
-  if (Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
+  if (u.far !== 2 && Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
     u.lastS = s;
     for (const arm of d.arms) poseArm(arm, handTarget(arm.side, s, u.wheelOff));
   }
@@ -267,13 +357,7 @@ export function poseKart(model, k, dt, time) {
   // boost flames
   const fl = u.flames;
   fl.visible = k.boost > 0;
-  if (fl.visible) {
-    for (const p of u.flameParts) {
-      const f = 0.85 + Math.sin(time * 60 + p.x) * 0.15 + Math.random() * 0.15;
-      p.o.scale.set(9 * f, 2.6, 2.6); p.o.position.x = p.x - 8 * f;
-      p.i.scale.set(5.5 * f, 1.5, 1.5); p.i.position.x = p.x - 5 * f;
-    }
-  }
+  if (fl.visible) for (const f of fl.children) f.scale.x = 25 * (0.88 + Math.sin(time * 60 + ph) * 0.12 + Math.sin(time * 37) * 0.08);
 
   // water boat
   u.water.visible = wt > 0.02;
@@ -310,12 +394,12 @@ export function poseKart(model, k, dt, time) {
 
   // dizzy stars
   u.dizzy.visible = k.spin > 0;
-  if (u.dizzy.visible) u.dizzy.children.forEach((s2, i) => { const a = time * 7 + (i * Math.PI * 2) / 3; s2.position.set(Math.cos(a) * 9, Math.sin(a * 2) * 1.2, Math.sin(a) * 9); });
+  if (u.dizzy.visible) { u.dizzy.rotation.y = time * 5; u.dizzy.position.y = spec.hip[1] + HEAD_C[1] + 14 + Math.sin(time * 6) * 1.2; }
 
   // shadow stays on the ground below a jumping kart
   const z = k.z || 0;
-  u.shadow.position.y = 0.7 - z;
+  u.shadow.position.y = 0.9 - z;
   u.shadow.visible = wt < 0.5;
-  const sh = 1 / (1 + z / 90);
-  u.shadow.scale.set(u.baseShadow.x * sh, u.baseShadow.y * sh, 1);
+  const sh = 1 / (1 + z / 220);
+  u.shadow.scale.set(sh, Math.max(0.01, (1 - wt * 2) * (0.35 + 0.65 * sh)), sh);
 }

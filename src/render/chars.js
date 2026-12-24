@@ -2,32 +2,42 @@
 // Driver frame: origin at the hip on the seat, +X forward (the way the kart faces), +Y up, Z sideways.
 import * as THREE from 'three';
 import { CHARACTERS, SKINS, byId } from '../shared/data.js';
-import { Bake, bakedGroup, tubeGeo, smoothGeo, capRings, layoutRings, ringIndices, LIT, INK_MAT } from './toon.js';
+import { Bake, SURF, bakedGroup, tubeGeo, smoothGeo, skinRings, squircle, capRings, layoutRings, ringIndices, mixHex, deep, INK_COLOR, LIT, INK_MAT } from './toon.js';
 
 const V3 = THREE.Vector3;
 export const SPH = new THREE.SphereGeometry(1, 20, 14);
 export const SPL = new THREE.SphereGeometry(1, 9, 6);
-export const SPM = new THREE.SphereGeometry(1, 12, 9);
-export const SPT = new THREE.SphereGeometry(1, 7, 5);
+const SPM = new THREE.SphereGeometry(1, 12, 9);
+const SPT = new THREE.SphereGeometry(1, 7, 5);
 // big shapes get the full sphere; small ones are swapped for cheaper spheres automatically
 SPH.userData.lods = [[1.7, SPT], [4.2, SPM]];
 SPL.userData.lods = [[1.2, SPT]];
+/** Half a ball bulging towards +X: eyes, cheeks and other buttons on the face. */
+export const DOT = dome([90, 62, 32], 16);
+DOT.userData.lods = [[0.75, dome([90, 45], 8)], [1.6, dome([90, 50], 12)]];
+function dome(polar, segs) {
+  const rings = polar.map((d) => { const a = (d * Math.PI) / 180; return Array.from({ length: segs }, (_, j) => { const b = (j / segs) * Math.PI * 2; return new V3(Math.cos(a), Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b)); }); });
+  return skinRings(rings, { poles: [null, new V3(1, 0, 0)] });
+}
 const dropCache = new Map();
 /** Teardrop: round at -Y, soft point at +Y. `k` is how much it narrows toward the tip. */
 export function drop(k = 0.8) {
   if (dropCache.has(k)) return dropCache.get(k);
-  const g = SPH.clone();
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const t = (p.getY(i) + 1) / 2, s = 1 - k * t * t * (0.5 + 0.5 * t);
-    p.setX(i, p.getX(i) * s); p.setZ(i, p.getZ(i) * s);
-  }
-  const sg = smoothGeo(g);
+  const make = (src) => {
+    const g = src.clone(), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const t = (p.getY(i) + 1) / 2, s = 1 - k * t * t * (0.5 + 0.5 * t);
+      p.setX(i, p.getX(i) * s); p.setZ(i, p.getZ(i) * s);
+    }
+    return smoothGeo(g);
+  };
+  const sg = make(SPH);
+  sg.userData = { lods: [[5.6, make(SPM)]] }; // a fresh object: clones share userData with their source
   dropCache.set(k, sg);
   return sg;
 }
 
-const EYE = '#33203f', INKC = '#3d2a4d', BLUSH = '#ff9fbd', WHITE = '#ffffff';
+const EYE = '#33203f', INKC = INK_COLOR, BLUSH = '#ff9fbd', WHITE = '#ffffff';
 export const HEAD_C = [1, 22.5, 0];
 export const SKIN0 = SKINS[0];
 
@@ -43,41 +53,115 @@ function both(b, g, o) {
   }
 }
 
+// ---- heads are ellipsoids with chubby cheeks: `cheek` widens the lower half and slims the crown
+const HEAD_BALL = new THREE.SphereGeometry(1, 26, 16);
+const skull = (x, y, z, cheek = 0.15) => Object.assign([x, y, z], { cheek });
+const puffed = (H, v) => { // v: point on the ellipsoid, relative to its centre
+  if (!H.cheek) return v;
+  const y = v.y / H[1], k = 1 - H.cheek * y * (1 - y * y);
+  v.x *= k; v.z *= k;
+  return v;
+};
+function headBall(H) {
+  const g = HEAD_BALL.clone().scale(H[0], H[1], H[2]), p = g.attributes.position, v = new V3();
+  for (let i = 0; i < p.count; i++) { puffed(H, v.fromBufferAttribute(p, i)); p.setXYZ(i, v.x, v.y, v.z); }
+  return smoothGeo(g);
+}
+
 // ---- spots on an ellipsoid (the head): position + a frame whose +X is the surface normal
 function fr(H, yaw, pitch, tilt = 0, out = 0, c = [0, 0, 0]) {
   const cp = Math.cos(pitch);
   const d = [cp * Math.cos(yaw), Math.sin(pitch), cp * Math.sin(yaw)];
-  const p = [c[0] + d[0] * (H[0] + out), c[1] + d[1] * (H[1] + out), c[2] + d[2] * (H[2] + out)];
+  const v = puffed(H, new V3(d[0] * H[0], d[1] * H[1], d[2] * H[2]));
+  const p = [c[0] + v.x + d[0] * out, c[1] + v.y + d[1] * out, c[2] + v.z + d[2] * out];
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, -yaw, pitch, 'YZX'));
   return { p, q };
 }
 function surf(H, yaw, pitch, out = 0, c = [0, 0, 0]) { const f = fr(H, yaw, pitch, 0, out, c); return new V3(...f.p); }
+const inFrame = (f, x, y, z) => new V3(x, y, z).applyQuaternion(f.q).add(new V3(...f.p));
 function dec(b, g, f, off, s, c, o = {}) {
-  const v = new V3(off[0], off[1], off[2]).applyQuaternion(f.q).add(new V3(...f.p));
-  b.add(g, { p: [v.x, v.y, v.z], q: f.q, s, c, ch: o.ch || 'unlit', ink: o.ink || 0 });
+  b.add(g, { p: inFrame(f, ...off).toArray(), q: f.q, s, c, ch: o.ch || 'unlit', m: o.m, ink: o.ink || 0 });
 }
 
+// ---- outlines for markings: angle -> radius (1 = the edge of a w x h oval); angle 0 is sideways, pi/2 is up
+const SHAPE = {
+  oval: () => 1,
+  leaf: (a) => 1 / (Math.abs(Math.cos(a)) + Math.abs(Math.sin(a))) * (1 + 0.28 * Math.abs(Math.sin(2 * a))),
+  hex: (a) => Math.cos(Math.PI / 6) / Math.cos(((a + Math.PI / 6 + Math.PI * 4) % (Math.PI / 3)) - Math.PI / 6),
+  scale: (a) => (Math.sin(a) > 0 ? 1 - 0.35 * Math.sin(a) : 1), // feather: round below, flat above
+};
+/**
+ * A marking painted onto a head or body: a patch that follows the surface exactly.
+ * E: { H, c } ellipsoid; o: { yaw, pitch, tilt, w, h, shape, out (gap above the surface), puff (extra height in the middle), c, m, segs }
+ */
+function mark(b, H, o) {
+  const { yaw = 0, pitch = 0, tilt = 0, w, h, shape = 'oval', out = 0.1, puff = 0, at = [0, 0, 0], segs = 18, rings = 3 } = o;
+  const f = fr(H, yaw, pitch, tilt, 0, at), r = SHAPE[shape], C = new V3(...at), pos = [], nor = [], idx = [];
+  const put = (u, v, lift) => {
+    const d = inFrame(f, 0, v, u).sub(C), k = 1 / Math.hypot(d.x / H[0], d.y / H[1], d.z / H[2]);
+    d.multiplyScalar(k);
+    const n = new V3(d.x / H[0] ** 2, d.y / H[1] ** 2, d.z / H[2] ** 2).normalize();
+    puffed(H, d).add(C).addScaledVector(n, out + lift);
+    pos.push(d.x, d.y, d.z); nor.push(n.x, n.y, n.z);
+  };
+  put(0, 0, puff);
+  for (let i = 1; i <= rings; i++) for (let j = 0; j < segs; j++) {
+    const a = (j / segs) * Math.PI * 2, t = i / rings, q = r(a) * t;
+    put(Math.cos(a) * q * w, Math.sin(a) * q * h, puff * (1 - t * t * t));
+  }
+  for (let j = 0; j < segs; j++) {
+    const n = (j + 1) % segs;
+    idx.push(0, 1 + n, 1 + j);
+    for (let i = 0; i < rings - 1; i++) { const p = 1 + i * segs, q = p + segs; idx.push(p + j, p + n, q + j, p + n, q + n, q + j); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  if (puff > 0.2) g.computeVertexNormals();
+  b.add(g, { c: o.c, ch: 'lit', m: o.m || 'fur', ink: 0 });
+}
+/** The same marking on both sides. */
+const marks = (b, H, o) => { for (const s of [1, -1]) mark(b, H, { ...o, yaw: s * o.yaw, tilt: s * (o.tilt || 0) }); };
+
+/** One round feather: a dark scalloped edge under a paler vane. */
+function feather(b, H, { w, c, edge, out, ...o }) {
+  mark(b, H, { ...o, w, h: w, shape: 'scale', c: edge, out, segs: 12, rings: 2 });
+  mark(b, H, { ...o, pitch: o.pitch + 0.05, w: w * 0.86, h: w * 0.86, shape: 'scale', c, out: out + 0.05, segs: 12, rings: 2 });
+}
+
+/** Closed eyelids, shown for a blink: a skin-coloured cap over the eye with a lash line. */
+function lid(b, f, w, h, col, out = 0.35) {
+  const L = b.lids ||= new Bake();
+  dec(L, DOT, f, [out, 0, 0], [1.05, h * 1.08, w * 1.12], col, { ch: 'lit', m: 'fur' });
+  const pts = [-1, -0.5, 0, 0.5, 1].map((u) => inFrame(f, out + 1.05 * Math.sqrt(1 - 0.72 * u * u), -h * 0.28 * (1 - u * u), u * w));
+  L.add(tubeGeo({ pts, rings: 9, segs: 5, radius: () => 0.36 }), { ch: 'unlit', c: INKC });
+}
+/** Big soft eyes: a coloured glow low in the iris, two highlights and a lash line along the top. */
 function eye(b, H, s, o = {}) {
-  const { yaw = 0.42, pitch = 0.05, w = 2.4, h = 3.1, col = EYE, c = [0, 0, 0], t = 1.0, tilt = 0, out = 0 } = o;
+  const { yaw = 0.42, pitch = 0.05, w = 2.4, h = 3.1, glow = '#8a5fb0', c = [0, 0, 0], t = 1.0, tilt = 0, out = 0, skin = WHITE, flick = false } = o;
   const f = fr(H, s * yaw, pitch, s * tilt, out, c);
-  dec(b, SPL, f, [0, 0, 0], [t, h, w], col);
-  dec(b, SPL, f, [t * 0.75, h * 0.34, w * 0.3], [0.45, w * 0.36, w * 0.36], WHITE);
-  dec(b, SPL, f, [t * 0.75, -h * 0.34, -w * 0.34], [0.4, w * 0.17, w * 0.17], WHITE);
+  dec(b, DOT, f, [0, 0, 0], [t, h, w], [mixHex(EYE, glow, 0.62), EYE]);
+  dec(b, DOT, f, [t * 0.72, h * 0.34, w * 0.3], [0.5, w * 0.38, w * 0.36], WHITE);
+  dec(b, DOT, f, [t * 0.72, -h * 0.4, -w * 0.32], [0.42, w * 0.19, w * 0.19], WHITE);
+  const lash = [0.16, 0.36, 0.6, 0.84].map((u) => { const a = Math.PI * u; return inFrame(f, t * 0.32, Math.sin(a) * h * 1.0, Math.cos(a) * s * w * 1.03); });
+  if (flick) lash.unshift(inFrame(f, t * 0.1, h * 0.36, s * w * 1.3)); // little flick at the outer corner
+  b.add(tubeGeo({ pts: lash, rings: 11, segs: 5, radius: (u) => 0.2 + 0.3 * Math.sin(Math.PI * Math.min(1, u * 1.1 + 0.05)) }), { ch: 'unlit', c: INKC });
+  lid(b, f, w, h, skin);
 }
 function browArc(b, H, s, o = {}) {
   const { yaw = 0.45, pitch = 0.5, tilt = 0, len = 3.4, thick = 0.42, arch = 0.5, c = [0, 0, 0], col = INKC } = o;
   const f = fr(H, s * yaw, pitch, -s * tilt, 0.15, c);
-  const pts = [[0, 0, -len / 2], [0, arch, 0], [0, 0, len / 2]].map((q) => new V3(...q).applyQuaternion(f.q).add(new V3(...f.p)));
-  b.add(tubeGeo({ pts, rings: 10, segs: 6, radius: () => thick }), { ch: 'unlit', c: col });
+  const pts = [[0, 0, -len / 2], [0, arch, 0], [0, 0, len / 2]].map((q) => inFrame(f, ...q));
+  b.add(tubeGeo({ pts, rings: 7, segs: 5, radius: (t) => thick * (0.55 + 0.6 * Math.sin(Math.PI * t)) }), { ch: 'unlit', c: col });
 }
 function blush(b, H, s, o = {}) {
-  const { yaw = 0.95, pitch = -0.16, w = 2.6, h = 1.6, c = [0, 0, 0] } = o;
-  dec(b, SPL, fr(H, s * yaw, pitch, 0, 0, c), [0, 0, 0], [0.45, h, w], BLUSH);
+  const { yaw = 0.95, pitch = -0.16, w = 2.6, h = 1.6 } = o;
+  mark(b, H, { yaw: s * yaw, pitch, w, h, out: 0.24, c: BLUSH, m: 'face', rings: 2, segs: 14 });
 }
 function smile(b, H, o = {}) {
   const { yaw = 0, width = 0.22, pitch = -0.3, lift = 0.08, c = [0, 0, 0], thick = 0.38, col = INKC, skew = 0 } = o;
-  const pts = [-1, -0.5, 0, 0.5, 1].map((u) => surf(H, yaw + u * width, pitch + lift * u * u + skew * u, 0.1, c));
-  b.add(tubeGeo({ pts, rings: 14, segs: 6, radius: () => thick }), { ch: 'unlit', c: col });
+  const pts = [-1, -0.5, 0, 0.5, 1].map((u) => surf(H, yaw + u * width, pitch + lift * u * u + skew * u, 0.16, c));
+  b.add(tubeGeo({ pts, rings: 12, segs: 5, radius: (t) => thick * (0.65 + 0.4 * Math.sin(Math.PI * t)) }), { ch: 'unlit', c: col });
 }
 function catMouth(b, H, o = {}) {
   const { pitch = -0.26, width = 0.1 } = o;
@@ -86,216 +170,257 @@ function catMouth(b, H, o = {}) {
 function nose(b, H, o) {
   const { yaw = 0, pitch = -0.1, s = [1, 0.8, 1.3], col = INKC, out = 0 } = o;
   const f = fr(H, yaw, pitch, 0, out);
-  dec(b, SPL, f, [0, 0, 0], s, col, { ch: 'lit', ink: 0.25 });
-  dec(b, SPL, f, [s[0] * 0.7, s[1] * 0.35, s[2] * 0.3], [0.3, 0.3, 0.45], WHITE);
+  dec(b, SPL, f, [0, 0, 0], s, col, { ch: 'lit', m: 'plastic', ink: 0.22 });
+  dec(b, DOT, f, [s[0] * 0.62, s[1] * 0.4, s[2] * 0.3], [0.35, 0.28, 0.42], WHITE);
+}
+/** Soft tufts of fur: pointed drops fanned out from one spot. list: [dir, length, width] */
+function tuft(b, p, list, c, ink = 0.35) {
+  for (const [d, len, w] of list) {
+    const n = new V3(...d).normalize();
+    b.add(drop(0.75), { p: [p[0] + n.x * len * 0.7, p[1] + n.y * len * 0.7, p[2] + n.z * len * 0.7], dir: d, q: aimQ(d), s: [w, len, w], c, m: 'fur', ink });
+  }
 }
 
 // ------------------------------------------------------------------ heads
-// Each returns { H, bake, ears: [{ bake, pos, side }] }.
+// Each returns { H, bake, ears: [{ bake, pos, side }] }. The backs matter most: that is what players look at all race.
 const HEADS = {
   ribbit(ch) {
-    const H = [10.4, 8.8, 12.4], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
-    both(b, SPH, { p: [2.2, 7.0, 6.3], s: 4.7, c: ch.body, ink: 0.65 });
+    const H = skull(10.4, 8.8, 12.4, 0.12), b = new Bake(), skin = [deep(ch.body, 0.16), ch.body];
+    b.add(headBall(H), { c: skin, m: 'skin', ink: 0.7 });
+    both(b, SPH, { p: [2.2, 7.0, 6.3], s: 4.7, c: skin, m: 'skin', ink: 0.62 });
+    const E = [4.7, 4.7, 4.7];
     for (const s of [1, -1]) {
-      const c = [2.2, 7.0, s * 6.3], f = fr([4.7, 4.7, 4.7], s * 0.14, 0.1, 0, 0, c);
-      dec(b, SPL, f, [0, 0, 0], [1.1, 3.5, 3.5], WHITE);
-      dec(b, SPL, f, [0.7, -0.2, 0], [0.8, 2.3, 2.2], EYE);
-      dec(b, SPL, f, [1.3, 0.9, 0.7], [0.4, 0.95, 0.95], WHITE);
-      dec(b, SPL, f, [1.2, -0.9, -0.6], [0.35, 0.45, 0.45], WHITE);
-      const nf = fr(H, s * 0.1, 0.05, 0, 0.05);
-      dec(b, SPL, nf, [0, 0, 0], [0.5, 0.45, 0.7], INKC);
+      const c = [2.2, 7.0, s * 6.3], f = fr(E, s * 0.14, 0.1, 0, 0, c);
+      mark(b, E, { at: c, yaw: s * 0.14, pitch: 0.1, w: 4.1, h: 4.1, c: deep(ch.body, 0.22), m: 'skin', out: 0.08, rings: 4 });
+      dec(b, DOT, f, [0, 0, 0], [1.1, 3.5, 3.5], WHITE);
+      dec(b, DOT, f, [0.72, -0.2, 0], [0.8, 2.35, 2.25], ['#3f8a5a', EYE]);
+      dec(b, DOT, f, [1.25, 0.9, 0.7], [0.4, 0.95, 0.9], WHITE);
+      dec(b, DOT, f, [1.2, -1.1, -0.7], [0.35, 0.45, 0.45], WHITE);
+      lid(b, f, 3.5, 3.5, ch.body, 0.8);
+      dec(b, DOT, fr(H, s * 0.1, 0.05, 0, 0.05), [0, 0, 0], [0.45, 0.45, 0.7], INKC);
       blush(b, H, s, { yaw: 0.98, pitch: -0.28, w: 2.8, h: 1.8 });
-      dec(b, SPL, fr(H, s * 0.62, 0.95), [0, 0, 0], [0.5, 1.4, 1.4], ch.mark, { ch: 'lit' });
+      // frog spots over the crown and down the back
+      mark(b, H, { yaw: s * 2.45, pitch: 0.52, tilt: s * 0.5, w: 2.7, h: 1.9, c: ch.mark, m: 'skin' });
+      mark(b, H, { yaw: s * 2.0, pitch: 0.1, w: 1.5, h: 1.2, c: ch.mark, m: 'skin' });
+      mark(b, H, { yaw: s * 2.75, pitch: -0.05, w: 1.1, h: 0.9, c: ch.mark, m: 'skin', segs: 12 });
+      mark(b, E, { at: c, yaw: Math.PI - s * 0.2, pitch: 0.45, w: 1.7, h: 1.3, c: ch.mark, m: 'skin', segs: 14 });
     }
-    dec(b, SPL, fr(H, Math.PI, 0.7), [0, 0, 0], [0.5, 1.6, 1.8], ch.mark, { ch: 'lit' });
-    b.add(SPH, { p: [3.4, -4.3, 0], s: [6.2, 2.1, 7.4], c: ch.belly, ink: 0 });
-    smile(b, H, { width: 0.5, pitch: -0.3, lift: 0.1, thick: 0.4 });
+    mark(b, H, { yaw: Math.PI, pitch: 0.8, w: 1.9, h: 2.3, c: ch.mark, m: 'skin' });
+    b.add(SPH, { p: [3.4, -4.3, 0], s: [6.4, 2.1, 7.8], c: ch.belly, m: 'skin' });
+    smile(b, H, { width: 0.5, pitch: -0.3, lift: 0.1, thick: 0.42 });
     return { H, bake: b, ears: [] };
   },
 
   pip(ch) {
-    const H = [10.8, 10.4, 11.6], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
-    for (const s of [1, -1]) dec(b, SPH, fr(H, s * 0.36, -0.02, 0, -0.9), [0, 0, 0], [2.0, 6.8, 5.9], ch.belly, { ch: 'lit' });
-    dec(b, SPH, fr(H, 0, -0.5, 0, -0.9), [0, 0, 0], [2.0, 3.6, 6.8], ch.belly, { ch: 'lit' });
+    const H = skull(10.8, 10.4, 11.6), b = new Bake(), navy = [deep(ch.body, 0.2), ch.body];
+    b.add(headBall(H), { c: navy, ink: 0.7, m: 'fur' });
+    // white face: two round eye lobes joined over the cheeks
+    marks(b, H, { yaw: 0.36, pitch: -0.02, w: 5.6, h: 6.4, c: ch.belly, out: 0.12, rings: 4 });
+    mark(b, H, { pitch: -0.42, w: 7.2, h: 3.7, c: ch.belly, out: 0.14, rings: 4 });
     for (const s of [1, -1]) {
-      eye(b, H, s, { yaw: 0.37, pitch: 0.06, w: 2.1, h: 2.9, t: 1.0, out: 1.1 });
-      blush(b, H, s, { yaw: 0.8, pitch: -0.18, w: 2.0, h: 1.4 });
+      eye(b, H, s, { yaw: 0.37, pitch: 0.06, w: 2.1, h: 2.9, t: 1.0, out: 0.2, glow: '#4f74d8' });
+      blush(b, H, s, { yaw: 0.78, pitch: -0.2, w: 2.0, h: 1.4 });
       browArc(b, H, s, { yaw: 0.37, pitch: 0.62, tilt: 0.25, len: 3.0, arch: 0.3 });
+      mark(b, H, { yaw: s * 1.7, pitch: -0.12, tilt: s * 0.35, w: 1.9, h: 3.4, c: mixHex(ch.mark, '#ffd97a', 0.4), out: 0.1 }); // golden ear patch, seen from behind
     }
-    // beak
-    b.add(drop(0.7), { p: [H[0] * 0.98 + 1.0, -1.6, 0], r: [0, 0, -Math.PI / 2], s: [1.6, 3.2, 3.0], c: ch.mark, ink: 0.4 });
-    b.add(drop(0.7), { p: [H[0] * 0.98 + 0.4, -3.2, 0], r: [0, 0, -Math.PI / 2], s: [1.0, 2.2, 2.3], c: '#f29b4a', ink: 0.35 });
-    // tuft
-    for (const [z, rx] of [[-1.5, -0.45], [0, 0], [1.5, 0.45]]) {
-      b.add(drop(0.7), { p: [-1.5, H[1] * 0.95 + 1.4, z], dir: [-0.35, 1, rx * 1.2], s: [0.9, 3.0, 0.9], c: ch.body, ink: 0.35 });
-    }
+    b.add(drop(0.7), { p: [H[0] * 0.98 + 1.0, -1.6, 0], r: [0, 0, -Math.PI / 2], s: [1.6, 3.2, 3.0], c: ch.mark, m: 'plastic', ink: 0.38 });
+    b.add(drop(0.7), { p: [H[0] * 0.98 + 0.4, -3.2, 0], r: [0, 0, -Math.PI / 2], s: [1.0, 2.2, 2.3], c: '#f29b4a', m: 'plastic', ink: 0.33 });
+    // windswept tuft
+    tuft(b, [-1.6, H[1] * 0.9, 0], [[[-0.55, 1, 0], 3.6, 1.2], [[-0.75, 0.75, 0.75], 2.8, 1.0], [[-0.75, 0.75, -0.75], 2.8, 1.0]], ch.body);
     return { H, bake: b, ears: [] };
   },
 
   clover(ch) {
-    const H = [10.8, 10, 12.2], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
+    const H = skull(10.8, 10, 12.2), b = new Bake(), fur = [mixHex(ch.body, '#f3b9c4', 0.55), ch.body];
+    b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
     for (const s of [1, -1]) {
-      eye(b, H, s, { yaw: 0.4, pitch: 0.03, w: 2.2, h: 3.2 });
+      eye(b, H, s, { yaw: 0.4, pitch: 0.03, w: 2.2, h: 3.2, glow: '#ff6f9f', skin: ch.body, flick: true });
       blush(b, H, s, { yaw: 0.88, pitch: -0.2 });
-      browArc(b, H, s, { yaw: 0.4, pitch: 0.55, tilt: 0.02, len: 2.8, arch: 0.7, thick: 0.34 });
+      browArc(b, H, s, { yaw: 0.4, pitch: 0.55, tilt: 0.02, len: 2.8, arch: 0.7, thick: 0.32 });
     }
     nose(b, H, { pitch: -0.1, s: [0.9, 0.75, 1.2], col: '#ff8fb5', out: 0.1 });
     catMouth(b, H, { pitch: -0.27, width: 0.08 });
-    // little buck teeth
-    both(b, SPL, { p: [surf(H, 0, -0.34, 0.2).x, surf(H, 0, -0.34).y - 0.2, 0.55], s: [0.5, 1.15, 0.6], c: WHITE, ch: 'unlit' });
-    // cheek fluff tuft between the ears
-    b.add(SPH, { p: [-0.8, H[1] * 0.92, 0], s: [2.6, 1.6, 2.6], c: ch.body, ink: 0.4 });
+    both(b, SPL, { p: [surf(H, 0, -0.34, 0.2).x, surf(H, 0, -0.34).y - 0.2, 0.55], s: [0.5, 1.15, 0.6], c: WHITE, ch: 'unlit' }); // buck teeth
+    // fluff between the ears
+    tuft(b, [-0.6, H[1] * 0.86, 0], [[[0.35, 1, 0], 2.8, 1.5], [[-0.7, 0.9, 0.5], 2.8, 1.4], [[-0.7, 0.9, -0.5], 2.8, 1.4]], fur);
+    // a four-leaf clover tucked behind one ear
+    const f = fr(H, 2.35, 0.62, 0, 0.5);
+    for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + (k * Math.PI) / 2; dec(b, SPH, f, [0, Math.sin(a) * 1.75, Math.cos(a) * 1.75], [0.75, 1.75, 1.75], ['#3fae5c', '#7ddc7a'], { ch: 'lit', m: 'plastic', ink: 0.3 }); }
+    dec(b, DOT, f, [0.5, 0, 0], [0.5, 0.8, 0.8], '#ffe36e', { ch: 'lit' });
     const ear = new Bake();
-    ear.add(drop(0.62), { p: [0, 9.2, 0], s: [2.7, 9.8, 2.2], c: ch.body, ink: 0.7 });
-    ear.add(drop(0.6), { p: [1.0, 9.0, 0], s: [1.5, 7.4, 1.0], c: ch.mark, ink: 0 });
+    ear.add(drop(0.62), { p: [0, 9.2, 0], s: [2.7, 9.8, 2.3], c: fur, m: 'fur', ink: 0.65 });
+    ear.add(drop(0.6), { p: [1.0, 9.0, 0], s: [1.9, 7.6, 1.3], c: [ch.mark, mixHex(ch.mark, '#ffffff', 0.25)], m: 'fur' });
     return { H, bake: b, ears: [{ bake: ear, pos: [-1.4, 7.4, 4.9] }] };
   },
 
   ziggy(ch) {
-    const H = [11, 9.8, 12.6], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
+    const H = skull(11, 9.8, 12.6), b = new Bake(), fur = [deep(ch.body, 0.16), ch.body], cream = [mixHex(ch.belly, '#ffc79a', 0.45), ch.belly];
+    b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
     for (const s of [1, -1]) {
-      dec(b, SPH, fr(H, s * 0.5, -0.32, 0, -0.5), [0, 0, 0], [2.0, 4.4, 5.2], ch.belly, { ch: 'lit' });
-      eye(b, H, s, { yaw: 0.42, pitch: 0.1, w: 2.1, h: 3.0, tilt: -0.12 });
-      blush(b, H, s, { yaw: 0.92, pitch: -0.18 });
+      mark(b, H, { yaw: s * 0.56, pitch: -0.36, tilt: s * 0.35, w: 6.4, h: 3.9, c: cream, out: 0.12, rings: 4 });
+      eye(b, H, s, { yaw: 0.42, pitch: 0.1, w: 2.1, h: 3.0, tilt: -0.12, glow: '#d9792f', skin: ch.body });
+      blush(b, H, s, { yaw: 0.92, pitch: -0.16, w: 2.2, h: 1.4 });
       browArc(b, H, s, { yaw: 0.42, pitch: 0.55, tilt: 0.3, len: 3.0, arch: 0.35 });
+      tuft(b, [2.6, -3.0, s * 10.2], [[[-0.55, 0.25, s], 3.2, 1.6], [[-0.35, -0.4, s], 3.6, 1.7]], cream, 0.45); // cheek fluff
     }
-    // cheek fluff
-    both(b, drop(0.8), { p: [3.8, -3.2, 10.0], dir: [-0.3, -0.2, 1], s: [2.0, 4.6, 2.6], c: ch.belly, ink: 0.5 });
     // snout
-    b.add(drop(0.72), { p: [10.6, -2.8, 0], r: [0, 0, -Math.PI / 2], s: [3.3, 4.8, 4.6], c: ch.belly, ink: 0.55 });
-    b.add(SPL, { p: [15.1, -2.0, 0], s: [1.3, 1.05, 1.5], c: ch.mark, ch: 'lit', ink: 0.3 });
-    b.add(SPL, { p: [15.5, -1.5, 0.5], s: [0.3, 0.35, 0.5], c: WHITE, ch: 'unlit' });
+    b.add(drop(0.72), { p: [10.6, -2.8, 0], r: [0, 0, -Math.PI / 2], s: [3.3, 4.8, 4.6], c: cream, m: 'fur', ink: 0.5 });
+    b.add(SPL, { p: [15.1, -2.0, 0], s: [1.3, 1.05, 1.5], c: deep(ch.mark, 0.3), m: 'plastic', ink: 0.28 });
+    b.add(DOT, { p: [15.95, -1.5, 0.5], s: [0.3, 0.3, 0.45], c: WHITE, ch: 'unlit' });
     const mo = [-1, -0.5, 0.0, 0.5, 1].map((u) => new V3(14.2 - Math.abs(u) * 0.2, -4.6 + u * u * 0.5 - 0.4 + (u > 0 ? 0.3 * u : 0), u * 3.0));
-    b.add(tubeGeo({ pts: mo, rings: 12, segs: 6, radius: () => 0.34 }), { ch: 'unlit', c: INKC });
-    // ears with dark tips and cream inside
-    const tip = (x, y) => (y > 15.4 ? ch.mark : ch.body);
-    both(b, drop(0.78), { p: [-1.6, 11.2, 6.4], dir: [-0.18, 1, 0.42], s: [2.2, 7.2, 4.6], c: tip, ink: 0.65 });
-    both(b, drop(0.75), { p: [-0.5, 10.6, 6.3], dir: [-0.18, 1, 0.42], s: [1.5, 5.0, 3.0], c: ch.belly, ink: 0 });
+    b.add(tubeGeo({ pts: mo, rings: 12, segs: 5, radius: () => 0.34 }), { ch: 'unlit', c: INKC });
+    // ears dipped in dark, cream inside; a darker crest runs down the back of the head
+    const tip = (x, y) => (y > 13.6 ? ch.mark : y > 13 ? mixHex(ch.mark, ch.body, 0.4) : ch.body);
+    both(b, drop(0.78), { p: [-1.6, 11.2, 6.4], dir: [-0.18, 1, 0.42], s: [2.2, 7.2, 4.6], c: tip, m: 'fur', ink: 0.62 });
+    both(b, drop(0.75), { p: [-0.5, 10.6, 6.3], dir: [-0.18, 1, 0.42], s: [1.5, 5.0, 3.0], c: cream, m: 'fur' });
+    mark(b, H, { yaw: Math.PI, pitch: 0.62, w: 3.2, h: 8.8, shape: 'leaf', c: deep(ch.body, 0.17), out: 0.1, rings: 5, segs: 20 });
+    tuft(b, [-1.0, H[1] * 0.9, 0], [[[-0.2, 1, 0.12], 2.9, 1.2], [[-0.8, 0.9, -0.35], 2.6, 1.1], [[-0.8, 0.9, 0.4], 2.2, 1.0]], fur);
     return { H, bake: b, ears: [] };
   },
 
   mochi(ch) {
-    const H = [10.6, 9.8, 12.4], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
+    const H = skull(10.6, 9.8, 12.4), b = new Bake(), fur = [deep(ch.body, 0.13), ch.body];
+    b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
+    mark(b, H, { pitch: -0.34, w: 4.6, h: 2.7, c: ch.belly, out: 0.1 });
     for (const s of [1, -1]) {
-      eye(b, H, s, { yaw: 0.4, pitch: 0.04, w: 2.1, h: 3.1 });
+      eye(b, H, s, { yaw: 0.4, pitch: 0.04, w: 2.1, h: 3.1, glow: '#9a6bff', skin: ch.body, flick: true });
       blush(b, H, s, { yaw: 0.88, pitch: -0.22, w: 2.6 });
-      browArc(b, H, s, { yaw: 0.4, pitch: 0.55, tilt: 0.0, len: 2.8, arch: 0.7, thick: 0.34 });
-      // whiskers
-      for (const k of [-1, 0, 1]) {
-        b.add(SPT, { p: [8.6, -2.6 + k * 1.1, s * 10.6], r: [k * 0.18 * s, -0.45 * s, k * 0.12], s: [0.2, 0.2, 5.0], c: INKC, ch: 'unlit' });
-      }
+      browArc(b, H, s, { yaw: 0.4, pitch: 0.55, tilt: 0.0, len: 2.8, arch: 0.7, thick: 0.32 });
+      for (const k of [-0.6, 0.6]) b.add(SPT, { p: [8.0, -2.6 + k * 1.5, s * 10.9], r: [k * 0.3 * s, -0.7 * s, 0], s: [0.22, 0.22, 3.2], c: INKC, ch: 'unlit' }); // whiskers
+      for (const k of [0, 1]) mark(b, H, { yaw: s * (1.62 + k * 0.08), pitch: 0.12 - k * 0.32, tilt: s * 0.12, w: 3.4 - k * 0.8, h: 0.78, shape: 'leaf', c: ch.mark, out: 0.1 }); // side stripes
     }
     nose(b, H, { pitch: -0.09, s: [0.9, 0.7, 1.15], col: '#ff7fa6', out: 0.1 });
     catMouth(b, H, { pitch: -0.25, width: 0.1 });
-    for (const z of [-2.2, 0, 2.2]) dec(b, SPL, fr(H, z * 0.07, 0.98), [0, 0, 0], [0.5, 1.9, 0.6], ch.mark, { ch: 'lit' });
-    both(b, drop(0.78), { p: [-0.6, 10.2, 7.7], dir: [-0.12, 1, 0.58], s: [1.9, 5.6, 4.6], c: ch.body, ink: 0.65 });
-    both(b, drop(0.75), { p: [0.8, 9.8, 7.5], dir: [-0.12, 1, 0.58], s: [1.3, 4.2, 3.0], c: ch.mark, ink: 0 });
+    // tabby stripes from the brow, over the crown and down the back
+    for (const z of [-1, 0, 1]) {
+      mark(b, H, { yaw: z * 0.24, pitch: 0.98, tilt: -z * 0.1, w: 0.75, h: 2.3 - Math.abs(z) * 0.4, shape: 'leaf', c: ch.mark, segs: 14 });
+      mark(b, H, { yaw: Math.PI + z * 0.42, pitch: 0.62 - Math.abs(z) * 0.05, tilt: z * 0.12, w: 1.15, h: 4.4 - Math.abs(z) * 1.1, shape: 'leaf', c: ch.mark });
+    }
+    const tip = (x, y) => (y > 14.2 ? ch.mark : y > 13.4 ? mixHex(ch.mark, ch.body, 0.45) : ch.body);
+    both(b, drop(0.78), { p: [-0.6, 10.2, 7.7], dir: [-0.12, 1, 0.58], s: [1.9, 5.6, 4.6], c: tip, m: 'fur', ink: 0.62 });
+    both(b, drop(0.75), { p: [0.8, 9.8, 7.5], dir: [-0.12, 1, 0.58], s: [1.3, 4.2, 3.0], c: '#ff9fc0', m: 'fur' });
     return { H, bake: b, ears: [] };
   },
 
   hoot(ch) {
-    const H = [10.6, 10.2, 13.0], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
-    for (const s of [1, -1]) dec(b, SPH, fr(H, s * 0.43, 0.02, 0, -0.6), [0, 0, 0], [1.6, 6.8, 6.6], ch.belly, { ch: 'lit' });
+    const H = skull(10.6, 10.2, 13.0, 0.1), b = new Bake(), fur = [deep(ch.body, 0.18), ch.body], cream = [mixHex(ch.belly, '#e9b98c', 0.4), ch.belly];
+    b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
+    marks(b, H, { yaw: 0.43, pitch: 0.02, w: 6.4, h: 6.5, c: cream, out: 0.14, puff: 0.7, rings: 4, segs: 22 });
     for (const s of [1, -1]) {
-      const f = fr(H, s * 0.43, 0.02, 0, 0);
-      dec(b, SPL, f, [0.35, 0, 0], [0.9, 4.5, 4.5], '#ffcf5e');
-      dec(b, SPL, f, [0.9, 0, 0], [0.8, 2.9, 2.9], EYE);
-      dec(b, SPL, f, [1.4, 1.2, 0.9], [0.4, 1.1, 1.1], WHITE);
-      dec(b, SPL, f, [1.3, -1.0, -0.8], [0.35, 0.5, 0.5], WHITE);
-      blush(b, H, s, { yaw: 0.98, pitch: -0.2, w: 2.2, h: 1.4 });
-      // heavy brow
-      b.add(drop(0.6), { p: surf(H, s * 0.5, 0.52, 0.2).toArray(), r: [-s * 0.6, 0, 0, 'XYZ'], s: [0.7, 1.0, 4.0], c: ch.mark, ch: 'lit', ink: 0.3 });
+      const f = fr(H, s * 0.43, 0.02, 0, 0.5);
+      dec(b, DOT, f, [0.25, 0, 0], [0.9, 4.5, 4.5], ['#ffb23e', '#ffdb74']);
+      dec(b, DOT, f, [0.9, 0, 0], [0.8, 2.9, 2.9], ['#7a4a3a', EYE]);
+      dec(b, DOT, f, [1.4, 1.2, 0.9], [0.4, 1.1, 1.1], WHITE);
+      dec(b, DOT, f, [1.3, -1.1, -0.8], [0.35, 0.5, 0.5], WHITE);
+      lid(b, f, 4.5, 4.5, ch.belly, 0.75);
+      blush(b, H, s, { yaw: 1.0, pitch: -0.26, w: 2.0, h: 1.3 });
+      b.add(drop(0.6), { p: surf(H, s * 0.5, 0.56, 0.3).toArray(), r: [-s * 0.6, 0, 0, 'XYZ'], s: [0.8, 1.05, 4.0], c: ch.mark, m: 'fur', ink: 0.3 }); // heavy brow
     }
-    b.add(drop(0.7), { p: [H[0] * 0.98 + 0.4, -1.8, 0], r: [0, 0, -Math.PI / 2 - 0.35], s: [1.7, 2.6, 1.9], c: '#ffb347', ink: 0.4 });
-    both(b, drop(0.7), { p: [-1.0, 9.6, 8.8], dir: [-0.25, 1, 0.85], s: [1.7, 4.6, 1.9], c: ch.mark, ink: 0.55 });
+    b.add(drop(0.7), { p: [H[0] * 0.98 + 0.9, -1.8, 0], r: [0, 0, -Math.PI / 2 - 0.35], s: [1.7, 2.6, 1.9], c: ['#f08c35', '#ffbe5a'], m: 'plastic', ink: 0.38 });
+    both(b, drop(0.7), { p: [-1.0, 9.6, 8.8], dir: [-0.25, 1, 0.85], s: [1.7, 4.6, 1.9], c: [ch.body, ch.mark], m: 'fur', ink: 0.5 });
+    // rows of round feathers down the back of the head, each row half a step along from the last
+    [[0.84, 3, 0.62], [0.5, 4, 0.47], [0.17, 5, 0.41], [-0.16, 6, 0.4]].forEach(([pitch, n, gap], row) => {
+      for (let k = 0; k < n; k++) feather(b, H, { yaw: Math.PI + (k - (n - 1) / 2) * gap, pitch, w: 2.5, out: 0.12 + (3 - row) * 0.09, c: mixHex(ch.body, ch.belly, 0.16 + row * 0.08), edge: ch.mark });
+    });
     return { H, bake: b, ears: [] };
   },
 
   bandit(ch) {
-    const H = [10.8, 9.8, 12.8], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
-    dec(b, SPH, fr(H, 0, -0.1, 0, -0.5), [0, 0, 0], [2.4, 3.4, 5.0], ch.belly, { ch: 'lit' });
+    const H = skull(10.8, 9.8, 12.8), b = new Bake(), fur = [deep(ch.body, 0.18), ch.body], pale = ch.belly;
+    b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
+    mark(b, H, { pitch: -0.2, w: 5.4, h: 4.2, c: pale, out: 0.1, puff: 0.9, rings: 4 });
     for (const s of [1, -1]) {
-      // mask patches around the eyes, tilted down toward the cheeks
-      dec(b, SPH, fr(H, s * 0.47, 0.06, s * 0.45, -0.3), [0, 0, 0], [1.4, 3.6, 5.2], ch.mark, { ch: 'lit' });
-      dec(b, SPH, fr(H, s * 0.82, -0.12, s * 0.2, -0.4), [0, 0, 0], [1.2, 2.2, 2.6], ch.mark, { ch: 'lit' });
-      const f = fr(H, s * 0.4, 0.1, 0, 0);
-      dec(b, SPL, f, [0.3, 0, 0], [0.8, 2.3, 2.1], WHITE);
-      dec(b, SPL, f, [0.8, 0.0, s * 0.15], [0.7, 1.5, 1.35], EYE);
-      dec(b, SPL, f, [1.2, 0.6, 0.45], [0.35, 0.55, 0.55], WHITE);
-      dec(b, SPL, fr(H, s * 0.4, 0.58, -s * 0.2), [0.2, 0, 0], [0.9, 1.0, 2.3], ch.belly, { ch: 'lit' });
-      blush(b, H, s, { yaw: 0.95, pitch: -0.28, w: 2.0, h: 1.3 });
+      mark(b, H, { yaw: s * 0.44, pitch: 0.5, tilt: -s * 0.2, w: 3.6, h: 1.8, c: pale, out: 0.1 }); // pale brow
+      mark(b, H, { yaw: s * 0.56, pitch: 0.02, tilt: s * 0.42, w: 6.2, h: 3.5, c: ch.mark, out: 0.2, rings: 4, segs: 22 }); // the mask
+      const f = fr(H, s * 0.4, 0.1, 0, 0.15);
+      dec(b, DOT, f, [0.2, 0, 0], [0.8, 2.5, 2.3], WHITE);
+      dec(b, DOT, f, [0.7, 0.0, s * 0.15], [0.7, 1.75, 1.55], ['#5f7ad0', EYE]);
+      dec(b, DOT, f, [1.15, 0.65, 0.5], [0.35, 0.6, 0.6], WHITE);
+      dec(b, DOT, f, [1.1, -0.8, -0.4], [0.3, 0.3, 0.3], WHITE);
+      lid(b, f, 2.3, 2.5, ch.mark, 0.6);
+      blush(b, H, s, { yaw: 0.98, pitch: -0.36, w: 2.0, h: 1.2 });
       browArc(b, H, s, { yaw: 0.42, pitch: 0.76, tilt: 0.28, len: 3.2, arch: 0.4 });
+      tuft(b, [2.6, -3.0, s * 10.6], [[[-0.5, 0.2, s], 2.7, 1.4], [[-0.4, -0.45, s], 2.9, 1.5]], pale, 0.4);
     }
-    b.add(SPL, { p: [12.9, -2.2, 0], s: [1.3, 1.0, 1.7], c: INKC, ch: 'lit', ink: 0.3 });
-    b.add(SPL, { p: [13.4, -1.7, 0.5], s: [0.3, 0.3, 0.5], c: WHITE });
-    smile(b, H, { width: 0.2, pitch: -0.32, lift: 0.07, skew: 0.04 });
-    both(b, SPH, { p: [-1.6, 8.5, 8.6], s: [2.0, 3.4, 3.4], c: ch.body, ink: 0.6 });
-    both(b, SPH, { p: [-0.3, 8.5, 8.5], s: [1.4, 2.3, 2.3], c: ch.mark, ink: 0 });
-    both(b, drop(0.8), { p: [3.4, -3.0, 10.6], dir: [-0.5, -0.2, 1], s: [1.6, 3.4, 2.0], c: ch.belly, ink: 0.4 });
+    b.add(SPL, { p: [12.9, -2.2, 0], s: [1.3, 1.0, 1.7], c: INKC, m: 'plastic', ink: 0.28 });
+    b.add(DOT, { p: [13.7, -1.75, 0.5], s: [0.3, 0.28, 0.45], c: WHITE, ch: 'unlit' });
+    smile(b, H, { width: 0.2, pitch: -0.36, lift: 0.07, skew: 0.04, thick: 0.4 });
+    both(b, SPH, { p: [-1.6, 8.5, 8.6], s: [2.0, 3.6, 3.6], c: [ch.body, ch.mark], m: 'fur', ink: 0.55 });
+    both(b, SPH, { p: [-0.2, 8.5, 8.5], s: [1.4, 2.4, 2.4], c: pale, m: 'fur' });
+    // soft dark streak from the crown to the nape
+    mark(b, H, { yaw: Math.PI, pitch: 0.62, w: 3.8, h: 9.4, shape: 'leaf', c: mixHex(ch.mark, ch.body, 0.66), out: 0.1, rings: 5, segs: 20 });
     return { H, bake: b, ears: [] };
   },
 
   bao(ch) {
-    const H = [10.8, 10, 12.8], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
+    const H = skull(10.8, 10, 12.8, 0.17), b = new Bake(), fur = ['#dccbe2', '#fffaf6'], dark = [deep(ch.mark, 0.2), mixHex(ch.mark, '#8d7aa8', 0.22)];
+    b.add(headBall(H), { c: fur, ink: 0.7, m: 'fur' });
     for (const s of [1, -1]) {
-      dec(b, SPH, fr(H, s * 0.44, 0.02, s * 0.5, -0.2), [0, 0, 0], [1.2, 3.9, 3.0], ch.mark, { ch: 'lit' });
-      const f = fr(H, s * 0.42, 0.04, 0, 0);
-      dec(b, SPL, f, [0.6, 0, 0], [0.8, 1.6, 1.5], WHITE);
-      dec(b, SPL, f, [1.1, -0.2, 0], [0.7, 1.0, 1.0], EYE);
-      dec(b, SPL, f, [1.55, 0.3, 0.3], [0.3, 0.4, 0.4], WHITE);
-      dec(b, SPL, f, [1.15, 1.0, 0], [0.9, 0.9, 1.7], ch.mark); // sleepy lid
-      blush(b, H, s, { yaw: 0.95, pitch: -0.24, w: 2.4 });
+      mark(b, H, { yaw: s * 0.44, pitch: 0.02, tilt: s * 0.5, w: 3.1, h: 4.1, c: ch.mark, out: 0.12, puff: 0.5 });
+      const f = fr(H, s * 0.42, 0.04, 0, 0.2);
+      dec(b, DOT, f, [0.5, 0, 0], [0.8, 1.75, 1.6], WHITE);
+      dec(b, DOT, f, [0.95, -0.2, 0], [0.7, 1.2, 1.1], ['#7a5a9a', EYE]);
+      dec(b, DOT, f, [1.4, 0.2, 0.35], [0.3, 0.42, 0.42], WHITE);
+      dec(b, DOT, f, [1.0, 1.05, 0], [0.95, 0.9, 1.75], mixHex(ch.mark, '#8d7aa8', 0.25)); // sleepy lid
+      lid(b, f, 1.6, 1.8, ch.mark, 1.05);
+      blush(b, H, s, { yaw: 0.95, pitch: -0.28, w: 2.4 });
     }
-    dec(b, SPH, fr(H, 0, -0.17, 0, -0.4), [0, 0, 0], [2.4, 2.4, 3.8], ch.body, { ch: 'lit', ink: 0 });
-    b.add(SPL, { p: surf(H, 0, -0.08, 0.7).toArray(), s: [1.1, 0.9, 1.6], c: ch.mark, ch: 'lit', ink: 0.3 });
-    smile(b, H, { width: 0.16, pitch: -0.3, lift: 0.07 });
-    both(b, SPH, { p: [-1.2, 8.8, 8.8], s: [2.6, 3.6, 3.6], c: ch.mark, ink: 0.6 });
+    dec(b, SPH, fr(H, 0, -0.2, 0, -0.7), [0, 0, 0], [2.6, 2.4, 3.8], '#fffaf6', { ch: 'lit', m: 'fur' });
+    b.add(SPL, { p: surf(H, 0, -0.1, 0.9).toArray(), s: [1.1, 0.9, 1.6], c: ch.mark, m: 'plastic', ink: 0.28 });
+    b.add(DOT, { p: surf(H, 0, -0.06, 1.7).toArray(), s: [0.3, 0.26, 0.5], c: WHITE, ch: 'unlit' });
+    smile(b, H, { width: 0.16, pitch: -0.34, lift: 0.07 });
+    both(b, SPH, { p: [-1.2, 8.8, 8.8], s: [2.6, 3.8, 3.8], c: dark, m: 'fur', ink: 0.55 });
+    both(b, SPH, { p: [0.4, 8.7, 8.7], s: [1.6, 2.3, 2.3], c: '#7d6a94', m: 'fur' });
+    // a bamboo sprig balanced on the crown
+    b.rod([-1.4, 9.2, -0.4], [-2.2, 13.0, -0.2], 0.5, { c: ['#4fa653', '#86d978'], m: 'plastic', ink: 0.28, segs: 6 });
+    for (const [d, len] of [[[-0.5, 0.75, 1], 3.6], [[-0.7, 0.9, -1], 3.2], [[-1, 0.35, 0.1], 3.0]]) {
+      const n = new V3(...d).normalize();
+      b.add(drop(0.85), { p: [-2.1 + n.x * len * 0.8, 12.4 + n.y * len * 0.8, -0.2 + n.z * len * 0.8], q: aimQ(d), s: [0.55, len, 1.25], c: ['#5dbb5a', '#a5e88a'], m: 'plastic', ink: 0.32 });
+    }
     return { H, bake: b, ears: [] };
   },
 
   rumble(ch) {
-    const H = [10.4, 9.6, 13.0], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
-    both(b, SPH, { p: [3.0, 8.0, 6.2], s: 3.6, c: ch.body, ink: 0.6 });
+    const H = skull(10.4, 9.6, 13.0, 0.13), b = new Bake(), skin = [deep(ch.body, 0.16), ch.body], pink = [deep(ch.mark, 0.12), ch.mark];
+    b.add(headBall(H), { c: skin, ink: 0.7, m: 'skin' });
+    both(b, SPH, { p: [3.0, 8.0, 6.2], s: 3.6, c: skin, m: 'skin', ink: 0.55 });
     for (const s of [1, -1]) {
       const c = [3.0, 8.0, s * 6.2], f = fr([3.6, 3.6, 3.6], s * 0.12, 0.12, 0, 0, c);
-      dec(b, SPL, f, [0, 0, 0], [0.8, 2.3, 2.1], EYE);
-      dec(b, SPL, f, [0.5, 0.7, 0.5], [0.4, 0.8, 0.8], WHITE);
-      dec(b, SPL, f, [0.5, -0.6, -0.5], [0.3, 0.4, 0.4], WHITE);
+      dec(b, DOT, f, [0, 0, 0], [0.8, 2.5, 2.2], ['#8a5fd0', EYE]);
+      dec(b, DOT, f, [0.55, 0.75, 0.55], [0.4, 0.85, 0.8], WHITE);
+      dec(b, DOT, f, [0.55, -0.85, -0.6], [0.3, 0.4, 0.4], WHITE);
+      lid(b, f, 2.2, 2.5, ch.body, 0.2);
       blush(b, H, s, { yaw: 1.0, pitch: -0.2, w: 2.8, h: 1.8 });
-      browArc(b, H, s, { yaw: 0.3, pitch: 1.05, tilt: -0.3, len: 3.0, arch: 0.4, c: [0, 0, 0] });
-      b.add(SPL, { p: [14.4, 0.2, s * 3.4], s: [0.4, 0.8, 0.9], c: INKC, ch: 'unlit' });
-      // little tusks
-      b.add(drop(0.6), { p: [14.0, -4.6, s * 3.8], s: [0.8, 1.2, 0.9], c: WHITE, ch: 'lit', ink: 0.25 });
+      browArc(b, H, s, { yaw: 0.3, pitch: 1.05, tilt: -0.3, len: 3.0, arch: 0.4 });
+      b.add(DOT, { p: [14.0, 0.4, s * 3.4], s: [0.5, 0.75, 0.95], c: deep(ch.mark, 0.5), ch: 'unlit' });
+      b.add(drop(0.6), { p: [14.0, -4.6, s * 3.8], s: [0.8, 1.2, 0.9], c: WHITE, m: 'plastic', ink: 0.22 }); // little tusks
     }
-    // big muzzle
-    b.add(SPH, { p: [9.4, -2.4, 0], s: [5.0, 5.6, 9.6], c: ch.mark, ink: 0.7 });
+    b.add(SPH, { p: [9.4, -2.4, 0], s: [5.0, 5.6, 9.6], c: pink, m: 'skin', ink: 0.62 }); // big muzzle
     const mo = [-1, -0.5, 0, 0.5, 1].map((u) => new V3(13.8 - u * u * 0.9, -4.5 + u * u * 0.4, u * 5.4));
-    b.add(tubeGeo({ pts: mo, rings: 12, segs: 6, radius: () => 0.36 }), { ch: 'unlit', c: INKC });
-    both(b, SPH, { p: [-2.4, 8.2, 10.4], s: [1.8, 2.8, 2.8], c: ch.body, ink: 0.55 });
-    both(b, SPH, { p: [-1.5, 8.2, 10.4], s: [1.2, 1.9, 1.9], c: ch.mark, ink: 0 });
+    b.add(tubeGeo({ pts: mo, rings: 12, segs: 5, radius: () => 0.36 }), { ch: 'unlit', c: INKC });
+    both(b, SPH, { p: [-2.4, 8.2, 10.4], s: [1.8, 3.0, 3.0], c: skin, m: 'skin', ink: 0.52 });
+    both(b, SPH, { p: [-1.4, 8.2, 10.4], s: [1.2, 2.0, 2.0], c: ch.mark, m: 'skin' });
+    // a cluster of dapples to one side (never a pair: two spots on the back of a head look like eyes) and a silly tuft of hair
+    for (const [yaw, pitch, w] of [[2.5, 0.5, 2.0], [2.2, 0.16, 1.4], [2.75, 0.1, 1.0], [-2.05, 0.3, 1.5]]) mark(b, H, { yaw, pitch, w, h: w * 0.82, c: deep(ch.body, 0.24), m: 'skin', segs: 14 });
+    tuft(b, [-2.2, H[1] * 0.92, 0], [[[-0.5, 1, 0.1], 3.0, 0.85], [[-0.9, 0.8, 0.7], 2.4, 0.75], [[-0.9, 0.8, -0.6], 2.6, 0.75]], deep(ch.body, 0.55), 0.3);
     return { H, bake: b, ears: [] };
   },
 
   shelby(ch) {
-    const H = [10.4, 9.4, 11.8], b = new Bake();
-    b.add(SPH, { s: H, c: ch.body, ink: 0.75 });
-    b.add(SPH, { p: [9.2, -2.4, 0], s: [3.4, 3.0, 5.2], c: ch.body, ink: 0.55 });
+    const H = skull(10.4, 9.4, 11.8), b = new Bake(), skin = [deep(ch.body, 0.16), ch.body];
+    b.add(headBall(H), { c: skin, ink: 0.7, m: 'skin' });
+    b.add(SPH, { p: [9.0, -2.6, 0], s: [3.4, 3.0, 5.4], c: ch.body, m: 'skin' });
     for (const s of [1, -1]) {
-      eye(b, H, s, { yaw: 0.41, pitch: 0.06, w: 2.0, h: 2.7, out: 0.3 });
+      eye(b, H, s, { yaw: 0.41, pitch: 0.06, w: 2.0, h: 2.8, out: 0.2, glow: '#5fae4a', skin: ch.body });
       browArc(b, H, s, { yaw: 0.41, pitch: 0.5, tilt: -0.2, len: 3.2, arch: 0.25 });
-      b.add(SPL, { p: [12.4, -0.6, s * 1.4], s: [0.4, 0.5, 0.5], c: INKC, ch: 'unlit' });
-      b.add(SPL, { p: surf(H, s * 0.7, 0.9).toArray(), q: fr(H, s * 0.7, 0.9).q, s: [0.5, 1.2, 1.2], c: ch.mark, ch: 'lit' });
+      blush(b, H, s, { yaw: 0.9, pitch: -0.24, w: 2.2, h: 1.4 });
+      b.add(DOT, { p: [12.1, -0.9, s * 1.4], s: [0.5, 0.45, 0.5], c: INKC, ch: 'unlit' });
+      mark(b, H, { yaw: s * 0.7, pitch: 0.9, w: 1.5, h: 1.5, shape: 'hex', c: ch.mark, m: 'skin', segs: 12 });
+      mark(b, H, { yaw: s * 2.62, pitch: 0.48, w: 1.7, h: 1.7, shape: 'hex', c: ch.mark, m: 'skin', segs: 12 });
+      mark(b, H, { yaw: s * 2.15, pitch: 0.16, w: 1.2, h: 1.2, shape: 'hex', c: ch.mark, m: 'skin', segs: 12 });
     }
-    smile(b, H, { width: 0.18, pitch: -0.34, lift: 0.07, c: [0, 0, 0] });
+    mark(b, H, { yaw: Math.PI, pitch: 0.82, w: 2.2, h: 2.2, shape: 'hex', c: ch.mark, m: 'skin', segs: 12 });
+    smile(b, H, { width: 0.18, pitch: -0.42, lift: 0.07 });
     return { H, bake: b, ears: [] };
   },
 };
@@ -305,87 +430,107 @@ const TORSO = {
   ribbit: [6.2, 7.8, 7.2], pip: [6.8, 8.6, 7.6], clover: [6.4, 8.0, 7.2], ziggy: [6.4, 8.0, 7.2], mochi: [6.2, 8.0, 7.0],
   hoot: [6.6, 8.4, 7.4], bandit: [6.6, 8.2, 7.4], bao: [7.0, 8.4, 7.8], rumble: [7.4, 8.6, 8.5], shelby: [6.4, 8.0, 7.2],
 };
+const FURRY = { ribbit: 'skin', rumble: 'skin', shelby: 'skin' };
 const ARM_COLOR = (ch) => (ch.id === 'bao' ? ch.mark : ch.body);
+const PAWS = { ziggy: 'mark', bandit: 'mark', clover: 'belly' }; // racers with mittens of another colour
 
 function torsoBake(ch) {
-  const T = TORSO[ch.id] || [6.6, 8.2, 7.4], b = new Bake();
-  b.add(SPH, { p: [0, 7.5, 0], s: T, c: ch.body, ink: 0.75 });
-  if (ch.belly.toLowerCase() !== ch.body.toLowerCase()) {
-    b.add(SPH, { p: [T[0] * 0.8, 7.0, 0], s: [2.8, T[1] * 0.72, T[2] * 0.66], c: ch.belly, ink: 0 });
+  const T = TORSO[ch.id] || [6.6, 8.2, 7.4], b = new Bake(), m = FURRY[ch.id] || 'fur', at = [0, 7.5, 0];
+  // darker low down, where the body sits in the cockpit
+  const pale = ch.id === 'bao' ? '#fffaf6' : ch.body;
+  b.add(SPH, { p: at, s: T, c: [deep(mixHex(pale, '#c9a6d8', ch.id === 'bao' || ch.id === 'clover' ? 0.4 : 0), 0.26), pale], m, ink: 0.7 });
+  if (ch.belly.toLowerCase() !== ch.body.toLowerCase()) mark(b, T, { at, pitch: -0.05, w: T[2] * 0.72, h: T[1] * 0.72, c: ch.belly, m, out: 0.12, puff: 0.4, rings: 4 });
+  // knitted scarf: a soft roll with a paler edge and a knot behind the shoulder
+  const loop = (y, k) => Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return new V3(0.6 + Math.cos(a) * 5.8 * k, y, Math.sin(a) * 6.5 * k); });
+  b.add(tubeGeo({ pts: loop(13.4, 1), rings: 22, segs: 8, radius: () => 1.75, closed: true }), { c: [deep(ch.accent, 0.22), ch.accent], m: 'cloth', ink: 0.5 });
+  b.add(tubeGeo({ pts: loop(12.2, 1.12), rings: 22, segs: 6, radius: () => 1.0, closed: true }), { c: mixHex(ch.accent, '#ffffff', 0.5), m: 'cloth', ink: 0.4 });
+  b.add(SPH, { p: [-4.4, 12.9, 4.6], s: [2.0, 2.1, 2.1], c: [deep(ch.accent, 0.2), ch.accent], m: 'cloth', ink: 0.42 });
+  if (ch.id === 'mochi') { // bell
+    b.add(SPH, { p: [6.9, 11.6, 0], s: 1.75, c: ['#f0a23c', '#ffe36e'], m: 'metal', ink: 0.33 });
+    b.add(DOT, { p: [8.3, 11.2, 0], s: [0.4, 0.4, 0.4], c: INKC, ch: 'unlit' });
   }
-  // scarf ring around the neck
-  const pts = [];
-  for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; pts.push(new V3(0.6 + Math.cos(a) * 5.8, 13.3, Math.sin(a) * 6.5)); }
-  b.add(tubeGeo({ pts, rings: 36, segs: 10, radius: () => 1.9, closed: true }), { c: ch.accent, ink: 0.55 });
-  b.add(SPH, { p: [1.0, 12.9, 6.0], s: [2.4, 2.4, 2.2], c: ch.accent, ink: 0.5 });
-  if (ch.id === 'mochi') {
-    b.add(SPH, { p: [6.3, 12.2, 0], s: 1.6, c: '#ffe36e', ink: 0.35 });
-    b.add(SPL, { p: [7.5, 12.5, 0.5], s: [0.3, 0.5, 0.5], c: WHITE, ch: 'unlit' });
+  if (ch.id === 'bao') { // dark shoulders run right round a panda
+    const band = [-1, -0.5, 0, 0.5, 1].map((u) => surf(T, Math.PI + u * 1.5, 0.42, -0.9, at));
+    b.add(tubeGeo({ pts: band, rings: 16, segs: 8, radius: () => 1.5 }), { c: ch.mark, m });
   }
-  if (ch.id === 'shelby') {
-    // domed shell on the back, with cream underside and ring
-    const C = [-4.6, 9.8, 0], S = [7.8, 10.6, 12.6];
-    const base = ch.mark;
-    b.add(SPH, { p: C, s: S, c: (x, y) => (y < 3.6 ? ch.belly : base), ink: 0.8 });
-    const rim = [];
-    for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; rim.push(new V3(C[0] + Math.cos(a) * 6.8, 3.6, Math.sin(a) * 10.4)); }
-    b.add(tubeGeo({ pts: rim, rings: 36, segs: 8, radius: () => 1.2, closed: true }), { c: ch.belly, ink: 0.4 });
-    const plate = '#f6cf98';
-    const plates = [[0, 0]];
-    for (let k = 0; k < 5; k++) plates.push([0.78, (k / 5) * Math.PI * 2 + 0.3]);
-    for (let k = 0; k < 5; k++) plates.push([1.3, (k / 5) * Math.PI * 2 + 0.3 + Math.PI / 5]);
-    for (const [pol, az] of plates) {
-      const n = new V3(Math.sin(pol) * Math.cos(az), Math.cos(pol), Math.sin(pol) * Math.sin(az));
-      const p = new V3(C[0] + S[0] * n.x, C[1] + S[1] * n.y, C[2] + S[2] * n.z);
-      if (p.y < 4.8) continue;
-      const nn = new V3(n.x / S[0], n.y / S[1], n.z / S[2]).normalize();
-      b.add(SPL, { p: p.addScaledVector(nn, -0.15).toArray(), q: aimQ(nn.toArray()), s: [pol === 0 ? 3.0 : 2.9, 0.7, pol === 0 ? 3.0 : 2.5], c: plate, ch: 'lit' });
-    }
-  }
+  if (ch.id === 'hoot') [[0.3, 4], [-0.1, 5]].forEach(([pitch, n], row) => { for (let k = 0; k < n; k++) feather(b, T, { at, yaw: Math.PI + (k - (n - 1) / 2) * 0.6, pitch, w: 2.2, out: 0.2 - row * 0.09, c: mixHex(ch.body, ch.belly, 0.2), edge: ch.mark }); });
+  if (ch.id === 'ribbit') for (const s of [1, -1]) mark(b, T, { at, yaw: Math.PI + s * 0.45, pitch: 0.12, w: 1.5, h: 1.2, c: ch.mark, m, segs: 14 });
+  if (ch.id === 'shelby') shell(b, ch);
   return b;
+}
+/** Shelby's shell: a dome with raised, polished hexagon plates and a cream rim. */
+function shell(b, ch) {
+  const C = [-4.6, 9.8, 0], S = [7.8, 10.6, 12.6];
+  b.add(HEAD_BALL, { p: C, s: S, c: (x, y) => (y < 3.6 ? ch.belly : deep(ch.mark, 0.2)), m: 'skin', ink: 0.72 });
+  const rim = Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * Math.PI * 2; return new V3(C[0] + Math.cos(a) * 6.8, 3.6, Math.sin(a) * 10.4); });
+  b.add(tubeGeo({ pts: rim, rings: 22, segs: 6, radius: () => 1.3, closed: true }), { c: ch.belly, m: 'skin', ink: 0.38 });
+  const plate = (yaw, pitch, w) => mark(b, S, { at: C, yaw, pitch, w, h: w, shape: 'hex', out: 0.1, puff: 0.55, c: '#ffcf93', m: 'plastic', segs: 24, rings: 3 });
+  plate(Math.PI, 0.52, 3.9);
+  for (const s of [1, -1]) { plate(Math.PI + s * 0.8, 0.3, 3.6); plate(Math.PI + s * 0.44, -0.17, 3.2); plate(Math.PI + s * 1.3, 0.72, 2.8); plate(Math.PI + s * 1.22, -0.2, 2.9); }
+  plate(Math.PI, 1.1, 3.0);
 }
 
 // ------------------------------------------------------------------ tails (pivot sits on the lower back)
 const TAIL_PIVOT = { shelby: [-11, 3.0, 0] };
 function tailBake(ch) {
-  const b = new Bake(), add = (g, o) => b.add(g, o);
-  const band = (t, n) => Math.floor(t * n) % 2 === 0;
+  const b = new Bake(), add = (g, o) => b.add(g, { m: 'fur', ...o });
+  // zigzag fur edge between two colours along a tail
+  const split = (at, a, c, jag = 0.05) => (t, ang) => (t > at + jag * Math.sin(ang * 4) ? a : c);
   switch (ch.id) {
-    case 'pip': add(tubeGeo({ pts: [new V3(0, 0, 0), new V3(-4, 0.4, 0), new V3(-8, 2.4, 0)], rings: 10, segs: 10, radius: (t) => 2.0 - 1.3 * t }), { c: ch.body, ink: 0.5 }); break;
-    case 'clover': add(SPH, { p: [-3.6, 1.6, 0], s: 4.3, c: '#ffffff', ink: 0.6 }); break;
-    case 'bao': add(SPH, { p: [-3.2, 0.8, 0], s: 3.4, c: '#ffffff', ink: 0.6 }); break;
+    case 'pip': add(tubeGeo({ pts: [new V3(0, 0, 0), new V3(-4, 0.4, 0), new V3(-8, 2.4, 0)], rings: 8, segs: 10, radius: (t) => 2.2 - 1.4 * t }), { c: ch.body, ink: 0.48 }); break;
+    case 'clover': case 'bao': { // cotton ball
+      const r = ch.id === 'bao' ? 3.4 : 4.3, c = ch.id === 'bao' ? ['#d9cde6', '#ffffff'] : ['#f6ccd8', '#ffffff'];
+      add(SPH, { p: [-3.4, 1.4, 0], s: r, c, ink: 0.55 });
+      for (const [x, y, z] of [[-0.6, 0.75, 0.3], [-0.85, -0.1, -0.55], [-0.8, 0.05, 0.6], [-0.2, 0.75, -0.6]]) add(SPH, { p: [-3.4 + x * r * 0.75, 1.4 + y * r * 0.75, z * r * 0.75], s: r * 0.5, c, ink: 0.45 });
+      break;
+    }
     case 'ziggy':
       add(tubeGeo({
-        pts: [new V3(0, 0, 0), new V3(-6, 1, 0.8), new V3(-11.5, 3.6, 1.6), new V3(-15.5, 8.5, 2.2)], rings: 20, segs: 14,
-        radius: (t) => 1.7 + 4.1 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.98 + 0.03)), 0.9), color: (t) => (t > 0.74 ? ch.belly : ch.body),
-      }), { ink: 0.7 });
+        pts: [new V3(0, 0, 0), new V3(-5, 0.6, -2), new V3(-9.6, 3.2, -6), new V3(-11.6, 9.6, -9.4), new V3(-10.6, 14, -9.8)], rings: 20, segs: 14,
+        radius: (t) => 1.7 + 4.3 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.98 + 0.03)), 0.9), color: split(0.68, ch.belly, ch.body, 0.045),
+      }), { ink: 0.65 });
       break;
     case 'bandit':
       add(tubeGeo({
-        pts: [new V3(0, 0, 0), new V3(-6, 0.8, 0), new V3(-11.5, 3, 1.4), new V3(-15.5, 7.5, 2.0)], rings: 28, segs: 14,
-        radius: (t) => 2.0 + 3.0 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05)), 0.8), color: (t) => (t > 0.92 || !band(t, 6) ? ch.mark : ch.body),
-      }), { ink: 0.7 });
+        pts: [new V3(0, 0, 0), new V3(-5, 0.6, -2), new V3(-9.6, 3.0, -6), new V3(-11.6, 9.0, -9.4), new V3(-10.6, 13.4, -9.8)], rings: 26, segs: 14,
+        radius: (t) => 2.0 + 3.3 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05)), 0.8),
+        color: (t, a) => (t > 0.9 || Math.floor(t * 7 + 0.12 * Math.sin(a * 4)) % 2 ? ch.mark : ch.body),
+      }), { ink: 0.65 });
       break;
     case 'mochi':
       add(tubeGeo({
-        pts: [new V3(0, 0, 0), new V3(-5, 0.5, 1.6), new V3(-9.5, 3.4, 0.6), new V3(-11.5, 8.6, -1), new V3(-10.5, 13, -1.8)], rings: 20, segs: 10,
-        radius: (t) => 1.9 - 0.3 * t, color: (t) => (t > 0.8 ? ch.mark : ch.body),
-      }), { ink: 0.55 });
+        pts: [new V3(0, 0, 0), new V3(-5, 0.5, -1), new V3(-9.5, 2.6, -4), new V3(-11.4, 7.4, -7.6), new V3(-10.4, 12.4, -7), new V3(-9.8, 13.8, -3.6)], rings: 26, segs: 10,
+        radius: (t) => 1.7 + 0.5 * t, color: (t) => (t > 0.8 || (t > 0.3 && Math.floor(t * 12) % 3 === 0) ? ch.mark : ch.body),
+      }), { ink: 0.52 });
       break;
     case 'hoot':
-      for (const k of [-1, 0, 1]) add(drop(0.7), { p: [-3.4, 1.0, k * 1.9], r: [0, k * 0.4, Math.PI / 2], s: [1.0, 3.8, 1.9], c: ch.mark, ink: 0.4 });
+      for (const k of [-2, -1, 0, 1, 2]) add(drop(0.55), { p: [-3.6 + Math.abs(k) * 0.35, 1.0 - Math.abs(k) * 0.15, k * 1.6], r: [0, k * 0.26, Math.PI / 2], s: [0.8, 4.4, 1.6], c: (x) => (x < -6.4 ? ch.belly : k % 2 ? ch.body : ch.mark), ink: 0.36 });
       break;
-    case 'rumble': add(SPH, { p: [-2.2, 0.8, 0], s: [2.4, 1.8, 1.8], c: ch.mark, ink: 0.5 }); break;
-    case 'shelby': add(drop(0.7), { p: [-2.2, 0, 0], r: [0, 0, Math.PI / 2], s: [1.2, 3.0, 1.8], c: ch.body, ink: 0.5 }); break;
+    case 'rumble':
+      add(tubeGeo({ pts: [new V3(0, 0, 0), new V3(-3, 1.4, 0.4), new V3(-4.6, 4.0, 0)], rings: 7, segs: 8, radius: (t) => 1.3 - 0.5 * t }), { c: ch.body, m: 'skin', ink: 0.42 });
+      add(SPH, { p: [-4.8, 5.0, 0], s: [1.5, 1.7, 1.5], c: ch.mark, ink: 0.38 });
+      break;
+    case 'shelby': add(drop(0.7), { p: [-2.2, 0, 0], r: [0, 0, Math.PI / 2], s: [1.4, 3.4, 2.0], c: ch.body, m: 'skin', ink: 0.45 }); break;
     default: return null;
   }
   return b;
 }
 
+/** Two knitted scarf ends blowing back from the knot, with a pale stripe and a fringe. */
 function scarfTailBake(ch) {
-  const b = new Bake();
-  b.add(drop(0.6), { p: [-6.0, 0, 0], r: [0, 0, Math.PI / 2], s: [0.95, 6.2, 2.5], c: (x) => (x < -7.6 && x > -9.2 ? '#ffffff' : ch.accent), ink: 0.45 });
-  b.add(drop(0.6), { p: [-4.0, -0.4, 2.4], r: [0, 0.25, Math.PI / 2 + 0.2], s: [0.9, 4.2, 2.1], c: ch.accent, ink: 0.4 });
+  const b = new Bake(), pale = mixHex(ch.accent, '#ffffff', 0.62), dark = deep(ch.accent, 0.16);
+  const strip = (len, w, z, droop, yaw) => {
+    const rings = Array.from({ length: 11 }, (_, i) => {
+      const t = i / 10, x = -t * len, y = Math.sin(t * 5.2) * 0.8 - droop * t * t, zc = z + Math.sin(t * 4) * 0.7 + yaw * t, hw = w * (0.62 + 0.38 * Math.min(1, t * 2.4));
+      return Array.from({ length: 8 }, (_, j) => { const [c, s] = squircle((j / 8) * Math.PI * 2, 2.6); return new V3(x, y + s * 0.55 + c * 0.35 * Math.sin(t * 6), zc + c * hw); });
+    });
+    const end = (r) => r.reduce((a, p) => a.add(p), new V3()).multiplyScalar(1 / r.length);
+    b.add(skinRings(rings, { poles: [end(rings[0]), end(rings[10])], color: (i) => (i === 6 || i === 8 ? pale : i > 9 ? dark : ch.accent) }), { m: 'cloth', ink: 0.4 });
+    const e = end(rings[10]);
+    for (const k of [-0.75, -0.25, 0.25, 0.75]) b.add(SPT, { p: [e.x - 0.9, e.y, e.z + k * w], s: [1.3, 0.42, 0.42], c: pale, m: 'cloth' });
+  };
+  strip(12.5, 2.5, 0, 1.2, 0.8);
+  strip(8.6, 2.1, -1.4, 3.6, -1.6);
   return b;
 }
 
@@ -396,6 +541,7 @@ export function charAssets(id) {
   const head = HEADS[ch.id](ch);
   const a = {
     ch, H: head.H,
+    lids: head.bake.lids.finish(),
     head: head.bake.finish(),
     ears: head.ears.map((e) => ({ geo: e.bake.finish(), pos: e.pos })),
     torso: torsoBake(ch).finish(),
@@ -410,10 +556,11 @@ export function charAssets(id) {
 // ------------------------------------------------------------------ arms: one continuous bent limb to a mitten
 const N_MAIN = 10, SEGS = 10, N_TOT = N_MAIN + 8, UPPER = 6.4;
 const REF = new V3(0, 0, 1);
-function handGeo(color, side) {
+const pawColor = (ch) => (PAWS[ch.id] ? ch[PAWS[ch.id]] : ARM_COLOR(ch));
+function handGeo(color, m, side) {
   const b = new Bake();
-  b.add(SPH, { s: [2.9, 2.8, 2.8], c: color, ink: 0.5 });
-  b.add(SPH, { p: [0.6, 1.9, -side * 1.1], s: [1.2, 1.5, 1.05], c: color, ink: 0.4 });
+  b.add(SPH, { s: [2.9, 2.8, 2.8], c: [deep(color, 0.14), color], m, ink: 0.46 });
+  b.add(SPH, { p: [0.6, 1.9, -side * 1.1], s: [1.2, 1.5, 1.05], c: color, m, ink: 0.36 });
   return b.finish();
 }
 
@@ -423,18 +570,24 @@ export function makeArm(ch, side) {
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-  const col = new THREE.Color(ARM_COLOR(ch)), ca = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { ca[i * 3] = col.r; ca[i * 3 + 1] = col.g; ca[i * 3 + 2] = col.b; }
-  geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
-  geo.setAttribute('ink', new THREE.BufferAttribute(new Float32Array(n).fill(0.55), 1));
+  const m = FURRY[ch.id] || 'fur', arm = new THREE.Color(ARM_COLOR(ch)), paw = new THREE.Color(pawColor(ch)), line = arm.clone().multiplyScalar(0.16).lerp(new THREE.Color(INK_COLOR), 0.55);
+  const fill = (size, fn) => { const a = new Float32Array(n * size); for (let i = 0; i < n; i++) fn(i).toArray(a, i * size); return new THREE.BufferAttribute(a, size); };
+  geo.setAttribute('color', fill(3, (i) => (i / SEGS > N_TOT - 8 ? paw : arm))); // the sleeve ends where the mitten starts
+  geo.setAttribute('surf', new THREE.BufferAttribute(Uint8Array.from({ length: n * 4 }, (_, i) => Math.round(SURF[m][i % 4] * 255)), 4, true)); // same layout as Bake, so the two can be merged
+  geo.setAttribute('ink', new THREE.BufferAttribute(new Float32Array(n).fill(0.5), 1));
   geo.setIndex(ringIndices(N_TOT, SEGS, false));
+  const outline = new THREE.BufferGeometry(); // shares the moving points, with its own line colour
+  for (const k of ['position', 'normal', 'ink']) outline.setAttribute(k, geo.attributes[k]);
+  outline.setAttribute('color', fill(3, () => line)); outline.setIndex(geo.index);
   const grp = new THREE.Group();
-  const m1 = new THREE.Mesh(geo, LIT), m2 = new THREE.Mesh(geo, INK_MAT);
+  const m1 = new THREE.Mesh(geo, LIT), m2 = new THREE.Mesh(outline, INK_MAT);
   m1.frustumCulled = m2.frustumCulled = false;
+  m1.receiveShadow = true;
+  m2.userData.isInk = true;
   grp.add(m1, m2);
   const a = charAssets(ch.id);
   const key = side;
-  const hg = a.hands[key] || (a.hands[key] = handGeo(ARM_COLOR(ch), side));
+  const hg = a.hands[key] || (a.hands[key] = handGeo(pawColor(ch), m, side));
   const hand = bakedGroup(hg, SKIN0);
   grp.add(hand);
   return { group: grp, geo, hand, side, last: null, S: new V3(1.0, 11.8, side * 5.2), H: new V3(), E: new V3() };
@@ -481,6 +634,9 @@ export function makeDriver(characterId) {
   const head = new THREE.Group();
   head.position.set(...HEAD_C);
   head.add(bakedGroup(a.head, SKIN0));
+  const lids = bakedGroup(a.lids, SKIN0);
+  lids.visible = false;
+  head.add(lids);
   const ears = [];
   for (const e of a.ears) {
     const pivot = new THREE.Group();
@@ -506,10 +662,10 @@ export function makeDriver(characterId) {
     group.add(tail);
   }
   const scarfTail = new THREE.Group();
-  scarfTail.position.set(-1.5, 12.9, 5.0);
+  scarfTail.position.set(-5.4, 12.9, 4.6);
   scarfTail.add(bakedGroup(a.scarf, SKIN0));
   group.add(scarfTail);
   const arms = [makeArm(ch, 1), makeArm(ch, -1)];
   for (const arm of arms) group.add(arm.group);
-  return { group, head, torso, tail, scarfTail, ears, arms, ch };
+  return { group, head, lids, torso, tail, scarfTail, ears, arms, ch };
 }
