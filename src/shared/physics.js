@@ -427,6 +427,39 @@ export function botInput(k, track, time) {
   return { steer, gas: !brake, brake, drift: !!ai.drifting || trick };
 }
 
+/**
+ * Steering assist: like aim assist, but for the road. Bends what the player steers toward "follow the road in the
+ * lane you're in". It never picks a lane for you: it is strongest hands-off, gives way the harder you steer, and
+ * firms up again only when you're about to run off the edge. Runs on the player's own device, before the input is
+ * sent, so the host just sees ordinary steering. strength: 0 (off) .. 1.
+ */
+export function assistSteer(k, track, steer, strength, drift = false) {
+  // the glider has its own assist; and leave slow manoeuvres, reversing and spin-outs alone
+  if (!strength || k.mode === 'air' || k.spin > 0 || k.speed < 60) return steer;
+  const N = track.N, off = angleDiff(k.angle, track.tangents[k.idx]);
+  if (Math.abs(off) > 1.9) return steer; // facing back down the road: turning round is up to you
+  const lat = lateral(track, k.x, k.y, k.idx);
+  // where you'll be across the road in a moment, going by how the kart is really moving (slides included)
+  const ta = track.tangents[k.idx];
+  const latF = lat + (-k.vx * Math.sin(ta) + k.vy * Math.cos(ta)) * 0.3 / track.half;
+  const i = (k.idx + 7 + Math.floor(k.speed / 40)) % N, a = track.tangents[i];
+  const lane = clamp(lat, -0.6, 0.6) * track.half;
+  const want = Math.atan2(track.pts[i][1] + Math.cos(a) * lane - k.y, track.pts[i][0] - Math.sin(a) * lane - k.x);
+  const ideal = clamp(angleDiff(want, k.angle) * 2.4, -1, 1);
+  const edge = clamp((Math.abs(latF) - 0.55) / 0.45, 0, 1);
+  // steering back toward the road never gets damped by the edge help
+  const helping = Math.sign(steer) === -Math.sign(latF) ? 0 : edge;
+  let w = strength * (1 - 0.65 * Math.abs(steer) * (1 - helping));
+  if (k.drifting) w *= 0.6;
+  let out = clamp(steer + (ideal - steer) * w, -1, 1);
+  // pressing drift does exactly what you asked: the assist neither starts a drift for you nor stops one
+  if (drift && !k.drifting) {
+    if (Math.abs(steer) < TUNE.driftSteer) out = clamp(out, -TUNE.driftSteer * 0.9, TUNE.driftSteer * 0.9);
+    else out = Math.sign(steer) * Math.max(TUNE.driftSteer, out * Math.sign(steer));
+  }
+  return out;
+}
+
 /** Where a point sits across the road at sample idx: -1 right edge .. +1 left edge. */
 export function lateral(track, x, y, idx) {
   const ta = track.tangents[idx], p = track.pts[idx];
