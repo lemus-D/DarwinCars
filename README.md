@@ -11,6 +11,7 @@ src/
   shared/            game rules: tracks, kart physics, the race host (room.js)
   game/race.js       client side: sends inputs, predicts your kart, smooths other karts
   render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera, menu turntable
+    scenery/         shared toolkit (shading, foliage, terrain, sky) and one file per course in themes/; see docs/ART-GUIDE.md
   net/net.js         room codes, host / join connections (PeerJS / WebRTC)
   ui/                sound effects, music, item icons, tutorial (coach.js)
   public/            icons and web-app manifest

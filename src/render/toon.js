@@ -1,52 +1,11 @@
-// Toon-shading helpers: soft pastel cel shading, plum ink outlines, geometry baking, paint-job textures.
+// Looks and geometry baking for racers, karts and item hazards: one lit material that knows paint, metal, rubber and fur,
+// ink outlines tinted by the shape they surround, and the paint-job textures.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SKINS } from '../shared/data.js';
+import { toonify } from './scenery/shade.js';
 
 export const INK_COLOR = '#3d2a4d';
-
-// Three soft bands with lilac-tinted shadows (keeps pastels clean instead of going muddy grey).
-let gradient;
-export function gradientMap() {
-  if (gradient) return gradient;
-  const data = new Uint8Array([
-    206, 186, 232, 255,
-    240, 232, 248, 255,
-    255, 255, 255, 255,
-  ]);
-  gradient = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-  gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
-  gradient.needsUpdate = true;
-  return gradient;
-}
-
-const matCache = new Map();
-/** Cel-shaded material (cached per colour when it has no texture). */
-export function toon(color, opts = {}) {
-  const key = String(color) + JSON.stringify(opts);
-  if (!opts.map && matCache.has(key)) return matCache.get(key);
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap(), ...opts });
-  if (!opts.map) matCache.set(key, m);
-  return m;
-}
-
-/** Plain scale-based outline (kept for scenery that wants a simple ink line). */
-export const OUTLINE = new THREE.MeshBasicMaterial({ color: INK_COLOR, side: THREE.BackSide });
-
-/** Mesh plus an inverted-hull outline. */
-export function inked(geom, mat, thickness = 0.9) {
-  const g = new THREE.Group();
-  const m = new THREE.Mesh(geom, mat);
-  g.add(m);
-  if (thickness > 0) {
-    geom.computeBoundingSphere();
-    const r = geom.boundingSphere.radius || 1;
-    const o = new THREE.Mesh(geom, OUTLINE);
-    o.scale.setScalar(1 + thickness / r);
-    g.add(o);
-  }
-  g.userData.mesh = m;
-  return g;
-}
 
 export function canvasTexture(w, h, draw, repeat = false) {
   const c = document.createElement('canvas');
@@ -59,61 +18,116 @@ export function canvasTexture(w, h, draw, repeat = false) {
   return t;
 }
 
-// ------------------------------------------------------------------ shared materials for baked models
-/** Extrudes each vertex along its normal by the per-vertex `ink` width (world units); ink 0 hides the vertex. */
+const _c = new THREE.Color(), _c2 = new THREE.Color();
+/** Blend two colours (k = 0 gives a, 1 gives b). */
+export const mixHex = (a, b, k) => '#' + _c.set(a).lerp(_c2.set(b), k).getHexString();
+/** A colour's own shade: a little deeper and warmer towards plum, never grey. */
+export const deep = (hex, k = 0.2) => { _c.set(hex); const m = Math.max(_c.r, _c.g, _c.b, 0.01), sat = 1 + k * 1.4; _c.setRGB(m * Math.pow(_c.r / m, sat), m * Math.pow(_c.g / m, sat), m * Math.pow(_c.b / m, sat)); return mixHex('#' + _c.getHexString(), '#5b2f6e', k); };
+
+// ------------------------------------------------------------------ materials
+// Every vertex says what it is made of: surf = [gloss, fur, glow, skin texture]. Gloss and fur together mean metal.
+export const SURF = {
+  soft: [0, 0.35, 0, 0], fur: [0, 1, 0, 0], skin: [0.3, 0.3, 0, 0], cloth: [0, 0.7, 0, 0],
+  plastic: [0.7, 0, 0, 0], paint: [1, 0, 0, 1], metal: [1, 1, 0, 0], rubber: [0.16, 0.1, 0, 0],
+  face: [0, 0, 0.8, 0], glow: [0, 0, 1, 0], decal: [0.35, 0, 0.2, 1],
+};
+const CHANNEL_SURF = { lit: 'soft', unlit: 'face', paint: 'paint', trim: 'plastic', base: 'plastic' };
+
+function kartMaterial(params) {
+  const m = toonify(new THREE.MeshToonMaterial({ vertexColors: true, ...params }), { grain: 0, rim: 0 });
+  const shared = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, renderer) => {
+    shared(sh, renderer);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vSurf;')
+      .replace('mix( uShade, vec3( 1.0 ), min( k, gShadow ) )', 'mix( mix( uShade, vec3( 1.0 ), 0.22 ), vec3( 1.0 ), min( k, 0.3 + 0.7 * gShadow ) )') // racers never sink fully into shade
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          diffuseColor.rgb *= mix( vec3( 1.0 ), texture2D( map, vMapUv ).rgb, vSurf.w );
+        #endif`)
+      .replace('#include <opaque_fragment>', `
+        {
+          vec3 V = normalize( vViewPosition ), upV = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz, base = diffuseColor.rgb;
+          float metal = smoothstep( 0.5, 1.0, vSurf.x * vSurf.y ), gloss = vSurf.x - metal, fur = vSurf.y - metal;
+          float fr = 1.0 - saturate( dot( normal, V ) ), up = dot( normal, upV ), ry = dot( reflect( - V, normal ), upV );
+          vec3 sky = vec3( 0.4 ), sunC = vec3( 0.6 ); float nh = 0.0;
+          #if NUM_HEMI_LIGHTS > 0
+            sky = hemisphereLights[ 0 ].skyColor * RECIPROCAL_PI;
+          #endif
+          #if NUM_DIR_LIGHTS > 0
+            sunC = directionalLights[ 0 ].color * RECIPROCAL_PI;
+            nh = saturate( dot( normal, normalize( directionalLights[ 0 ].direction + V ) ) );
+          #endif
+          float lit = 0.35 + 0.65 * gShadow;
+          // racers get a touch more light than the scenery so they pop, and a neutral lamp of their own on dark courses
+          float night = 1.0 - smoothstep( 0.45, 0.85, dot( sky + sunC, vec3( 0.21, 0.72, 0.07 ) ) );
+          outgoingLight += base * ( sky * 0.34 + 0.07 + night * 0.17 );
+          // paint and plastic: a crisp sun glint, a soft bloom round it and a band of reflected sky
+          vec3 shine = sunC * lit * ( smoothstep( 0.50, 0.62, pow( nh, 70.0 ) ) * 1.1 + pow( nh, 14.0 ) * 0.20 );
+          shine += sky * smoothstep( 0.10, mix( 1.1, 0.34, gloss ), ry ) * ( 0.10 + 0.75 * fr * fr );
+          outgoingLight += shine * gloss;
+          // metal: dark ground, bright horizon, pale sky
+          vec3 mirror = base * ( sky + sunC * 0.7 ) * mix( 0.5, 1.0, smoothstep( -0.18, 0.14, ry ) ) + sky * 0.9 * smoothstep( 0.12, 0.0, abs( ry - 0.12 ) );
+          outgoingLight = mix( outgoingLight, mirror + sunC * lit * smoothstep( 0.35, 0.5, pow( nh, 40.0 ) ), metal * 0.85 );
+          // fur and cloth: a velvety edge
+          outgoingLight += mix( base, uRim, 0.25 ) * ( sky + sunC * 0.4 * lit ) * smoothstep( 0.35, 1.0, fr ) * ( 0.6 + 0.4 * up ) * fur * 0.55;
+          // rim light on everything
+          outgoingLight += uRim * mix( base, vec3( 1.0 ), 0.2 ) * smoothstep( 0.62, 0.95, fr ) * saturate( 0.45 + 0.55 * up ) * uRimK * 1.4;
+          outgoingLight = mix( outgoingLight, base, vSurf.z );
+        }
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'dc:racer';
+  return m;
+}
+export const LIT = kartMaterial();
+
+/** Outline: pushes each vertex out along its normal by its `ink` width (world units). It thins away with distance. */
+export const INK_FAR = 290;
 export const INK_MAT = new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  fog: true,
-  uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uColor: { value: new THREE.Color(INK_COLOR) } }]),
+  side: THREE.BackSide, fog: true, vertexColors: true,
+  uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
   vertexShader: `
-    attribute float ink;
+    attribute float ink; varying vec3 vInk;
     #include <fog_pars_vertex>
     void main() {
-      if (ink <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-      vec3 n = normalize(normalMatrix * normal);
-      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-      mvPosition.xyz += n * ink;
+      vInk = color;
+      vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
+      mvPosition.xyz += normalize( normalMatrix * normal ) * ink * smoothstep( ${INK_FAR.toFixed(1)}, 220.0, - mvPosition.z );
       gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
     }`,
   fragmentShader: `
-    uniform vec3 uColor;
+    varying vec3 vInk;
     #include <fog_pars_fragment>
     void main() {
-      gl_FragColor = vec4(uColor, 1.0);
+      gl_FragColor = vec4( vInk, 1.0 );
       #include <colorspace_fragment>
       #include <fog_fragment>
     }`,
 });
-export const LIT = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: gradientMap() });
-export const UNLIT = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
 const paintMats = new Map();
-export function trimMaterial(skin) {
-  const key = skin.id + ':trim';
-  let m = paintMats.get(key);
-  if (!m) { m = new THREE.MeshToonMaterial({ color: skin.trim, vertexColors: true, gradientMap: gradientMap() }); paintMats.set(key, m); }
-  return m;
-}
 export function paintMaterial(skin) {
   let m = paintMats.get(skin.id);
-  if (!m) {
-    m = new THREE.MeshToonMaterial({ color: 0xffffff, map: skinTexture(skin), vertexColors: true, gradientMap: gradientMap() });
-    paintMats.set(skin.id, m);
-  }
+  if (!m) { m = kartMaterial({ map: skinTexture(skin) }); paintMats.set(skin.id, m); }
   return m;
 }
 
 // ------------------------------------------------------------------ geometry baking
-// Many small smooth shapes are transformed, coloured and merged into one geometry per channel:
-//   lit (toon + vertex colours), unlit (flat face details), paint (kart paint texture).
-// The outline is drawn by a second mesh that shares the same geometry.
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+// Many small smooth shapes are transformed, coloured and merged into one lit geometry plus one outline geometry.
+// Channels: lit, unlit (face details), paint (skin texture seen from above), trim and base (the skin's two plain colours).
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _v = new THREE.Vector3();
+const KEEP = ['position', 'normal', 'uv', 'color', 'surf'];
 
 export class Bake {
-  constructor(L = 46, W = 30) { this.L = L; this.W = W; this.parts = { lit: [], unlit: [], paint: [], trim: [] }; }
+  constructor(L = 46, W = 30) { this.L = L; this.W = W; this.parts = []; this.hulls = []; this.mapped = false; }
 
-  /** o: { ch, c (hex | fn(x,y,z) -> hex | null to keep geometry colours), p, r (euler [x,y,z,order?]), s (number | [x,y,z]), ink } */
+  /** o: { ch, m (SURF name), c (hex | [bottom, top] | fn(x,y,z) -> hex | null to keep geometry colours),
+   *        p, r (euler [x,y,z,order?]) or q, s (number | [x,y,z]), ink (outline width), hull (simpler shape for the outline) } */
   add(geom, o = {}) {
     if (geom.userData.lods) {
       const sc = typeof o.s === 'number' ? o.s : Math.max(...(o.s || [1, 1, 1]));
@@ -127,22 +141,29 @@ export class Bake {
     if (typeof o.s === 'number') _s.setScalar(o.s); else _s.set(...(o.s || [1, 1, 1]));
     _m.compose(_p, _q, _s);
     g.applyMatrix4(_m);
-    const n = g.attributes.position.count;
-    const col = g.attributes.color && !o.c ? g.attributes.color : new THREE.BufferAttribute(new Float32Array(n * 3), 3);
-    if (!o.c && col !== g.attributes.color) col.array.fill(1);
-    if (o.c) {
-      const pos = g.attributes.position;
-      for (let i = 0; i < n; i++) {
-        const hex = typeof o.c === 'function' ? o.c(pos.getX(i), pos.getY(i), pos.getZ(i)) : o.c;
-        _c.set(hex);
-        col.setXYZ(i, _c.r, _c.g, _c.b);
-      }
+    const ch = o.ch || 'lit', pos = g.attributes.position, n = pos.count;
+    let c = o.c;
+    if (Array.isArray(c)) { // soft gradient from the bottom of the shape to its top
+      g.computeBoundingBox();
+      const { min, max } = g.boundingBox, lo = new THREE.Color(c[0]), hi = new THREE.Color(c[1]);
+      c = (x, y) => { const t = (y - min.y) / (max.y - min.y || 1); return _c.copy(lo).lerp(hi, t * t * (3 - 2 * t)); };
     }
-    g.setAttribute('color', col);
-    g.setAttribute('ink', new THREE.BufferAttribute(new Float32Array(n).fill(o.ink || 0), 1));
+    if (c || !g.attributes.color) {
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) _c.set(typeof c === 'function' ? c(pos.getX(i), pos.getY(i), pos.getZ(i)) : c || '#ffffff').toArray(col, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const surf = SURF[o.m || CHANNEL_SURF[ch]], sa = new Uint8Array(n * 4);
+    for (let i = 0; i < n * 4; i++) sa[i] = Math.round(surf[i % 4] * 255);
+    g.setAttribute('surf', new THREE.BufferAttribute(sa, 4, true));
+    if (surf[3]) this.mapped = true;
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'ink'].includes(k)) g.deleteAttribute(k);
-    this.parts[o.ch || 'lit'].push(g);
+    for (const k of Object.keys(g.attributes)) if (!KEEP.includes(k)) g.deleteAttribute(k);
+    this.parts.push({ g, ch, decal: o.m === 'decal' });
+    if (o.ink) {
+      const hull = o.hull ? o.hull.clone().applyMatrix4(_m) : g;
+      this.hulls.push({ g: hull, ink: o.ink, from: g, ch });
+    }
     return this;
   }
 
@@ -153,57 +174,150 @@ export class Bake {
     return this.add(geom, { ...o, p: [p[0], p[1], -p[2]], r: [-r[0], -r[1], r[2], r[3]] });
   }
 
-  /** A smooth rounded rod between two points. */
+  /** A smooth rounded rod between two points; `open` leaves off the rounded ends (for ends nobody sees). */
   rod(a, b, rad, o = {}) {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
-    return this.add(tubeGeo({ pts: [A, B], rings: 3, segs: 6, radius: () => rad }), { ...o, c: o.c });
+    if (!o.open) return this.add(tubeGeo({ pts: [A, B], rings: 2, segs: o.segs || 8, radius: () => rad }), o);
+    const d = B.clone().sub(A), len = d.length();
+    const g = new THREE.CylinderGeometry(rad, rad, len, o.segs || 7, 1, true);
+    return this.add(g, { ...o, p: A.add(B).multiplyScalar(0.5).toArray(), q: new THREE.Quaternion().setFromUnitVectors(_v.set(0, 1, 0), d.divideScalar(len)) });
   }
 
-  /** Merged geometries: paint, lit, unlit, and one shared outline geometry (only parts that have ink).
-   *  With a skin, 'trim' parts are recoloured to the skin's trim colour and merged into lit. */
+  /** Merge everything: { main, ink, mapped }. The skin gives the trim and base colours. */
   finish(skin) {
-    const parts = { paint: this.parts.paint, lit: this.parts.lit.slice(), unlit: this.parts.unlit };
-    if (this.parts.trim.length) {
-      const tc = new THREE.Color(skin ? skin.trim : '#ffffff');
-      for (const g of this.parts.trim) {
-        const col = g.attributes.color;
-        for (let i = 0; i < col.count; i++) col.setXYZ(i, tc.r, tc.g, tc.b);
-        parts.lit.push(g);
-      }
+    const tint = { trim: new THREE.Color(skin ? skin.trim : '#ffffff'), base: new THREE.Color(skin ? skin.base : '#ffffff') };
+    const paintInk = new THREE.Color(skin ? skin.base : '#ffffff');
+    for (const { g, ch, decal } of this.parts) {
+      if (tint[ch]) { const a = g.attributes.color.array, t = tint[ch]; for (let i = 0; i < a.length; i += 3) { a[i] *= t.r; a[i + 1] *= t.g; a[i + 2] *= t.b; } }
+      if (ch === 'paint' && !decal) this.projectPaint(g);
+      if (!this.mapped) g.deleteAttribute('uv');
     }
-    const out = {};
-    const inkParts = [];
-    for (const ch of ['paint', 'lit', 'unlit']) {
-      const list = parts[ch];
-      if (!list.length) continue;
-      const g = mergeGeometries(list, false);
-      if (ch === 'paint') {
-        const pos = g.attributes.position, uv = g.attributes.uv;
-        for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / this.L + 0.5, pos.getZ(i) / this.W + 0.5);
-      }
-      g.computeBoundingSphere();
-      out[ch] = g;
-      if (ch !== 'unlit') for (const p of list) if (p.attributes.ink.array.some((v) => v > 0)) inkParts.push(p);
-    }
-    if (inkParts.length) {
-      const g = mergeGeometries(inkParts.map((p) => { const c = new THREE.BufferGeometry(); c.setIndex(p.index); c.setAttribute('position', p.attributes.position); c.setAttribute('normal', p.attributes.normal); c.setAttribute('ink', p.attributes.ink); return c; }), false);
-      g.computeBoundingSphere();
-      out.ink = g;
+    const out = { mapped: this.mapped, main: mergeGeometries(this.parts.map((p) => p.g), false) };
+    out.main.computeBoundingSphere();
+    if (this.hulls.length) {
+      const plum = new THREE.Color(INK_COLOR);
+      out.ink = mergeGeometries(this.hulls.map(({ g, ink, from, ch }) => {
+        const h = new THREE.BufferGeometry(), n = g.attributes.position.count, col = new Float32Array(n * 3), src = from.attributes.color;
+        for (let i = 0; i < n; i++) { // the line is a very dark version of the colour next to it
+          _c.fromArray(src.array, (g === from ? i : 0) * 3);
+          if (ch === 'paint') _c.multiply(paintInk);
+          _c.multiplyScalar(0.16).lerp(plum, 0.55).toArray(col, i * 3);
+        }
+        h.setIndex(g.index); h.setAttribute('position', g.attributes.position); h.setAttribute('normal', g.attributes.normal);
+        h.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        h.setAttribute('ink', new THREE.BufferAttribute(new Float32Array(n).fill(ink), 1));
+        return h;
+      }), false);
+      out.ink.computeBoundingSphere();
     }
     return out;
+  }
+
+  /** Lay the skin texture over a part from above, folding it down the sides so patterns do not smear. */
+  projectPaint(g) {
+    const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+    const L = this.L + SKIN_FOLD, W = this.W + SKIN_FOLD, clamp = (v) => Math.max(0.004, Math.min(0.996, v));
+    for (let i = 0; i < pos.count; i++) {
+      const drop = Math.max(0, 14 - pos.getY(i)) * 0.7;
+      const u = clamp((pos.getX(i) + nor.getX(i) * drop) / L + 0.5), v = clamp((pos.getZ(i) + nor.getZ(i) * drop) / W + 0.5);
+      uv.setXY(i, u, 1 - (1 - v) * SKIN_AREA);
+    }
   }
 }
 
 /** Turn baked geometry into a Group of meshes (shared geometry, shared materials). */
 export function bakedGroup(baked, skin) {
   const grp = new THREE.Group();
-  for (const ch of ['paint', 'lit', 'unlit']) {
-    const g = baked[ch];
-    if (!g) continue;
-    grp.add(new THREE.Mesh(g, ch === 'lit' ? LIT : ch === 'unlit' ? UNLIT : paintMaterial(skin)));
-  }
+  const m = new THREE.Mesh(baked.main, baked.mapped ? paintMaterial(skin) : LIT);
+  m.receiveShadow = true;
+  grp.add(m);
   if (baked.ink) { const o = new THREE.Mesh(baked.ink, INK_MAT); o.userData.isInk = true; grp.add(o); }
   return grp;
+}
+
+// ------------------------------------------------------------------ skinned rings: the base of every sculpted part
+/**
+ * Join rings of points (arrays of Vector3 with the same length) into one smooth surface.
+ * poles: [start, end] points that close the ends (or null). color(ring, seg) -> hex. facing: which way an open sheet looks.
+ */
+export function skinRings(rings, { poles = [null, null], color = null, facing = null } = {}) {
+  const segs = rings[0].length, n = rings.length, pos = [], idx = [], col = [];
+  rings.forEach((ring, i) => ring.forEach((p, j) => { pos.push(p.x, p.y, p.z); if (color) { _c.set(color(i, j)); col.push(_c.r, _c.g, _c.b); } }));
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < segs; j++) {
+    const a = i * segs + j, b = i * segs + (j + 1) % segs, c = a + segs, d = b + segs;
+    idx.push(a, b, c, b, d, c);
+  }
+  poles.forEach((p, k) => {
+    if (!p) return;
+    const v = pos.length / 3, r = k ? (n - 1) * segs : 0;
+    pos.push(p.x, p.y, p.z); if (color) { _c.set(color(k ? n - 1 : 0, 0)); col.push(_c.r, _c.g, _c.b); }
+    for (let j = 0; j < segs; j++) { const a = r + j, b = r + (j + 1) % segs; if (k) idx.push(a, b, v); else idx.push(b, a, v); }
+  });
+  // make sure the faces point outwards (or towards `facing`) whichever way the rings were listed
+  const P = (i) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), mid = new THREE.Vector3();
+  for (let i = 0; i < pos.length / 3; i++) mid.add(P(i));
+  mid.divideScalar(pos.length / 3);
+  let sum = 0;
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = P(idx[i]), nn = P(idx[i + 1]).sub(a).cross(P(idx[i + 2]).sub(a));
+    sum += nn.dot(facing || a.sub(mid));
+  }
+  if (sum < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+const pow = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+/** A rounded-square ring: a runs 0..2 pi, `e` is the squareness (2 = ellipse, 4 = rounded box). */
+export const squircle = (a, e) => [pow(Math.cos(a), 2 / e), pow(Math.sin(a), 2 / e)];
+
+/**
+ * A sculpted body swept along X through sections [x, bottom, top, halfWidth, squareness], with rounded ends.
+ * Returns { geo, at(x, a, out) }: `at` gives a point and normal on the skin (a = 0 is the +Z side, pi/2 the top).
+ */
+export function loft(secs, { rings = 16, segs = 20, cap = [3, 3] } = {}) {
+  const n = secs.length, cr = (k, u) => {
+    const i = Math.min(n - 2, Math.floor(u)), t = u - i, p1 = secs[i][k], p2 = secs[i + 1][k];
+    const p0 = i > 0 ? secs[i - 1][k] : 2 * p1 - p2, p3 = i < n - 2 ? secs[i + 2][k] : 2 * p2 - p1;
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  };
+  const sec = (u) => [0, 1, 2, 3, 4].map((k) => cr(k, u));
+  const pt = ([x, y0, y1, w, e], a, s = 1) => { const [c, d] = squircle(a, e); return new THREE.Vector3(x, (y0 + y1) / 2 + d * s * (y1 - y0) / 2, c * s * w); };
+  const list = [];
+  for (let i = 0; i < rings; i++) list.push([sec((i / (rings - 1)) * (n - 1)), 1]);
+  const round = (s0, dir, r) => [0.45, 0.85, 1.2].map((th) => [[s0[0] + dir * r * Math.sin(th), s0[1], s0[2], s0[3], s0[4]], Math.cos(th)]);
+  const first = list[0][0], last = list[rings - 1][0];
+  const all = [...round(first, -1, cap[0]).reverse(), ...list, ...round(last, 1, cap[1])];
+  const pole = (s, x) => new THREE.Vector3(x, (s[1] + s[2]) / 2, 0);
+  const geo = skinRings(all.map(([s, k]) => Array.from({ length: segs }, (_, j) => pt(s, (j / segs) * Math.PI * 2, k))), { poles: [pole(first, first[0] - cap[0]), pole(last, last[0] + cap[1])] });
+  const at = (x, a, out = 0) => {
+    let lo = 0, hi = n - 1;
+    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (cr(0, m) < x) lo = m; else hi = m; }
+    const p = pt(sec(lo), a), da = pt(sec(lo), a + 0.02).sub(pt(sec(lo), a - 0.02)), dx = pt(sec(Math.min(n - 1, lo + 0.02)), a).sub(pt(sec(Math.max(0, lo - 0.02)), a));
+    const nn = da.cross(dx).normalize();
+    if (nn.dot(_v.set(0, p.y - (sec(lo)[1] + sec(lo)[2]) / 2, p.z)) < 0) nn.negate();
+    return { p: p.addScaledVector(nn, out), n: nn };
+  };
+  return { geo, at };
+}
+
+/** A thin band laid on a surface along points { p, n }: panel lines, stripes, piping. dash > 0 skips every other piece (stitches). */
+export function band(path, width, { dash = false, closed = false } = {}) {
+  const pos = [], nor = [], idx = [], n = path.length, T = new THREE.Vector3(), S = new THREE.Vector3();
+  path.forEach(({ p, n: nn }, i) => {
+    const a = path[closed ? (i - 1 + n) % n : Math.max(0, i - 1)].p, b = path[closed ? (i + 1) % n : Math.min(n - 1, i + 1)].p;
+    S.crossVectors(T.subVectors(b, a), nn).setLength(width / 2);
+    pos.push(p.x - S.x, p.y - S.y, p.z - S.z, p.x + S.x, p.y + S.y, p.z + S.z);
+    nor.push(nn.x, nn.y, nn.z, nn.x, nn.y, nn.z);
+  });
+  for (let i = 0; i < (closed ? n : n - 1); i++) { if (dash && i % 2) continue; const a = i * 2, b = ((i + 1) % n) * 2; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
 }
 
 // ------------------------------------------------------------------ smooth tubes (limbs, tails, rims)
@@ -261,13 +375,12 @@ export function ringIndices(nRings, segs, closed) {
   return idx;
 }
 
-/** Smooth round tube through points. radius(t) with t in 0..1; color(t) -> hex; closed makes a loop. */
+/** Smooth round tube through points. radius(t) with t in 0..1; color(t, angle) -> hex; closed makes a loop. */
 export function tubeGeo({ pts, rings = 20, segs = 12, radius = () => 1, color = null, closed = false, ref = null }) {
   const curve = new THREE.CatmullRomCurve3(pts, closed, 'centripetal');
-  let centers = [], radii = [], ts = [];
-  const count = closed ? rings : rings;
-  for (let i = 0; i < count; i++) {
-    const t = closed ? i / count : i / (count - 1);
+  const centers = [], radii = [], ts = [];
+  for (let i = 0; i < rings; i++) {
+    const t = closed ? i / rings : i / (rings - 1);
     centers.push(curve.getPointAt(t)); radii.push(radius(t)); ts.push(t);
   }
   const capped = capRings(centers, radii, closed);
@@ -284,8 +397,7 @@ export function tubeGeo({ pts, rings = 20, segs = 12, radius = () => 1, color = 
   if (color) {
     const col = new Float32Array(nR * segs * 3);
     for (let i = 0; i < nR; i++) {
-      _c.set(color(tAll[i], i));
-      for (let j = 0; j < segs; j++) { col[(i * segs + j) * 3] = _c.r; col[(i * segs + j) * 3 + 1] = _c.g; col[(i * segs + j) * 3 + 2] = _c.b; }
+      for (let j = 0; j < segs; j++) { _c.set(color(tAll[i], (j / segs) * Math.PI * 2)); _c.toArray(col, (i * segs + j) * 3); }
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   }
@@ -301,96 +413,148 @@ export function smoothGeo(g) {
 }
 
 // ------------------------------------------------------------------ kart paint jobs
-// Drawn on a canvas covering 46 x 30 kart units (centre origin) and projected from above.
+// One canvas per skin. The upper part is the paint seen from above (46 x 30 kart units plus a fold that wraps down the sides);
+// the strip below holds small printed parts such as the number plate.
+const SKIN_FOLD = 16, SKIN_W = 512, SKIN_H = 448, SKIN_BODY = 352, SKIN_AREA = SKIN_BODY / SKIN_H;
+/** Printed parts in the strip: [x, y, w, h] in canvas pixels. */
+const DECALS = { plate: [4, 358, 172, 86], star: [184, 358, 86, 86], bolt: [278, 358, 86, 86], vent: [372, 358, 136, 86] };
+const plates = new Map();
+/** A flat printed part, 1 x 1, facing -X (towards the chase camera), top edge up. */
+export function decal(name) {
+  if (plates.has(name)) return plates.get(name);
+  const [x, y, w, h] = DECALS[name], u0 = x / SKIN_W, u1 = (x + w) / SKIN_W, v1 = 1 - y / SKIN_H, v0 = 1 - (y + h) / SKIN_H;
+  const g = new THREE.PlaneGeometry(1, 1).rotateY(-Math.PI / 2), uv = g.attributes.uv;
+  for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v1 : v0);
+  plates.set(name, g);
+  return g;
+}
+
 function sparkle(ctx, x, y, r) {
   ctx.beginPath();
   ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r);
   ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r); ctx.fill();
 }
+/** Five-pointed star with soft, rounded points. */
+function starPath(ctx, x, y, r, inner = 0.52) {
+  const pts = Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * inner : r; return [x + Math.cos(a) * q, y + Math.sin(a) * q]; });
+  ctx.beginPath();
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  ctx.moveTo(...mid(pts[9], pts[0]));
+  pts.forEach((p, i) => ctx.arcTo(...p, ...mid(p, pts[(i + 1) % 10]), r * (i % 2 ? 0.1 : 0.16)));
+  ctx.closePath();
+}
 function paintSkin(ctx, skin, L, W) {
-  const x0 = -L / 2, y0 = -W / 2;
+  const x0 = -L / 2, y0 = -W / 2, dot = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
   ctx.fillStyle = skin.base;
   ctx.fillRect(x0, y0, L, W);
   ctx.fillStyle = skin.trim;
   switch (skin.pattern) {
-    case 'stripes':
-      ctx.fillRect(x0, -W * 0.2, L, W * 0.1);
-      ctx.fillRect(x0, W * 0.1, L, W * 0.1);
+    case 'stripes': // twin racing stripes with a pinstripe outside each
+      for (const s of [-1, 1]) { ctx.fillRect(x0, s * 4.4 - 1.7, L, 3.4); ctx.fillRect(x0, s * 7.4 - 0.35, L, 0.7); }
       break;
     case 'polka':
-      for (let i = 0; i < 22; i++) {
-        ctx.beginPath();
-        ctx.arc(x0 + ((i * 0.618 * L * 3.1) % L), y0 + ((i * 0.381 * W * 5.3) % W), W * (0.045 + (i % 3) * 0.02), 0, Math.PI * 2);
-        ctx.fill();
-      }
+      for (let j = -5; j <= 5; j++) for (let i = -7; i <= 7; i++) dot(i * 6.2 + (j % 2 ? 3.1 : 0), j * 5.2, 1.55);
       break;
     case 'gradient': {
-      const g = ctx.createLinearGradient(x0, 0, x0 + L, 0);
+      const g = ctx.createLinearGradient(x0 + 8, 0, x0 + L - 8, 0);
       g.addColorStop(0, skin.base); g.addColorStop(1, skin.trim);
       ctx.fillStyle = g; ctx.fillRect(x0, y0, L, W);
+      ctx.fillStyle = 'rgba(255,244,214,0.75)'; // a low sun with cloud bands
+      for (const [y, a, b] of [[-3.4, -20, 6], [0.6, -8, 22], [4.4, -26, -4], [8.6, 0, 24], [-8.2, 2, 20]]) { ctx.beginPath(); ctx.roundRect(a, y, b - a, 1.1, 0.55); ctx.fill(); }
       break;
     }
-    case 'flames':
-      for (const s of [-1, 1]) {
-        ctx.fillStyle = skin.trim;
+    case 'flames': // hot-rod licks running back from the nose
+      for (const s of [-1, 1]) for (const [col, k] of [[skin.trim, 1], ['#ffe36e', 0.62]]) {
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(L / 2, s * W * 0.04);
-        for (let i = 0; i < 5; i++) {
-          const x = L / 2 - L * 0.1 - i * L * 0.17;
-          ctx.quadraticCurveTo(x + L * 0.07, s * W * 0.26, x - L * 0.05, s * W * (0.2 + (i % 2) * 0.1));
-        }
-        ctx.lineTo(x0, s * W * 0.5); ctx.lineTo(L / 2, s * W * 0.5); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#ffe36e';
-        ctx.beginPath();
-        ctx.moveTo(L / 2, s * W * 0.28);
-        ctx.quadraticCurveTo(L * 0.1, s * W * 0.3, -L * 0.05, s * W * 0.42);
-        ctx.lineTo(L / 2, s * W * 0.5); ctx.closePath(); ctx.fill();
+        ctx.moveTo(x0 + L, s * (15 - 13.5 * k)); // hood edge
+        let y = 15 - 12 * k;
+        [[-10, 2.6], [-2, 3.0], [-15, 3.2], [-7, 3.4]].forEach(([tip, step]) => {
+          const x = tip + (1 - k) * 12;
+          ctx.bezierCurveTo(16, s * y, x + 14, s * (y - 0.6), x, s * (y + 0.4));
+          ctx.bezierCurveTo(x + 9, s * (y + 1.4), x + 14, s * (y + 1.8), x + 14, s * (y + step));
+          y += step;
+        });
+        ctx.lineTo(x0, s * 15); ctx.lineTo(x0, s * W); ctx.lineTo(x0 + L, s * W); ctx.closePath(); ctx.fill();
       }
       break;
     case 'checker': {
-      const c = W / 5;
-      for (let i = -6; i < 6; i++) for (let j = -3; j < 3; j++) if ((i + j + 12) % 2) ctx.fillRect(i * c, j * c, c, c);
+      const c = 3.6;
+      for (let i = -10; i < 10; i++) for (let j = -7; j < 7; j++) if ((i + j + 40) % 2) ctx.fillRect(i * c, j * c, c, c);
       break;
     }
     case 'galaxy': {
-      ctx.fillStyle = 'rgba(255,143,199,0.35)';
-      ctx.beginPath(); ctx.ellipse(-4, 2, L * 0.3, W * 0.22, 0.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(143,211,255,0.3)';
-      ctx.beginPath(); ctx.ellipse(6, -3, L * 0.2, W * 0.16, -0.4, 0, Math.PI * 2); ctx.fill();
+      for (const [x, y, rx, ry, rot, col] of [[-6, 4, 24, 7, -0.35, '255,143,214'], [8, -4, 20, 6, -0.35, '120,214,255'], [-14, -8, 13, 5, -0.35, '255,190,240']]) {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(rx, ry);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        g.addColorStop(0, `rgba(${col},0.75)`); g.addColorStop(1, `rgba(${col},0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < 46; i++) dot(x0 + ((i * 23.7) % L), y0 + ((i * 14.3) % W), 0.18 + (i % 3) * 0.12);
       ctx.fillStyle = skin.trim;
-      for (let i = 0; i < 14; i++) sparkle(ctx, x0 + ((i * 29.7) % L), y0 + ((i * 17.3) % W), 0.9 + (i % 3) * 0.7);
+      for (let i = 0; i < 15; i++) sparkle(ctx, x0 + ((i * 29.7 + 4) % L), y0 + ((i * 17.3 + 6) % W), 1.3 + (i % 3) * 0.8);
       break;
     }
-    case 'shine': {
-      ctx.fillStyle = skin.trim;
-      ctx.globalAlpha = 0.65;
-      ctx.beginPath(); ctx.moveTo(x0, -W * 0.05); ctx.lineTo(x0 + L * 0.3, -W * 0.5); ctx.lineTo(x0 + L * 0.45, -W * 0.5); ctx.lineTo(x0 + L * 0.15, -W * 0.05); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x0 + L * 0.5, W * 0.5); ctx.lineTo(x0 + L * 0.6, W * 0.5); ctx.lineTo(x0 + L * 0.85, -W * 0.5); ctx.lineTo(x0 + L * 0.75, -W * 0.5); ctx.fill();
-      ctx.globalAlpha = 1;
+    case 'shine': { // honeycomb
+      const r = 3.5, hex = (x, y, q) => { ctx.beginPath(); for (let k = 0; k < 6; k++) ctx.lineTo(x + Math.cos(k * Math.PI / 3) * q, y + Math.sin(k * Math.PI / 3) * q); ctx.closePath(); };
+      ctx.strokeStyle = '#f0a81f'; ctx.lineWidth = 0.55;
+      for (let i = -7; i <= 7; i++) for (let j = -5; j <= 5; j++) {
+        const x = i * r * 1.5, y = (j + (i % 2 ? 0.5 : 0)) * r * 1.732;
+        if ((i * 7 + j * 3 + 90) % 5 === 0) { ctx.fillStyle = skin.trim; hex(x, y, r * 0.86); ctx.fill(); }
+        hex(x, y, r); ctx.stroke();
+      }
       break;
     }
-    case 'camo':
-      for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.ellipse(x0 + ((i * 31.7) % L), y0 + ((i * 19.3) % W), 6, 3.6, i, 0, Math.PI * 2); ctx.fill(); }
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.ellipse(x0 + ((i * 41.3 + 9) % L), y0 + ((i * 13.7 + 5) % W), 4.5, 2.6, -i, 0, Math.PI * 2); ctx.fill(); }
+    case 'camo': // scattered leaves
+      for (let j = -3; j <= 3; j++) for (let i = -4; i <= 4; i++) {
+        const k = i * 5 + j * 3 + 40;
+        ctx.save(); ctx.translate(i * 8 + (j % 2 ? 4 : 0), j * 7); ctx.rotate(k * 1.9); ctx.fillStyle = k % 3 ? skin.trim : '#dffbf0';
+        ctx.beginPath(); ctx.moveTo(-3.4, 0); ctx.quadraticCurveTo(0, -3, 3.4, 0); ctx.quadraticCurveTo(0, 3, -3.4, 0); ctx.fill();
+        ctx.strokeStyle = skin.base; ctx.lineWidth = 0.35; ctx.beginPath(); ctx.moveTo(-3.4, 0); ctx.lineTo(2, 0); ctx.stroke();
+        ctx.restore();
+      }
       break;
-    default: // solid with a racing-number roundel
-      ctx.beginPath(); ctx.arc(-3, 0, W * 0.24, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = skin.base;
-      ctx.beginPath(); ctx.arc(-3, 0, W * 0.17, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = skin.trim; sparkle(ctx, -3, 0, W * 0.15);
+    default: // plain colour with one bold stripe and a star roundel on the hood
+      ctx.fillRect(x0, -3.2, L, 6.4);
+      ctx.fillStyle = skin.base; ctx.fillRect(x0, -2.3, L, 0.55); ctx.fillRect(x0, 1.75, L, 0.55);
+      ctx.fillStyle = skin.trim; dot(13, 0, 5.4);
+      ctx.fillStyle = skin.base; starPath(ctx, 13, 0, 4.2); ctx.fill();
   }
+}
+function paintDecals(ctx, skin, number) {
+  const cell = (name, draw) => { const [x, y, w, h] = DECALS[name]; ctx.save(); ctx.translate(x, y); draw(w, h); ctx.restore(); };
+  const line = '#4a3a5c', pale = skin.id === 'checker' ? '#ff5d73' : skin.base;
+  cell('plate', (w, h) => {
+    ctx.fillStyle = line; ctx.fillRect(-4, -4, w + 8, h + 8);
+    ctx.fillStyle = '#fff9ea'; ctx.beginPath(); ctx.roundRect(5, 5, w - 10, h - 10, 14); ctx.fill();
+    ctx.fillStyle = pale; ctx.beginPath(); ctx.roundRect(5, 5, w - 10, 15, [14, 14, 0, 0]); ctx.fill();
+    ctx.fillStyle = line; ctx.font = "700 54px 'Fredoka', 'Nunito', system-ui, sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(number, w * 0.66, h * 0.6);
+    ctx.fillStyle = pale; starPath(ctx, w * 0.29, h * 0.6, 21); ctx.fill();
+  });
+  cell('star', (w, h) => { ctx.fillStyle = skin.trim; ctx.fillRect(-4, -4, w + 8, h + 8); ctx.fillStyle = pale; starPath(ctx, w / 2, h / 2 + 3, 36); ctx.fill(); });
+  cell('bolt', (w, h) => {
+    ctx.fillStyle = skin.trim; ctx.fillRect(-4, -4, w + 8, h + 8); ctx.fillStyle = pale; ctx.beginPath();
+    for (const [x, y] of [[50, 6], [20, 48], [40, 48], [32, 80], [66, 36], [45, 36], [58, 6]]) ctx.lineTo(x, y);
+    ctx.closePath(); ctx.fill();
+  });
+  cell('vent', (w, h) => { ctx.fillStyle = '#3f3150'; ctx.fillRect(-4, -4, w + 8, h + 8); ctx.fillStyle = '#7d6b99'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.roundRect(8, 9 + i * 19, w - 16, 9, 4.5); ctx.fill(); } });
 }
 
 const skinCache = new Map();
 export function skinTexture(skin) {
   if (skinCache.has(skin.id)) return skinCache.get(skin.id);
-  const t = canvasTexture(384, 250, (ctx, w, h) => {
-    ctx.translate(w / 2, h / 2);
-    ctx.scale(w / 46, h / 30);
-    paintSkin(ctx, skin, 46, 30);
+  const t = canvasTexture(SKIN_W, SKIN_H, (ctx, w) => {
+    const L = 46 + SKIN_FOLD, W = 30 + SKIN_FOLD, number = Math.max(0, SKINS.findIndex((s) => s.id === skin.id)) + 1;
+    const draw = () => {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, SKIN_BODY); ctx.clip();
+      ctx.translate(w / 2, SKIN_BODY / 2); ctx.scale(w / L, SKIN_BODY / W); paintSkin(ctx, skin, L, W); ctx.restore();
+      paintDecals(ctx, skin, number);
+    };
+    draw();
+    if (document.fonts && !document.fonts.check("700 54px 'Fredoka'")) document.fonts.load("700 54px 'Fredoka'").then(() => { draw(); t.needsUpdate = true; });
   });
-  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   skinCache.set(skin.id, t);
   return t;
 }

@@ -1,4 +1,6 @@
 // Dev harness: the race view with fake karts in every mode and every hazard.
+import '@fontsource/fredoka/600.css';
+import '@fontsource/fredoka/700.css';
 import { RaceView } from '../render/view.js';
 import { buildTrack } from '../shared/track.js';
 import { TRACKS, CHARACTERS, KARTS, SKINS } from '../shared/data.js';
@@ -8,7 +10,7 @@ canvas.width = 1200; canvas.height = 700;
 const view = new RaceView(canvas);
 const params = new URLSearchParams(location.search);
 const track = buildTrack(TRACKS.find((t) => t.id === (params.get('track') || 'meadow')));
-view.load(track);
+view.loadNow(track);
 view.resize();
 window.VIEW = view;
 window.shotState = (cfg) => {

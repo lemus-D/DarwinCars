@@ -1,155 +1,130 @@
-// Sky, ground, road, ribbons, pads, item boxes, ambient particles and clouds.
+// Ground, road, ribbons, pads, item boxes and ambient particles.
 import * as THREE from 'three';
-import { PAL, tex, mulberry, toonMat, Builder } from './kit.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { PAL, SIGN_FONT, tex, mulberry } from './kit.js';
+import { ENV } from './shade.js';
 
-// ------------------------------------------------------------------ sky
-export function makeSky(look, time) {
-  const s = look.sky;
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: {
-      top: { value: new THREE.Color(s.top) }, mid: { value: new THREE.Color(s.mid) }, bot: { value: new THREE.Color(s.bot) },
-      glow: { value: new THREE.Color(s.glow) }, time: { value: 0 }, sunDir: { value: new THREE.Vector3(0.55, 0.42, -0.35).normalize() },
-      stars: { value: s.stars ? 1 : 0 }, aurora: { value: s.aurora ? 1 : 0 }, moon: { value: s.moon ? 1 : 0 },
-    },
-    vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `
-      uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 glow; uniform float time; uniform vec3 sunDir;
-      uniform float stars; uniform float aurora; uniform float moon; varying vec3 d;
-      float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-      void main(){
-        float h = d.y;
-        vec3 c = mix(bot, mid, smoothstep(-0.05, 0.22, h));
-        c = mix(c, top, smoothstep(0.18, 0.85, h));
-        float sd = max(dot(normalize(d), sunDir), 0.0);
-        c += glow * (pow(sd, 6.0) * 0.28 + pow(sd, 120.0) * 0.5);
-        if (moon > 0.5) { float m = smoothstep(0.9965, 0.9975, sd); c = mix(c, vec3(1.0,0.96,0.85), m); c += glow*0.15*pow(sd,40.0); }
-        else { c = mix(c, vec3(1.0,0.99,0.92), smoothstep(0.9985, 0.9992, sd)); }
-        if (stars > 0.5) {
-          vec3 q = floor(d*140.0); float r = hash(q); float tw = 0.6 + 0.4*sin(time*2.0 + r*60.0);
-          c += vec3(1.0,0.95,1.0) * step(0.9965, r) * tw * smoothstep(0.05, 0.4, h);
-        }
-        if (aurora > 0.5) {
-          float az = atan(d.z, d.x);
-          float w = sin(az*4.0 + sin(az*2.0 + time*0.25)*2.0 + time*0.18)*0.5 + 0.5;
-          float w2 = sin(az*7.0 - time*0.2 + 1.7)*0.5 + 0.5;
-          float band = smoothstep(0.10, 0.28, h) * (1.0 - smoothstep(0.28, 0.7, h));
-          vec3 ac = mix(vec3(0.5,1.0,0.82), vec3(0.78,0.66,1.0), w2);
-          c = mix(c, ac, band * (0.18 + 0.32*w) );
-        }
-        gl_FragColor = vec4(c, 1.0);
-      }`,
-  });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(6500, 32, 16), mat);
-  m.renderOrder = -10; m.frustumCulled = false;
-  m.userData.update = (t) => { mat.uniforms.time.value = t; };
-  return m;
-}
-
-// ------------------------------------------------------------------ tileable textures
+// ------------------------------------------------------------------ ground detail: painted strokes around mid grey (0.5 = no change)
 function wrapDraw(w, h, fn) { for (let dx = -w; dx <= w; dx += w) for (let dy = -h; dy <= h; dy += h) fn(dx, dy); }
-function blob(ctx, x, y, r, col, a) {
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, hexRgba(col, 1)); g.addColorStop(1, hexRgba(col, 0));
-  ctx.globalAlpha = a; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+const gray = (v, a = 1) => `rgba(${v},${v},${v},${a})`;
+const DETAIL = {
+  /** short mown grass: clumps of little strokes, clover and a few pale flecks */
+  grass(c, w, h, r) {
+    const put = (x, y, f) => wrapDraw(w, h, (dx, dy) => { if (x + dx > -40 && x + dx < w + 40 && y + dy > -40 && y + dy < h + 40) f(x + dx, y + dy); });
+    for (let i = 0; i < 90; i++) { const x = r() * w, y = r() * h, q = 26 + r() * 46, v = r() < 0.5 ? 112 : 146; put(x, y, (a, b) => { const g = c.createRadialGradient(a, b, 0, a, b, q); g.addColorStop(0, gray(v, 0.5)); g.addColorStop(1, gray(v, 0)); c.fillStyle = g; c.beginPath(); c.arc(a, b, q, 0, 7); c.fill(); }); }
+    c.lineCap = 'round';
+    for (let i = 0; i < 340; i++) { const x = r() * w, y = r() * h, v = 96 + r() * 76 | 0, n = 3 + (r() * 3 | 0), s = 7 + r() * 9; put(x, y, (a, b) => { c.strokeStyle = gray(v, 0.75); c.lineWidth = 2.6; for (let k = 0; k < n; k++) { const e = (k - (n - 1) / 2) * 0.42; c.beginPath(); c.moveTo(a + e * 5, b); c.quadraticCurveTo(a + e * 9, b - s * 0.6, a + e * 17, b - s); c.stroke(); } }); }
+    for (let i = 0; i < 26; i++) { const x = r() * w, y = r() * h, q = 3 + r() * 2; put(x, y, (a, b) => { c.fillStyle = gray(150, 0.8); for (let k = 0; k < 3; k++) { c.beginPath(); c.arc(a + Math.cos(k * 2.1) * q, b + Math.sin(k * 2.1) * q, q, 0, 7); c.fill(); } }); }
+  },
+  /** wind-combed sand: long soft ripples and pebbles */
+  sand(c, w, h, r) {
+    for (let k = 0; k < 15; k++) { const y0 = (k + 0.5) * h / 15, ph = r() * 6, am = 7 + r() * 7; for (const [off, v, lw] of [[0, 152, 9], [7, 106, 5]]) { c.strokeStyle = gray(v, 0.5); c.lineWidth = lw; c.lineCap = 'round'; for (const dy of [-h, 0, h]) { c.beginPath(); for (let x = -8; x <= w + 8; x += 8) { const u = x / w * 6.283, y = y0 + off + dy + Math.sin(u * 2 + ph) * am + Math.sin(u * 3 + ph * 2) * am * 0.5; x < 0 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke(); } } }
+    for (let i = 0; i < 70; i++) { const x = r() * w, y = r() * h, q = 1.6 + r() * 3.4; wrapDraw(w, h, (dx, dy) => { c.fillStyle = gray(88, 0.45); c.beginPath(); c.ellipse(x + dx + 1, y + dy + 1.6, q * 1.3, q * 0.9, 0, 0, 7); c.fill(); c.fillStyle = gray(162, 0.8); c.beginPath(); c.ellipse(x + dx, y + dy, q * 1.2, q * 0.8, 0, 0, 7); c.fill(); }); }
+  },
+  /** snow: broad soft drifts and a sprinkle of glints */
+  snow(c, w, h, r) {
+    for (let i = 0; i < 60; i++) { const x = r() * w, y = r() * h, q = 34 + r() * 70, v = r() < 0.5 ? 114 : 142; wrapDraw(w, h, (dx, dy) => { const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, q); g.addColorStop(0, gray(v, 0.5)); g.addColorStop(1, gray(v, 0)); c.fillStyle = g; c.beginPath(); c.ellipse(x + dx, y + dy, q, q * 0.55, 0, 0, 7); c.fill(); }); }
+    for (let i = 0; i < 90; i++) { c.fillStyle = gray(190, 0.7); const x = r() * w, y = r() * h, q = 1 + r() * 1.8; c.beginPath(); c.moveTo(x, y - q * 2.4); c.quadraticCurveTo(x, y, x + q * 2.4, y); c.quadraticCurveTo(x, y, x, y + q * 2.4); c.quadraticCurveTo(x, y, x - q * 2.4, y); c.quadraticCurveTo(x, y, x, y - q * 2.4); c.fill(); }
+  },
+  /** paving: staggered rounded slabs */
+  pave(c, w, h, r) {
+    c.fillStyle = gray(98); c.fillRect(0, 0, w, h);
+    const n = 8, s = w / n; for (let j = 0; j < n; j++) for (let i = -1; i <= n; i++) { const o = j % 2 ? s / 2 : 0; const v = 122 + hash2(((i % n) + n) % n, j) * 22 | 0; c.fillStyle = gray(v); c.beginPath(); c.roundRect(i * s + o + 2.5, j * s + 2.5, s - 5, s - 5, 9); c.fill(); }
+  },
+};
+const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+/** kind: 'grass' | 'sand' | 'snow' | 'pave', or a painter (c, w, h, rnd) that tiles and stays around mid grey. */
+export function detailTexture(kind) {
+  const S = 512, t = tex(S, S, (c, w, h) => { c.fillStyle = gray(128); c.fillRect(0, 0, w, h); (typeof kind === 'function' ? kind : DETAIL[kind] || DETAIL.grass)(c, w, h, mulberry(11)); }, true);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
 }
-const rgb = (hex, a = 1) => { const c = new THREE.Color(hex).convertLinearToSRGB(); return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`; };
-const hexRgba = (hex, a = 1) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+/** look.ground -> options for paint(..., { ground }) */
+export const groundDef = (g) => (g.def ||= { a: g.a, b: g.b, c: g.c, k: g.k, tile: g.tile, detail: detailTexture(g.detail) });
 
-export function groundTexture(g) {
-  const S = 512, r = mulberry(11);
-  return tex(S, S, (ctx, w, h) => {
-    ctx.fillStyle = g.a; ctx.fillRect(0, 0, w, h);
-    const soft = (col, n, rad, a) => { for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, rr = rad * (0.6 + r() * 0.8); wrapDraw(w, h, (dx, dy) => blob(ctx, x + dx, y + dy, rr, col, a)); } };
-    switch (g.kind) {
-      case 'meadow':
-        soft(g.b, 14, 90, 0.8); soft('#98d98c', 10, 70, 0.35);
-        for (let i = 0; i < 46; i++) { // daisies
-          const x = r() * w, y = r() * h; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill();
-          ctx.fillStyle = i % 3 ? '#ffe36e' : '#ff8fc7'; ctx.beginPath(); ctx.arc(x, y, 2, 0, 7); ctx.fill();
-        }
-        break;
-      case 'canyon':
-        soft(g.b, 12, 100, 0.8);
-        ctx.strokeStyle = hexRgba(g.dot, 0.35); ctx.lineWidth = 3;
-        for (let k = 0; k < 9; k++) { ctx.beginPath(); const y0 = (k + 0.5) * h / 9; for (let x = 0; x <= w; x += 8) ctx.lineTo(x, y0 + Math.sin(x / w * 6.283 * 2 + k) * 10); ctx.stroke(); }
-        ctx.fillStyle = hexRgba(g.dot, 0.5); for (let i = 0; i < 40; i++) { ctx.beginPath(); ctx.ellipse(r() * w, r() * h, 3 + r() * 3, 2 + r() * 2, 0, 0, 7); ctx.fill(); }
-        break;
-      case 'frosty':
-        soft(g.b, 16, 90, 0.9); soft('#d4e8ff', 8, 80, 0.5);
-        ctx.fillStyle = '#fff'; for (let i = 0; i < 70; i++) { const x = r() * w, y = r() * h; ctx.fillRect(x - 3, y - 0.6, 6, 1.2); ctx.fillRect(x - 0.6, y - 3, 1.2, 6); }
-        break;
-      case 'neon': {
-        soft(g.b, 12, 100, 0.8);
-        ctx.strokeStyle = 'rgba(127,243,255,0.28)'; ctx.lineWidth = 2;
-        for (let k = 0; k <= w; k += 64) { ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k, h); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, k); ctx.lineTo(w, k); ctx.stroke(); }
-        ctx.strokeStyle = 'rgba(255,143,208,0.45)'; ctx.lineWidth = 4;
-        for (let k = 0; k <= w; k += 256) { ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k, h); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, k); ctx.lineTo(w, k); ctx.stroke(); }
-        break;
-      }
-      case 'sea':
-        soft(g.b, 14, 90, 0.7);
-        ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-        for (let i = 0; i < 26; i++) { const x = r() * w, y = r() * h; wrapDraw(w, h, (dx, dy) => { ctx.beginPath(); ctx.arc(x + dx, y + dy + 12, 14, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }); }
-        break;
-      default: // cloud floor
-        soft('#ffffff', 18, 120, 0.95); soft('#ffe2f0', 6, 110, 0.28); soft('#e6dcff', 6, 110, 0.28);
-    }
+/** Trodden strip where the grass meets the kerb: opaque at u = 0, breaking up into the ground at u = 1. */
+export function vergeTexture(col, seed = 5) {
+  const t = tex(256, 512, (c, w, h) => {
+    const r = mulberry(seed), n = parseInt(col.slice(1), 16), C = (a) => `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+    const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, C(0.95)); g.addColorStop(0.16, C(0.72)); g.addColorStop(0.55, C(0.18)); g.addColorStop(1, C(0));
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 230; i++) { const u = Math.pow(r(), 1.8), x = u * w * 0.8, y = r() * h, q = (5 + r() * 15) * (1 - u * 0.6); c.fillStyle = C(0.35 + r() * 0.35); for (const dy of [-h, 0, h]) { c.beginPath(); c.ellipse(x, y + dy, q * 0.8, q * 1.5, 0, 0, 7); c.fill(); } }
   }, true);
+  t.wrapS = THREE.ClampToEdgeWrapping; // or the solid inner edge shows as a line along the outer one
+  return t;
 }
 
-export function vergeTexture(look) {
-  const v = look.verge, kind = look.ground.kind;
-  return tex(64, 128, (ctx, w, h) => {
-    ctx.fillStyle = v.a; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = v.b; ctx.fillRect(0, h / 2, w, h / 2); // mowed stripes
-    if (kind === 'neon') { ctx.fillStyle = 'rgba(127,243,255,0.5)'; ctx.fillRect(0, 0, w, 4); ctx.fillRect(0, h / 2, w, 3); }
-    // fade the outer edge into the ground colour
-    const g = ctx.createLinearGradient(0, 0, w, 0);
-    const gc = look.ground.a;
-    g.addColorStop(0, hexRgba(gc, 0)); g.addColorStop(0.55, hexRgba(gc, 0)); g.addColorStop(1, hexRgba(gc, 1));
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  }, true);
-}
-
+/**
+ * Road surface. Tile: full road width x 384 units. th: {road, roadLine}. look.road may give {paint(c, w, h, th, rnd)} to
+ * replace the surface entirely, or {tint: other base colour, grit: 0..2 strength of the fine texture, lines: false}.
+ */
 export function roadTexture(th, look) {
-  return tex(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = th.road; ctx.fillRect(0, 0, w, h);
-    const r = mulberry(9);
-    for (let i = 0; i < 260; i++) { ctx.fillStyle = `rgba(255,255,255,${0.05 + r() * 0.06})`; ctx.fillRect(r() * w, r() * h, 2, 2); }
-    for (let i = 0; i < 160; i++) { ctx.fillStyle = 'rgba(74,45,92,0.06)'; ctx.fillRect(r() * w, r() * h, 2, 2); }
-    // soft lighter lanes where karts drive
-    ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(w * 0.18, 0, w * 0.2, h); ctx.fillRect(w * 0.62, 0, w * 0.2, h);
-    ctx.fillStyle = th.roadLine;
-    ctx.globalAlpha = 0.85;
-    rrect(ctx, w / 2 - 3, 6, 6, h / 2 - 12, 3); // centre dash
-    ctx.globalAlpha = 1;
-    rrect(ctx, 7, -2, 5, h + 4, 2); rrect(ctx, w - 12, -2, 5, h + 4, 2); // edge lines
+  const o = look.road || {};
+  if (o.paint) return tex(512, 768, (c, w, h) => o.paint(c, w, h, th, mulberry(9)), true);
+  const base = o.tint || th.road, grit = o.grit ?? 1;
+  return tex(1024, 1536, (c, w, h) => {
+    const r = mulberry(9), U = w / 285; // U: pixels per world unit
+    const LIGHT = '255,250,246', DARK = '58,40,86';
+    c.fillStyle = base; c.fillRect(0, 0, w, h);
+    // broad, soft patches of older and newer surface
+    const soft = (x, y, q, col, a) => { for (const dy of [-h, 0, h]) { const g = c.createRadialGradient(x, y + dy, 0, x, y + dy, q); g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(x - q, y + dy - q, 2 * q, 2 * q); } };
+    for (let i = 0; i < 26; i++) soft(r() * w, r() * h, (34 + r() * 50) * U, i % 2 ? LIGHT : DARK, 0.055);
+    // fine grain: small, close in tone, so it reads as a surface and never as specks
+    for (let i = 0; i < 5200; i++) { const q = (0.16 + r() * 0.2) * U; c.fillStyle = `rgba(${i % 2 ? LIGHT : DARK},${(i % 2 ? 0.05 + r() * 0.07 : 0.025 + r() * 0.035) * grit})`; c.beginPath(); c.ellipse(r() * w, r() * h, q, q * 1.7, 0, 0, 7); c.fill(); }
+    // two polished driving lanes, each with a pair of faint rubber lines
+    for (const x of [0.27, 0.73]) {
+      const g = c.createLinearGradient((x - 0.16) * w, 0, (x + 0.16) * w, 0); g.addColorStop(0, `rgba(${LIGHT},0)`); g.addColorStop(0.5, `rgba(${LIGHT},0.12)`); g.addColorStop(1, `rgba(${LIGHT},0)`);
+      c.fillStyle = g; c.fillRect((x - 0.16) * w, 0, 0.32 * w, h);
+      for (const e of [-0.045, 0.045]) { const X = (x + e) * w, q = 5 * U, k = c.createLinearGradient(X - q, 0, X + q, 0); k.addColorStop(0, `rgba(${DARK},0)`); k.addColorStop(0.5, `rgba(${DARK},0.045)`); k.addColorStop(1, `rgba(${DARK},0)`); c.fillStyle = k; c.fillRect(X - q, 0, 2 * q, h); }
+    }
+    // gutters: the road darkens softly towards both kerbs
+    for (const s of [0, 1]) { const q = 22 * U, g = c.createLinearGradient(s ? w : 0, 0, s ? w - q : q, 0); g.addColorStop(0, `rgba(${DARK},0.24)`); g.addColorStop(1, `rgba(${DARK},0)`); c.fillStyle = g; c.fillRect(s ? w - q : 0, 0, q, h); }
+    if (o.lines === false) return;
+    // painted markings: solid edge lines, rounded centre dashes
+    c.fillStyle = th.roadLine;
+    c.globalAlpha = 0.88; for (const y of [0.1, 0.6]) { c.beginPath(); c.roundRect(w / 2 - 3.2 * U, y * h, 6.4 * U, h * 0.24, 3.2 * U); c.fill(); }
+    c.globalAlpha = 0.92; c.fillRect(11 * U, 0, 5.6 * U, h); c.fillRect(w - 16.6 * U, 0, 5.6 * U, h);
+    c.globalAlpha = 1;
   }, true);
 }
-function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill(); }
-
-export function waterTextures(wt) {
-  const base = tex(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = wt.deep; ctx.fillRect(0, 0, w, h);
-    const r = mulberry(31);
-    for (let i = 0; i < 12; i++) { const x = r() * w, y = r() * h; wrapDraw(w, h, (dx, dy) => blob(ctx, x + dx, y + dy, 70, wt.light, 0.25)); }
-    ctx.strokeStyle = hexRgba(wt.light, 0.75); ctx.lineWidth = 4; ctx.lineCap = 'round';
-    for (let i = 0; i < 22; i++) { const x = r() * w, y = r() * h; wrapDraw(w, h, (dx, dy) => { ctx.beginPath(); ctx.arc(x + dx, y + dy + 10, 16, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }); }
+/** Kerb stones: painted blocks 26 units long, lit on the leading edge, with a thin joint between them. */
+export function curbTexture(th) {
+  return tex(64, 512, (c, w, h) => {
+    const n = 4, s = h / n;
+    c.fillStyle = new THREE.Color(th.curbA).lerp(new THREE.Color('#4a3a66'), 0.55).getStyle(); c.fillRect(0, 0, w, h);
+    for (let k = 0; k < n; k++) {
+      const y = k * s; c.fillStyle = k % 2 ? th.curbB : th.curbA; c.beginPath(); c.roundRect(-10, y + 1.5, w + 20, s - 3, 8); c.fill();
+      const g = c.createLinearGradient(0, y, 0, y + s); g.addColorStop(0, 'rgba(255,255,255,0.22)'); g.addColorStop(0.16, 'rgba(255,255,255,0)'); g.addColorStop(0.84, 'rgba(60,40,90,0)'); g.addColorStop(1, 'rgba(60,40,90,0.14)');
+      c.fillStyle = g; c.fillRect(0, y + 1.5, w, s - 3);
+    }
+    const e = c.createLinearGradient(0, 0, w, 0); e.addColorStop(0, 'rgba(60,40,90,0.26)'); e.addColorStop(0.2, 'rgba(60,40,90,0)'); c.fillStyle = e; c.fillRect(0, 0, w, h); // foot of the kerb on the road side
   }, true);
-  const over = tex(256, 256, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    const r = mulberry(77);
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    for (let i = 0; i < 16; i++) { const x = r() * w, y = r() * h; wrapDraw(w, h, (dx, dy) => { ctx.beginPath(); ctx.arc(x + dx, y + dy + 8, 11, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }); }
-    ctx.fillStyle = '#fff'; for (let i = 0; i < 26; i++) { const x = r() * w, y = r() * h; ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
-  }, true);
-  return { base, over };
 }
 
 // ------------------------------------------------------------------ ribbons
-/** profile: [{l: lateral offset, y, u, c}] ordered so (next - this) x forward points up for the top surface. */
-export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false } = {}) {
+/**
+ * profile: [{l: lateral offset, y, u, c, w}] ordered so (next - this) x forward points up for the top surface.
+ * w(j) may add a sideways wander at sample j; lift(j) scales every height at sample j.
+ */
+/** Inside a tight bend an edge line runs backwards and loops over itself: gathers each loop [x, z, tangent angle] into the point where it crosses, for a clean corner. */
+function unfold(L) {
+  const n = L.length, D = (j) => (L[j + 1][0] - L[j][0]) * Math.cos(L[j][2]) + (L[j + 1][1] - L[j][1]) * Math.sin(L[j][2]);
+  const cross = (p, q, r, s) => {
+    const ax = q[0] - p[0], az = q[1] - p[1], bx = s[0] - r[0], bz = s[1] - r[1], d = ax * bz - az * bx; if (Math.abs(d) < 1e-6) return null;
+    const t = ((r[0] - p[0]) * bz - (r[1] - p[1]) * bx) / d, u = ((r[0] - p[0]) * az - (r[1] - p[1]) * ax) / d;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p[0] + ax * t, p[1] + az * t] : null;
+  };
+  for (let s = 0; s < n - 1; s++) {
+    if (D(s) >= 0) continue;
+    let e = s; while (e < n - 2 && D(e + 1) < 0) e++;
+    let hit = null;
+    for (let w = 2; w < 160 && !hit; w++) for (let i = Math.max(0, s - w); i < s && !hit; i++) { const k = e + w - (s - i); if (k > e && k < n - 1) { const x = cross(L[i], L[i + 1], L[k], L[k + 1]); if (x) hit = [i + 1, k, x]; } }
+    if (hit) for (let j = hit[0]; j <= hit[1]; j++) { L[j][0] = hit[2][0]; L[j][1] = hit[2][1]; }
+    s = hit ? hit[1] : e;
+  }
+  return L;
+}
+export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false, lift = null } = {}) {
   const pos = [], uv = [], col = [], idx = [];
   const C = new THREE.Color();
   const sp = ctx.track.length / ctx.N;
@@ -157,11 +132,11 @@ export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false } = {})
   for (const [a, b] of ranges) {
     if (b <= a) continue;
     const base = pos.length / 3;
+    const lines = prof.map((p) => { const L = []; for (let j = a; j <= b; j++) { const f = ctx.frame(j, p.w ? p.l + p.w(j) : p.l); L.push([f.x, f.z, f.a]); } return unfold(L); });
     for (let j = a; j <= b; j++) {
-      const f = ctx.frame(j, 0), sn = Math.sin(f.a), cs = Math.cos(f.a);
       for (let k = 0; k < K; k++) {
-        const p = prof[k];
-        pos.push(f.x - sn * p.l, p.y, f.z + cs * p.l);
+        const p = prof[k], q = lines[k][j - a];
+        pos.push(q[0], lift ? p.y * lift(j) : p.y, q[1]);
         uv.push(p.u ?? k / (K - 1), (j * sp) / vLen);
         if (colors) { C.set(p.c || '#ffffff'); col.push(C.r, C.g, C.b); }
       }
@@ -180,107 +155,154 @@ export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false } = {})
   return g;
 }
 
-// ------------------------------------------------------------------ ground (with holes for glide gaps)
-export function makeGround(ctx, look, size, cx, cz, holes) {
-  const shape = new THREE.Shape();
-  const h = size / 2;
-  // shape y = -z
+// ------------------------------------------------------------------ flat plane with holes for glide gaps
+/** Halves every edge longer than max. On triangles as wide as the whole course the depth goes wrong and the ground flickers through the road. */
+function split(g, max) {
+  const P = g.attributes.position, pos = Array.from(P.array), idx = [], mid = new Map(), D = (a, b) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1]);
+  const half = (a, b) => { const k = a < b ? a * 1e6 + b : b * 1e6 + a; if (!mid.has(k)) { mid.set(k, pos.length / 3); for (let j = 0; j < 3; j++) pos.push((pos[a * 3 + j] + pos[b * 3 + j]) / 2); } return mid.get(k); };
+  const cut = (a, b, c) => {
+    const ab = D(a, b), bc = D(b, c), ca = D(c, a), L = Math.max(ab, bc, ca);
+    if (L <= max) idx.push(a, b, c);
+    else if (L === ab) { const m = half(a, b); cut(a, m, c); cut(m, b, c); } else if (L === bc) { const m = half(b, c); cut(a, b, m); cut(a, m, c); } else { const m = half(c, a); cut(a, b, m); cut(m, b, c); }
+  };
+  for (let i = 0; i < g.index.count; i += 3) cut(g.index.getX(i), g.index.getX(i + 1), g.index.getX(i + 2));
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 2 ? 1 : 0)), 3)); out.setIndex(idx);
+  return out;
+}
+export function flatPlane(size, cx, cz, holes, material) {
+  const shape = new THREE.Shape(), h = size / 2; // shape y = -z
   shape.moveTo(cx - h, -(cz - h)); shape.lineTo(cx + h, -(cz - h)); shape.lineTo(cx + h, -(cz + h)); shape.lineTo(cx - h, -(cz + h)); shape.closePath();
-  for (const poly of holes) {
-    const p = new THREE.Path();
-    poly.forEach(([x, z], i) => (i ? p.lineTo(x, -z) : p.moveTo(x, -z)));
-    p.closePath();
-    shape.holes.push(p);
-  }
-  const g = new THREE.ShapeGeometry(shape);
-  const t = groundTexture(look.ground);
-  const tile = look.ground.kind === 'cloud' ? 2600 : 900;
-  t.repeat.set(1 / tile, 1 / tile);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t }));
-  m.rotation.x = -Math.PI / 2;
-  return { mesh: m, tex: t };
+  for (const poly of holes) { const p = new THREE.Path(); poly.forEach(([x, z], i) => (i ? p.lineTo(x, -z) : p.moveTo(x, -z))); p.closePath(); shape.holes.push(p); }
+  const g = split(new THREE.ShapeGeometry(shape), 1200); g.rotateX(-Math.PI / 2);
+  const m = new THREE.Mesh(g, material); m.receiveShadow = true;
+  return m;
 }
 
 // ------------------------------------------------------------------ boost pads, item boxes
+const fogged = (uniforms) => { const u = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, uniforms]); u.uTime = ENV.uTime; return u; };
+
+/** Glowing arrow pads. One mesh for all of them; the arrows run forward in the shader. */
 export function boostPads(track) {
-  const t = tex(128, 64, (ctx, w, h) => {
-    ctx.fillStyle = '#ffe9a0'; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#ff9f6b';
-    for (let i = 0; i < 2; i++) {
-      const x = i * 64;
-      ctx.beginPath(); ctx.moveTo(x + 8, 8); ctx.lineTo(x + 46, h / 2); ctx.lineTo(x + 8, h - 8); ctx.lineTo(x + 24, h / 2); ctx.closePath(); ctx.fill();
-    }
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, 3); ctx.fillRect(0, h - 3, w, 3);
-  }, true);
-  t.repeat.set(1.5, 1);
-  const mat = new THREE.MeshBasicMaterial({ map: t });
-  const group = new THREE.Group();
-  const plum = new THREE.MeshBasicMaterial({ color: PAL.plum });
+  const pos = [], loc = [], half = [], idx = [], glow = 12;
   for (const p of track.boostPads) {
-    const w = track.def.width * (p.w ?? 0.42); // side pads are narrower than the full-width middle ones
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(70, w), mat);
-    m.rotation.x = -Math.PI / 2; m.rotation.z = -p.angle; m.position.set(p.x, 1.0, p.y);
-    const edge = new THREE.Mesh(new THREE.PlaneGeometry(76, w + 6), plum);
-    edge.rotation.copy(m.rotation); edge.position.set(p.x, 0.95, p.y);
-    group.add(edge, m);
+    const hx = 38, hy = (track.def.width * (p.w ?? 0.42)) / 2 + 3, base = pos.length / 3, cs = Math.cos(p.angle), sn = Math.sin(p.angle);
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const x = i * (hx + glow), y = j * (hy + glow);
+      pos.push(p.x + cs * x - sn * y, 1, p.y + sn * x + cs * y); loc.push(x, y); half.push(hx, hy);
+    }
+    idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
-  return { group, update(t0) { t.offset.x = -t0 * 1.5; } };
+  const g = new THREE.BufferGeometry(); g.setIndex(idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('loc', new THREE.Float32BufferAttribute(loc, 2)); g.setAttribute('hsize', new THREE.Float32BufferAttribute(half, 2));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: fogged({}), fog: true, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec2 loc, hsize; varying vec2 vP, vH;
+      #include <fog_pars_vertex>
+      void main() { vP = loc; vH = hsize; vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 ); gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; varying vec2 vP, vH;
+      #include <common>
+      #include <fog_pars_fragment>
+      float line( float d, float w ) { return 1.0 - smoothstep( 0.0, w, d ); }
+      void main() {
+        vec2 q = abs( vP ) - vH + 9.0; float d = length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - 9.0, w = max( fwidth( vP.x ) + fwidth( vP.y ), 0.4 ) * 0.7;
+        float run = ( vP.x + abs( vP.y ) * 0.62 ) / 27.0 - uTime * 1.9, f = fract( run ), aw = w / 27.0;
+        // arrow: a hot leading edge with a fading tail behind it
+        float arrow = smoothstep( 0.34, 0.34 + aw * 1.5, f ) * ( 1.0 - smoothstep( 1.0 - aw * 1.5, 1.0, f ) );
+        vec3 floorc = mix( vec3( 0.86, 0.20, 0.08 ), vec3( 1.0, 0.42, 0.07 ), smoothstep( -1.0, 1.0, vP.x / vH.x ) );
+        vec3 c = mix( floorc, mix( vec3( 1.0, 0.56, 0.08 ), vec3( 1.0, 0.95, 0.52 ), smoothstep( 0.34, 0.95, f ) ), arrow );
+        c *= 1.0 - 0.35 * line( -d - 5.0, 7.0 );                       // sunk below its frame
+        c = mix( c, mix( vec3( 1.0, 0.72, 0.22 ), vec3( 1.0, 0.97, 0.84 ), smoothstep( -1.0, 0.6, vP.x / vH.x ) ), smoothstep( -5.0 - w, -5.0, d ) );
+        float solid = line( d, w ), halo = ( 1.0 - solid ) * pow( clamp( 1.0 - d / 12.0, 0.0, 1.0 ), 2.0 ) * ( 0.42 + 0.14 * sin( uTime * 6.0 ) );
+        gl_FragColor = vec4( mix( vec3( 1.0, 0.62, 0.16 ), c, solid ), max( solid, halo ) );
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  const group = new THREE.Group();
+  if (idx.length) group.add(new THREE.Mesh(g, mat));
+  return { group, update() {} };
 }
 
+/** Item boxes: a rounded glass cube with a rainbow sheen and a big "?" floating inside. They burst when grabbed and pop back in. */
 export function itemBoxes(track) {
-  // frosted rainbow shell with a solid "?" cube spinning inside it; boxes shatter when grabbed and pop back in
-  const glass = tex(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, w, h);
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, 'rgba(255,255,255,0.75)'); g.addColorStop(0.35, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,0.15)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 12; ctx.strokeRect(6, 6, w - 12, h - 12);
+  const glass = new THREE.ShaderMaterial({
+    uniforms: fogged({}), fog: true, transparent: true, depthWrite: false,
+    vertexShader: `varying vec3 vN, vV, vL; varying float vSeed;
+      #include <fog_pars_vertex>
+      void main() { vL = position / 12.0; vec4 w = modelMatrix * vec4( position, 1.0 ); vN = mat3( modelMatrix ) * normal; vV = cameraPosition - w.xyz; vSeed = ( modelMatrix[3].x + modelMatrix[3].z ) * 0.0016;
+        vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `uniform float uTime; varying vec3 vN, vV, vL; varying float vSeed;
+      #include <common>
+      #include <fog_pars_fragment>
+      void main() {
+        vec3 n = normalize( vN ), v = normalize( vV ); float fr = 1.0 - saturate( dot( n, v ) );
+        float hue = vSeed + uTime * 0.16 + dot( n, vec3( 0.22, 0.34, 0.16 ) ) + fr * 0.35 + vL.y * 0.12;
+        vec3 rain = 0.5 + 0.5 * cos( 6.2832 * ( hue + vec3( 0.0, 0.33, 0.67 ) ) );
+        vec3 c = mix( rain, vec3( 1.0 ), 0.12 );
+        // the rounded rims catch the light
+        vec3 a = abs( vL ); float mid = a.x + a.y + a.z - max( a.x, max( a.y, a.z ) ) - min( a.x, min( a.y, a.z ) );
+        float rim = smoothstep( 0.72, 0.90, mid );
+        c = mix( c, mix( rain, vec3( 1.0 ), 0.62 ), rim );
+        float shine = 0.8 * smoothstep( 0.955, 0.995, dot( n, normalize( v + normalize( vec3( -0.55, 0.75, 0.35 ) ) ) ) );
+        float streak = smoothstep( 0.05, 0.0, abs( fract( ( vL.x + vL.y + vL.z ) * 0.42 + 0.2 ) - 0.5 ) - 0.07 ) * ( 1.0 - rim ) * 0.35;
+        c = mix( c, vec3( 1.0 ), max( shine, streak ) );
+        gl_FragColor = vec4( c, clamp( mix( 0.34, 0.80, smoothstep( 0.1, 0.8, fr ) ) + rim * 0.5 + shine + streak * 0.4, 0.0, 1.0 ) );
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
   });
-  const q = tex(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#fff8fc'; ctx.fillRect(0, 0, w, h);
-    ctx.font = '900 104px "Barlow Condensed", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 12; ctx.strokeStyle = PAL.plum; ctx.lineJoin = 'round'; ctx.strokeText('?', w / 2, h / 2 + 6);
-    ctx.fillStyle = '#ffe36e'; ctx.fillText('?', w / 2, h / 2 + 6);
-  });
-  const group = new THREE.Group();
-  const shellGeo = new THREE.BoxGeometry(22, 22, 22), coreGeo = new THREE.BoxGeometry(11, 11, 11);
+  const q = tex(256, 256, (c, w, h) => {
+    c.font = `700 220px ${SIGN_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    c.lineWidth = 44; c.strokeStyle = PAL.plum; c.strokeText('?', w / 2, h / 2 + 20);
+    const g = c.createLinearGradient(0, 40, 0, h - 40); g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#fff3c4'); g.addColorStop(1, '#ffc93c');
+    c.fillStyle = g; c.fillText('?', w / 2, h / 2 + 12);
+  }, false, { text: true });
+  const soft = tex(64, 64, (c, w, h) => { const g = c.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(74,45,92,0.42)'); g.addColorStop(0.5, 'rgba(74,45,92,0.3)'); g.addColorStop(1, 'rgba(74,45,92,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
+  const group = new THREE.Group(), rnd = mulberry(77);
+  const shellGeo = new RoundedBoxGeometry(24, 24, 24, 2, 4.6);
   const shardGeo = new THREE.TetrahedronGeometry(4.2), flashGeo = new THREE.RingGeometry(0.75, 1, 32);
-  const shadowGeo = new THREE.CircleGeometry(11, 20).rotateX(-Math.PI / 2);
-  const coreMat = new THREE.MeshBasicMaterial({ map: q });
-  const shadowMat = new THREE.MeshBasicMaterial({ color: PAL.plum, transparent: true, opacity: 0.16, depthWrite: false });
+  const shadowGeo = new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2);
+  const markMat = new THREE.SpriteMaterial({ map: q, depthWrite: false });
+  const shadowMat = new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false });
   const HUES = ['#ff8fc7', '#ffb38a', '#ffe36e', '#8fdc4a', '#8fd3ff', '#b9a2ff'];
   const boxes = track.itemBoxes.map((b) => {
     const root = new THREE.Group();
     root.position.set(b.x, 18, b.y);
-    const shell = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({ map: glass, transparent: true, opacity: 0.85, depthWrite: false }));
-    const core = new THREE.Mesh(coreGeo, coreMat);
-    root.add(core, shell);
+    const shell = new THREE.Mesh(shellGeo, glass), mark = new THREE.Sprite(markMat);
+    mark.scale.setScalar(20); shell.renderOrder = 1; mark.renderOrder = 2; // the mark goes over the glass so it always reads
+    root.add(mark, shell);
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.position.set(b.x, 1.2, b.y);
     group.add(root, shadow);
-    return { root, shell, core, shadow, was: true, pop: 1, shards: null, flash: null, burst: 0 };
+    return { root, shell, shadow, was: true, pop: 1, shards: null, flash: null, burst: 0 };
   });
+  const addShards = (bx) => {
+    bx.shards = HUES.concat(HUES).map((c) => {
+      const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true }));
+      m.visible = false; group.add(m); return { m, v: new THREE.Vector3(), r: new THREE.Vector3() };
+    });
+    bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    bx.flash.visible = false; group.add(bx.flash);
+  };
+  if (boxes.length) addShards(boxes[0]); // one set from the start, so its shader is ready before the race
   const shatter = (bx) => {
-    if (!bx.shards) {
-      bx.shards = HUES.concat(HUES).map((c) => {
-        const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true }));
-        m.visible = false; group.add(m); return { m, v: new THREE.Vector3(), r: new THREE.Vector3() };
-      });
-      bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-      bx.flash.visible = false; group.add(bx.flash);
-    }
+    if (!bx.shards) addShards(bx);
     const p = bx.root.position;
     bx.shards.forEach((s, i) => {
-      const a = (i / bx.shards.length) * Math.PI * 2 + Math.random() * 0.4;
+      const a = (i / bx.shards.length) * Math.PI * 2 + rnd() * 0.4;
       s.m.position.copy(p); s.m.visible = true;
-      s.v.set(Math.cos(a) * (90 + Math.random() * 80), 120 + Math.random() * 110, Math.sin(a) * (90 + Math.random() * 80));
-      s.r.set(Math.random() * 14 - 7, Math.random() * 14 - 7, Math.random() * 14 - 7);
+      s.v.set(Math.cos(a) * (90 + rnd() * 80), 120 + rnd() * 110, Math.sin(a) * (90 + rnd() * 80));
+      s.r.set(rnd() * 14 - 7, rnd() * 14 - 7, rnd() * 14 - 7);
     });
     bx.flash.position.copy(p); bx.flash.visible = true;
     bx.burst = 0.6;
   };
   const elastic = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -9 * t) * Math.cos(t * Math.PI * 3.2));
-  const c = new THREE.Color();
   let last = 0;
   return {
     group,
@@ -296,9 +318,7 @@ export function itemBoxes(track) {
         bx.root.visible = active;
         bx.root.scale.setScalar(s);
         bx.root.position.y = 18 + Math.sin(time * 3 + i) * 2.5;
-        bx.shell.rotation.set(time * 1.1 + i, time * 1.4 + i, 0);
-        bx.core.rotation.set(-time * 1.7 + i, -time * 2.1 + i, time * 0.6);
-        bx.shell.material.color.copy(c.setHSL((time * 0.25 + i * 0.07) % 1, 0.85, 0.78));
+        bx.shell.rotation.set(0.42 + Math.sin(time * 0.9 + i) * 0.16, time * 1.3 + i * 0.7, 0);
         bx.shadow.visible = active;
         bx.shadow.scale.setScalar(s * (1 - Math.sin(time * 3 + i) * 0.08));
         if (bx.burst > 0) {
@@ -341,8 +361,8 @@ export function particles(ctx, { color = '#ffffff', n = 1400, size = 5, fall = 2
         p.y = mod(p.y ${rise ? '+' : '-'} time*sp, ${H.toFixed(1)});
         p.x += sin(time*0.7 + seed*40.0) * ${sway.toFixed(1)}; p.z += cos(time*0.6 + seed*31.0) * ${sway.toFixed(1)};
         vec4 mv = modelViewMatrix * vec4(p,1.0); gl_Position = projectionMatrix * mv;
-        gl_PointSize = ${size.toFixed(1)} * (0.6 + seed) * 420.0 / max(1.0, -mv.z);
-        a = clamp(1.0 - (-mv.z - 1200.0)/1200.0, 0.0, 1.0) * smoothstep(0.0, 40.0, p.y) * (1.0 - smoothstep(${(H - 80).toFixed(1)}, ${H.toFixed(1)}, p.y)); k = seed; }`,
+        gl_PointSize = min(${size.toFixed(1)} * (0.6 + seed) * 420.0 / max(1.0, -mv.z), 11.0);
+        a = clamp(1.0 - (-mv.z - 1200.0)/1200.0, 0.0, 1.0) * smoothstep(60.0, 190.0, -mv.z) * smoothstep(0.0, 40.0, p.y) * (1.0 - smoothstep(${(H - 80).toFixed(1)}, ${H.toFixed(1)}, p.y)); k = seed; }`,
     fragmentShader: `uniform vec3 c1; uniform vec3 c2; varying float a; varying float k;
       void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q); if (d > 0.5) discard;
         gl_FragColor = vec4(mix(c1, c2, step(0.5, k)), a * smoothstep(0.5, 0.2, d) * 0.9); }`,
@@ -350,28 +370,4 @@ export function particles(ctx, { color = '#ffffff', n = 1400, size = 5, fall = 2
   const pts = new THREE.Points(g, mat);
   pts.frustumCulled = false;
   return { mesh: pts, update(t) { mat.uniforms.time.value = t; } };
-}
-
-// ------------------------------------------------------------------ puffy clouds (one merged mesh that drifts)
-export function cloudLayer(look, cx, cz, span, { count = 16, low = 560, high = 360, tint = '#ffffff', under = '#e6dcff', skip = false } = {}) {
-  const grp = new THREE.Group();
-  if (skip) return { group: grp, update() {} };
-  const b = new Builder({ chunk: 1e9 });
-  const r = mulberry(7);
-  for (let i = 0; i < count; i++) {
-    const a = r() * Math.PI * 2, R = span * (0.3 + r() * 0.7) + 500;
-    const x = Math.cos(a) * R, z = Math.sin(a) * R, y = low + r() * high, sc = 0.8 + r() * 0.9;
-    b.at(x, y, z, r() * 3, sc, () => {
-      const n = 4 + Math.floor(r() * 3);
-      for (let j = 0; j < n; j++) {
-        const k = 40 + r() * 36, dx = (j - n / 2) * 62;
-        b.sph(under, k * 0.95, dx, -k * 0.35, 0, 1.15, 0.7, 1);
-        b.sph(tint, k, dx, 0, r() * 20 - 10, 1.2, 0.95, 1);
-        if (j % 2) b.sph(tint, k * 0.7, dx + 20, k * 0.6, 0, 1, 1, 1);
-      }
-    });
-  }
-  grp.add(b.build());
-  grp.position.set(cx, 0, cz);
-  return { group: grp, update(t) { grp.rotation.y = t * 0.004; } };
 }

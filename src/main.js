@@ -164,11 +164,14 @@ let attract = null;
 function startAttract() {
   if (attract) { view.attract = true; return; }
   const track = getTrack(TRACKS[Math.floor(Math.random() * TRACKS.length)].id);
-  view.load(track);
   view.attract = true;
+  view.load(track);
   const karts = [];
+  // a plain stretch of road well past the start banner and the grandstands
+  let from = 60; while (from < track.N / 2 && [0, 20, 40, 60].some((d) => track.zoneAt(from + d))) from += 10;
   for (let i = 0; i < 6; i++) {
-    const g = track.gridSlot(i);
+    const idx = from + 30 - i * 5, p = track.pts[idx], a = track.tangents[idx], lat = (i % 2 ? 0.35 : -0.35) * track.half;
+    const g = { x: p[0] - Math.sin(a) * lat, y: p[1] + Math.cos(a) * lat, angle: a, idx };
     const k = makeKart({ id: 'a' + i, name: '', character: CHARACTERS[i % CHARACTERS.length].id, kart: KARTS[i % KARTS.length].id, skin: SKINS[(i * 3) % SKINS.length].id, x: g.x, y: g.y, angle: g.angle, idx: g.idx, isBot: true });
     k.ai.skill = 0.8 + Math.random() * 0.15;
     karts.push(k);

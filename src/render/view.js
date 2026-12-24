@@ -1,8 +1,9 @@
 // The 3D race view: renderer, chase camera behind your kart, kart models, items, effects.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
-import { buildKart, poseKart, setDetail } from './models.js';
-import { canvasTexture } from './toon.js';
+import { buildKart, poseKart, setDetail, prepareFar, clearFar, KART_NIGHT } from './models.js';
+import { canvasTexture, mixHex } from './toon.js';
+import { ENV } from './scenery/shade.js';
 import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShocks } from './hazards.js';
 
 // Chase camera: raised and pulled back so the road ahead is easy to read.
@@ -19,28 +20,83 @@ function follow(cur, from, to, rate, dt) {
   return to - lag + (cur - from + lag) * Math.exp(-rate * dt);
 }
 
+const HAZARD = { oil: oilSlick, bee: buzzyBee, cloud: rainCloud, bomb: boomBomb, zap: zapOrb };
+const nextPaint = () => new Promise((done) => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 250); }); // hidden tabs get no animation frames
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
 export class RaceView {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.maxRatio);
-    this.pace = { t: 0, n: 0, before: 0, locked: false };
+    // three.js comes back from a lost graphics context with an empty shadow map
+    canvas.addEventListener('webglcontextrestored', () => { this.renderer.shadowMap.needsUpdate = true; });
+    this.pace = { t: 0, n: 0, before: 0, locked: false, wait: 0, slow: 0, noShadows: false };
     this.fxAcc = 0; this.fx = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(68, 1, 2, 9000);
     this.karts = new Map();
     this.cam = null;
     this.airLift = 0;
+    this.ready = false; // nothing is drawn until a course is built and warmed up
+    this.waiting = []; // the karts asked for in the meantime
   }
 
-  load(track) {
+  /** Show a cover, build the course behind it, then get everything a race can show onto the graphics card, so nothing stalls mid-race. */
+  async load(track) {
+    const job = this.job = {}, replaced = () => job !== this.job;
     this.dispose();
     this.track = track;
+    this.cover ||= new Cover(this.renderer.domElement);
+    this.cover.show(this.attract ? null : track.def);
+    await nextPaint();
+    if (replaced()) return;
+    this.build(track);
+    const extras = new THREE.Group();
+    for (const make of Object.values(HAZARD)) extras.add(make());
+    for (const k of this.waiting) prepareFar(this.kartModel(k), this.world.ctx.water.length > 0);
+    this.scene.add(extras);
+    await wait(0);
+    if (replaced()) return;
+    await Promise.race([this.renderer.compileAsync(this.scene, this.camera), wait(5000)]);
+    // finish pictures and shaders in small bites, so the countdown behind the cover never freezes for long
+    const jobs = this.renderer.info.programs.map((p) => () => p.getUniforms());
+    const maps = new Set(); this.scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.map?.image) maps.add(m.map); });
+    for (const map of maps) jobs.push(() => this.renderer.initTexture(map));
+    let t = performance.now();
+    for (const run of jobs) {
+      if (replaced()) return;
+      run();
+      if (performance.now() - t > 24) { await wait(0); t = performance.now(); }
+    }
+    if (replaced()) return;
+    this.scene.remove(extras);
+    this.ready = true;
+    await nextPaint(); // the first real frame, still under the cover
+    if (!replaced()) this.cover.hide();
+  }
+
+  /** The same without cover or warm-up, all in one go (dev pages). */
+  loadNow(track) {
+    this.dispose();
+    this.track = track;
+    this.build(track);
+    this.ready = true;
+  }
+
+  build(track) {
     this.world = buildWorld(track, this.renderer);
+    if (this.pace.noShadows) this.world.sunShadows(false);
+    Object.assign(this.pace, { t: 0, n: 0, wait: 4, slow: 0 }); // the first seconds of a race are no measure
     this.scene = this.world.scene;
     this.hazardGroup = new THREE.Group();
     this.scene.add(this.hazardGroup);
-    this.particles = new Particles(this.scene);
+    const look = this.world.ctx.look;
+    KART_NIGHT.value = track.def.dark ? 1 : 0;
+    this.particles = new Particles(this.scene, look);
+    this.skids = new Skids(this.scene);
+    this.camZ = 0;
+    this.dust = mixHex(look.ground.a, '#f8e6d0', 0.82); // off the road the karts kick up the colour of the ground
     this.ripples = makeRipples(this.scene);
     this.shocks = makeShocks(this.scene, 10);
     this.cam = null;
@@ -48,18 +104,31 @@ export class RaceView {
   }
 
   dispose() {
-    // models share geometry between races, so just drop references and let GC clean up
+    // Hand the course back to the graphics card: three.js holds on to buffers until told otherwise. Things shared between races are simply uploaded again
+    // the next time they are drawn. Materials stay, so their shaders need no second compile.
+    const seen = new Set(), drop = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose(); } };
+    this.scene?.traverse((o) => {
+      if (o.geometry) drop(o.geometry);
+      if (o.isInstancedMesh) drop(o);
+      for (const m of [o.material].flat()) if (m) for (const t of [m.map, m.emissiveMap, ...Object.values(m.uniforms || {}).map((u) => u?.value)]) if (t?.isTexture) drop(t);
+    });
+    this.world?.dispose();
+    this.world = null;
+    clearFar();
     this.karts.clear();
     this.hazMeshes?.clear();
     this.dying = [];
     this.hazT = undefined;
     this.scene = null;
+    this.ready = false;
+    this.waiting = [];
   }
 
   /** Phones that can't keep up get fewer pixels instead of a choppy race. Call once per race frame with real frame time. */
   keepPace(dt) {
     const p = this.pace;
-    if (p.locked || dt > 0.25) return; // a pause or tab switch isn't a slow frame
+    if (p.locked || !this.ready || dt > 0.25) return; // a pause or tab switch isn't a slow frame
+    if (p.wait > 0) { p.wait -= dt; return; }
     p.t += dt; p.n++;
     if (p.t < 2) return;
     const avg = p.t / p.n, ratio = this.renderer.getPixelRatio();
@@ -70,7 +139,17 @@ export class RaceView {
       return;
     }
     p.before = 0;
-    if (avg < 0.021 || ratio <= 1) return;
+    if (p.trial) { // racing without shadows was no faster either: bring them back for good
+      if (avg > p.trial * 0.93) { p.noShadows = false; p.locked = true; this.world.sunShadows(true); }
+      p.trial = 0;
+      return;
+    }
+    if (avg < 0.021) { p.slow = 0; return; }
+    if (ratio <= 1) { // nothing left to shrink: drop the shadows, unless it was only a hiccup
+      if (p.noShadows || ++p.slow < 2) return;
+      p.noShadows = true; p.trial = avg; this.world.sunShadows(false);
+      return;
+    }
     p.before = avg; p.prevRatio = ratio;
     this.renderer.setPixelRatio(Math.max(1, ratio * 0.8));
   }
@@ -100,7 +179,7 @@ export class RaceView {
 
   /** karts: display states (see RaceClient.kartsForRender). me: the display state of this phone's kart. */
   render(dt, time, karts, me, hazards, inactiveBoxes) {
-    if (!this.scene) return;
+    if (!this.ready) { this.waiting = karts; return; }
     // sparks and trails are emitted 60 times a second at most, whatever the screen's refresh rate
     this.fxAcc = Math.min(2, this.fxAcc + dt * 60);
     this.fx = this.fxAcc >= 0.99;
@@ -112,6 +191,7 @@ export class RaceView {
       // launch ramps raise the road surface; airborne karts already carry their height in z
       const ground = k.mode === 'air' ? 0 : (this.world?.heightAt?.(k.x, k.y) || 0);
       k.z = (k.z || 0) + ground;
+      k.ground = ground;
       m.position.set(k.x, k.z, k.y);
       m.rotation.y = -k.angle;
       // steering pose is inferred from turn rate for remote karts
@@ -127,12 +207,11 @@ export class RaceView {
       // spring jump: a forward somersault
       m.rotation.z = k.spring > 0 ? (1 - k.spring / 1.05) * Math.PI * 2 : 0;
       const camDist = Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z);
-      setDetail(m, camDist > 250);
+      setDetail(m, camDist);
       // other karts passing right under the chase camera would fill the screen: hide them there
-      if (!k.isMe && me && !this.attract) m.visible = camDist > (m.visible ? 95 : 115);
-      // name tags only for karts that aren't right in front of the camera
-      // (also hidden when the kart is close to the camera, e.g. right behind me, where the tag would fill the screen)
-      if (m.userData.tag && me) m.userData.tag.visible = Math.hypot(k.x - me.x, k.y - me.y) > 140 && Math.hypot(k.x - this.camera.position.x, k.y - this.camera.position.z) > 230;
+      // (on the grid that goes for every kart waiting behind mine)
+      const room = Math.max(m.visible ? 95 : 115, me ? Math.hypot(me.x - this.camera.position.x, me.y - this.camera.position.z) - 45 - 150 * (1 - (this.cam?.grid || 0)) : 0);
+      m.visible = !me || k === me || camDist > room;
       const mode = k.mode || 'road';
       const was = m.userData.prevMode || mode;
       m.userData.prevMode = mode;
@@ -140,32 +219,48 @@ export class RaceView {
       // sparkles: drift sparks, boost flames, dust, water wake and splashes
       if (this.fx && k.drifting && k.driftCharge > 0.3 && Math.abs(k.speed) > 100 && mode === 'road') {
         const col = k.driftCharge > 1.3 ? 0xff9a3c : k.driftCharge > 0.7 ? 0x8fd3ff : 0xffffff;
-        for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s), col, 2, 60, 0.25);
+        const back = [-Math.cos(k.angle) * 60, 40, -Math.sin(k.angle) * 60];
+        for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s), col, 1, 90, 0.35, { push: back, size: 0.8 + Math.min(1, k.driftCharge) * 0.5 });
+        if (Math.random() < 0.3) this.particles.emit(rearWheel(k, k.driftDir > 0 ? -1 : 1, 22), 0xffffff, 1, 26, 0.5, { kind: 'puff', size: 0.9 });
       }
-      if (this.fx && k.boost > 0) this.particles.emit(rearWheel(k, 0, 30), Math.random() < 0.5 ? 0xffb38a : 0xffe36e, 1, 40, 0.3);
+      const skid = mode === 'road' && gz < 1 && !k.offroad && Math.abs(k.speed) > 60 && (k.drifting || k.spin > 0);
+      for (const s of [-1, 1]) { const w = rearWheel(k, s * 0.95, 14); this.skids.mark(k.id + s, w.x, 0.8, w.z, skid); }
+      // engines puff away while waiting on the grid
+      if (this.fx && mode === 'road' && Math.abs(k.speed) < 15 && camDist < 420 && Math.random() < 0.09) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 0.7, 30).setY(gz + 8), 0xffffff, 1, 8, 0.8, { kind: 'puff', size: 0.6, push: [-Math.cos(k.angle) * 22, 10, -Math.sin(k.angle) * 22] });
+      if (this.fx && k.boost > 0) {
+        // hot streaks off the exhausts, carried along by the kart so they trail behind it
+        const push = [Math.cos(k.angle) * k.speed * 0.45, 0, Math.sin(k.angle) * k.speed * 0.45];
+        this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 0.4 : -0.4, 34).setY(gz + 9), 0xffe9a0, 1, 22, 0.3, { kind: 'streak', size: 0.9, to: 0xff7a3c, push });
+        if (Math.random() < 0.3) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 0.8, 40).setY(gz + 8), 0xffd95a, 1, 50, 0.3, { size: 0.7, to: 0xff7a3c, push });
+      }
       // Sugar Rush: a rainbow trail
-      if (this.fx && k.rush > 0) for (let r = 0; r < 2; r++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 2, 22), RAINBOW[Math.floor(Math.random() * RAINBOW.length)], 1, 90, 0.55);
+      if (this.fx && k.rush > 0) for (let r = 0; r < 2; r++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 2, 22), RAINBOW[Math.floor(Math.random() * RAINBOW.length)], 1, 90, 0.6, { kind: r ? 'star' : 'spark' });
       // slipstream: wind streaks around a kart that is tucked in behind someone
       if (this.fx && k.draft && Math.random() < 0.7) {
         const fx = Math.cos(k.angle), fy = Math.sin(k.angle), s = Math.random() < 0.5 ? 1 : -1;
-        this.particles.emit(new THREE.Vector3(k.x + fx * 30 - fy * s * 26, gzOf(k) + 18, k.y + fy * 30 + fx * s * 26), 0xe8f6ff, 1, 12, 0.3);
+        this.particles.emit(new THREE.Vector3(k.x + fx * 30 - fy * s * 26, gzOf(k) + 18, k.y + fy * 30 + fx * s * 26), 0xe8f6ff, 1, 4, 0.3, { kind: 'streak', push: [fx * 60, 0, fy * 60] });
       }
-      if (this.fx && k.offroad && Math.abs(k.speed) > 60 && mode === 'road') this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), 0xe8cfa0, 1, 30, 0.5);
+      if (this.fx && k.offroad && Math.abs(k.speed) > 60 && mode === 'road') {
+        this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), this.dust, 1, 34, 0.6, { kind: 'puff' });
+        if (Math.random() < 0.4) this.particles.emit(rearWheel(k, Math.random() < 0.5 ? 1 : -1), this.world.ctx.look.ground.b, 1, 90, 0.4, { kind: 'drop', size: 0.7 });
+      }
       if (mode === 'water') {
         if (was !== 'water') this.splash(k.x, k.y, 14);
         const sp = Math.abs(k.speed);
         if (this.fx && sp > 30) {
-          for (const s of [-1, 1]) this.particles.emit(rearWheel(k, s * 0.9, 6), Math.random() < 0.5 ? 0xffffff : 0xbfe9ff, 1, 50 + sp * 0.12, 0.45);
-          if (Math.random() < 0.6) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.6, 24), 0xdff4ff, 1, 40, 0.4);
+          // spray and foam peel off both sides of the swim ring and stay low, so the kart itself is never covered
+          const s = Math.random() < 0.5 ? 1 : -1, fx = Math.cos(k.angle), fy = Math.sin(k.angle), out = [-fy * s * 60 + fx * sp * 0.3, 0, fx * s * 60 + fy * sp * 0.3];
+          this.particles.emit(rearWheel(k, s * 1.7, 8), Math.random() < 0.5 ? 0xffffff : 0xa8e4ff, 1, 40 + sp * 0.1, 0.4, { kind: 'drop', up: 1.1, push: out });
+          if (Math.random() < 0.6) this.particles.emit(rearWheel(k, s * 1.8, 30), 0xffffff, 1, 16, 0.5, { kind: 'puff', size: 0.42, a: 0.6, up: 0.4, push: out });
         }
         m.userData.nextRipple = (m.userData.nextRipple || 0) - dt;
         if (m.userData.nextRipple <= 0) { m.userData.nextRipple = 0.16; this.ripples.emit(k.x, 0.9, k.y, 22 + Math.min(20, sp * 0.1), 1.0); }
       } else if (was === 'water') this.splash(k.x, k.y, 10);
-      if (was === 'air' && mode !== 'air') this.burst(k.x, k.y, 0xffffff, 18);
+      if (was === 'air' && mode !== 'air') this.landing(k.x, k.y);
       // gliding: wind streams off the wing tips
       if (this.fx && mode === 'air' && Math.random() < (k.isMe ? 0.9 : 0.35)) {
         const sx = Math.cos(k.angle), sy = Math.sin(k.angle), s = Math.random() < 0.5 ? 1 : -1;
-        this.particles.emit(new THREE.Vector3(k.x - sx * 14 - sy * s * 44, gz + 52, k.y - sy * 14 + sx * s * 44), 0xffffff, 1, 18, 0.55);
+        this.particles.emit(new THREE.Vector3(k.x - sx * 14 - sy * s * 44, gz + 52, k.y - sy * 14 + sx * s * 44), 0xffffff, 1, 6, 0.55, { kind: 'streak', push: [sx * 40, 0, sy * 40] });
       }
       if (gz > 0) m.userData.airborne = true;
     }
@@ -174,16 +269,37 @@ export class RaceView {
     this.drawHazards(hazards, time);
     this.world.update(time, inactiveBoxes);
     this.particles.update(dt);
+    this.skids.update(dt);
     this.ripples.update(dt);
     this.shocks.update(dt);
-    if (me) this.updateCamera(dt, me, time);
+    if (me) { this.updateCamera(dt, me, time); this.showTags(dt, me); }
+    this.world.frame(this.camera);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Name tags for the karts around me: not right in front of the camera, not far off, and never one on top of another (the nearest wins). */
+  showTags(dt, me) {
+    const cam = this.camera, shown = [], tall = Math.tan((cam.fov * Math.PI) / 360), sharp = this.renderer.domElement.clientHeight;
+    cam.updateMatrixWorld();
+    const list = [...this.karts.values()].filter((m) => m.userData.tag).map((m) => ({ m, d: m.position.distanceTo(cam.position) })).sort((a, b) => a.d - b.d);
+    for (const { m, d } of list) {
+      const tag = m.userData.tag, k = m.userData.k, s = Math.max(1, (d * tall * 190) / (sharp * 52)); // at least 95 pixels wide
+      tag.scale.set(52 * s, 13.6 * s, 1);
+      _p.copy(m.position); _p.y += tag.position.y; _p.project(cam);
+      const w = (26 * s) / (d * tall * cam.aspect), h = (6.8 * s) / (d * tall);
+      const near = m.visible && d > 230 && Math.hypot(k.x - me.x, k.y - me.y) > 140;
+      const clear = near && d < 640 && _p.z < 1 && !shown.some((o) => Math.abs(o.x - _p.x) < o.w + w && Math.abs(o.y - _p.y) < o.h + h);
+      if (clear) shown.push({ x: _p.x, y: _p.y, w, h });
+      const mat = tag.material, want = clear ? Math.min(1, (640 - d) / 110) : 0;
+      mat.opacity = near ? mat.opacity + (want - mat.opacity) * ease(12, dt) : 0;
+      tag.visible = mat.opacity > 0.03;
+    }
   }
 
   updateCamera(dt, me, time = 0) {
     if (this.attract) return this.attractCamera(dt, me, time);
     // the camera follows a smoothed heading so drifts swing the view a little
-    const c = this.cam ||= { a: me.angle, x: me.x, y: me.y, ta: me.angle, tx: me.x, ty: me.y };
+    const c = this.cam ||= { a: me.angle, x: me.x, y: me.y, ta: me.angle, tx: me.x, ty: me.y, grid: Math.abs(me.speed) < 15 ? 1 : 0 };
     if (Math.hypot(me.x - c.tx, me.y - c.ty) > 150) { c.x += me.x - c.tx; c.y += me.y - c.ty; c.tx = me.x; c.ty = me.y; } // put back on the road: go along
     const ta = c.ta + wrap(me.angle - c.ta); // same heading, without the jump at +-180 degrees
     c.a = follow(c.a, c.ta, ta, me.spin > 0 ? 1.5 : 5, dt);
@@ -201,6 +317,7 @@ export class RaceView {
     const fx = Math.cos(this.cam.a), fy = Math.sin(this.cam.a), back = CAM.back + lift * 40;
     this.camera.position.set(this.cam.x - fx * back, CAM.up + lift * 26 + gz, this.cam.y - fy * back);
     this.camera.lookAt(this.cam.x + fx * (CAM.ahead + lift * 40), CAM.lookY + gz - lift * 14, this.cam.y + fy * (CAM.ahead + lift * 40));
+    if (c.grid > 0) this.gridCamera(dt, me, c, fx, fy);
     // gliding: the view rolls gently with the bank
     this.camRoll = (this.camRoll || 0) + ((lift * -(me.steerInput || 0) * 0.07) - (this.camRoll || 0)) * ease(3, dt);
     if (this.camRoll) this.camera.rotateZ(this.camRoll);
@@ -209,17 +326,42 @@ export class RaceView {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Menu backdrop: a slow, low side shot that swings around a kart. */
+  /** Waiting on the grid: lower (on upright phones further back), turned a little towards the line and tilted up so the whole start banner is in view. Eases into the chase camera once we drive off. */
+  gridCamera(dt, me, c, fx, fy) {
+    if (Math.abs(me.speed) > 15) c.away = true;
+    if (c.away) c.grid = Math.max(0, c.grid - dt / 1.3);
+    const t = c.grid * c.grid * (3 - 2 * c.grid), cam = this.camera, tall = cam.aspect < 1;
+    const back = tall ? 270 : CAM.back, up = tall ? 118 : 72, gate = this.track.pts[0], x = c.x - fx * back, z = c.y - fy * back;
+    const gx = gate[0] - x, gz = gate[1] - z, d = Math.max(120, gx * fx + gz * fy); // from the camera to the banner
+    const half = (this.baseFov * Math.PI) / 360, tilt = clamp(Math.atan2(192 - up, d) - half * (tall ? 0.62 : 0.94), -0.36, -0.02);
+    const a = c.a + Math.atan2(gz * fx - gx * fy, d) * (tall ? 0.9 : 0.6);
+    _p.set(x + Math.cos(a) * 100, up + Math.tan(tilt) * 100 + this.camZ, z + Math.sin(a) * 100);
+    _q.copy(cam.quaternion);
+    cam.position.lerp(_v.set(x, up + this.camZ, z), t);
+    _m.lookAt(_v, _p, cam.up); _r.setFromRotationMatrix(_m);
+    cam.quaternion.copy(_q.slerp(_r, t));
+  }
+
+  /** Menu backdrop: a slow, low shot swinging in front of one kart, then behind the next. It stays over the road, so it never flies through the scenery. */
   attractCamera(dt, me, time) {
-    if (!this.cam) this.cam = { a: me.angle, x: me.x, y: me.y };
+    if (!this.cam) { this.cam = { a: me.angle, x: me.x, y: me.y }; this.fromFront = !this.fromFront; }
     let da = me.angle - this.cam.a; da = Math.atan2(Math.sin(da), Math.cos(da));
     this.cam.a += da * ease(1.5, dt);
-    this.cam.x += (me.x - this.cam.x) * ease(6, dt);
-    this.cam.y += (me.y - this.cam.y) * ease(6, dt);
-    const orbit = this.cam.a + 2.3 + Math.sin(time * 0.12) * 0.9;
-    const dist = 190 + Math.sin(time * 0.21) * 40;
-    this.camera.position.set(this.cam.x + Math.cos(orbit) * dist, 100 + Math.sin(time * 0.17) * 20, this.cam.y + Math.sin(orbit) * dist);
-    this.camera.lookAt(this.cam.x + Math.cos(this.cam.a) * 40, 14, this.cam.y + Math.sin(this.cam.a) * 40);
+    this.cam.x += (me.x - this.cam.x) * ease(24, dt);
+    this.cam.y += (me.y - this.cam.y) * ease(24, dt);
+    const orbit = this.cam.a + (this.fromFront ? 0.5 : 2.7) + Math.sin(time * 0.12) * 0.45;
+    const dist = 225 + Math.sin(time * 0.21) * 30, ctx = this.world.ctx;
+    let x = this.cam.x + Math.cos(orbit) * dist, z = this.cam.y + Math.sin(orbit) * dist;
+    const f = ctx.frame(ctx.near(x, z).i, 0), sn = Math.sin(f.a), cs = Math.cos(f.a), lat = (z - f.z) * cs - (x - f.x) * sn;
+    const over = lat - clamp(lat, 34 - ctx.half, ctx.half - 34);
+    x += sn * over; z -= cs * over;
+    this.camZ = (this.camZ ?? 0) + ((me.z || 0) - (this.camZ ?? 0)) * ease(4, dt);
+    const y = 84 + Math.sin(time * 0.17) * 12 + this.camZ, flat = Math.max(60, Math.hypot(this.cam.x - x, this.cam.y - z));
+    // turned so the kart stays clear of the logo and the button: low on the right, or on upright phones just above the button
+    const tall = Math.tan((this.baseFov * Math.PI) / 360), wide = this.camera.aspect, tilt = Math.atan(tall * (wide > 1 ? 0.6 : 0.4)) - Math.atan2(y - this.camZ - 16, flat);
+    const turn = Math.atan2(this.cam.y - z, this.cam.x - x) - (wide > 1 ? Math.atan(tall * wide * 0.42) : 0);
+    this.camera.position.set(x, y, z);
+    this.camera.lookAt(x + Math.cos(turn) * flat, y + Math.tan(tilt) * flat, z + Math.sin(turn) * flat);
     if (this.camera.fov !== this.baseFov) { this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix(); }
   }
 
@@ -235,7 +377,7 @@ export class RaceView {
       let m = this.hazMeshes.get(id);
       if (!m) {
         // each hazard sits in a wrapper so it can pop in / shrink out without touching its own animation
-        const inner = kind === 'oil' ? oilSlick() : kind === 'bee' ? buzzyBee() : kind === 'cloud' ? rainCloud() : kind === 'bomb' ? boomBomb() : zapOrb();
+        const inner = (HAZARD[kind] || zapOrb)();
         m = new THREE.Group();
         m.add(inner);
         m.userData = { kind, inner, born: time };
@@ -245,7 +387,7 @@ export class RaceView {
         if (kind === 'oil') this.splat(x, y);
       }
       const u = m.userData, h = z || 0;
-      if (kind === 'oil') m.position.set(x, 0.9, y);
+      if (kind === 'oil') m.position.set(x, 0.9 + (this.world.heightAt(x, y) || 0), y);
       else if (kind === 'bee') {
         // face the way it is flying
         if (u.px !== undefined && Math.hypot(x - u.px, y - u.py) > 0.2) {
@@ -291,7 +433,7 @@ export class RaceView {
       // a quick shrink and puff instead of vanishing (bombs already explode)
       if (m.userData.kind === 'bomb') { g.remove(m); continue; }
       const p = m.position;
-      for (let i = 0; i < 8; i++) this.particles.emit(new THREE.Vector3(p.x, p.y, p.z), i % 2 ? 0xffffff : 0xe8dcff, 1, 110, 0.4);
+      for (let i = 0; i < 8; i++) this.particles.emit(new THREE.Vector3(p.x, p.y, p.z), i % 2 ? 0xffffff : 0xe8dcff, 1, 110, 0.45, { kind: 'puff', size: 0.9 });
       this.dying.push({ m, t: 0, s: m.scale.clone() });
     }
     this.dying = this.dying.filter((d) => {
@@ -307,30 +449,30 @@ export class RaceView {
 
   /** Oil hitting the road: a few dark droplets. */
   splat(x, y) {
-    for (let i = 0; i < 10; i++) this.particles.emit(new THREE.Vector3(x, 8, y), i % 3 ? 0x5a3d6e : 0xb9a2ff, 1, 120, 0.35);
+    for (let i = 0; i < 10; i++) this.particles.emit(new THREE.Vector3(x, 8, y), i % 3 ? 0x6a4a80 : 0xb9a2ff, 1, 120, 0.4, { kind: 'drop', up: 1.1 });
   }
 
   /** Visual punch when any racer uses an item (sounds and callouts stay in main.js). */
   itemFx(e) {
     const m = this.karts.get(e.id);
-    if (!m) return;
+    if (!m || !this.ready) return;
     const k = m.userData.k;
     if (!k) return;
     const fx = Math.cos(k.angle), fy = Math.sin(k.angle), gz = k.z || 0;
     const at = (fwd, up) => new THREE.Vector3(k.x + fx * fwd, gz + up, k.y + fy * fwd);
     if (e.e === 'boost') {
-      // exhaust blast and a ring kicked off the back
-      for (let i = 0; i < 16; i++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.6, 24), FLAME[i % 3], 1, 160, 0.45);
-      this.shocks.emit(k.x - fx * 26, gz + 4, k.y - fy * 26, 45, 0xffb38a);
+      // exhaust blast
+      const push = [fx * k.speed * 0.4, 8, fy * k.speed * 0.4];
+      for (let i = 0; i < 10; i++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.3, 30).setY(gz + 8), 0xfff0a8, 1, 90, 0.32, { kind: i % 3 ? 'spark' : 'puff', size: i % 3 ? 0.9 : 0.6, a: i % 3 ? 1 : 0.6, to: 0xff7a3c, push });
     } else if (e.e === 'rush') {
-      for (let i = 0; i < 30; i++) this.particles.emit(at(0, 18), RAINBOW[i % RAINBOW.length], 1, 260, 0.6);
+      for (let i = 0; i < 30; i++) this.particles.emit(at(0, 18), RAINBOW[i % RAINBOW.length], 1, 260, 0.6, { kind: 'star' });
       this.shocks.emit(k.x, gz + 3, k.y, 90, 0xff8fc7);
     } else if (e.e === 'shield') {
-      for (let i = 0; i < 20; i++) this.particles.emit(at(0, 22), i % 2 ? 0x8fd3ff : 0xffffff, 1, 200, 0.5);
+      for (let i = 0; i < 20; i++) this.particles.emit(at(0, 22), i % 2 ? 0x8fd3ff : 0xffffff, 1, 200, 0.7, { kind: 'bubble', size: 1 + (i % 3) * 0.5 });
     } else if (e.e === 'magnet') {
       for (let i = 0; i < 16; i++) this.particles.emit(at(20, 16), i % 2 ? 0xff8fc7 : 0xffffff, 1, 160, 0.45);
     } else if (e.e === 'spring') {
-      for (let i = 0; i < 18; i++) this.particles.emit(at(0, 3), i % 2 ? 0xffffff : 0x7fe0c0, 1, 200, 0.45);
+      for (let i = 0; i < 18; i++) this.particles.emit(at(0, 3), i % 2 ? 0xffffff : 0x7fe0c0, 1, 200, 0.45, { kind: i % 3 ? 'puff' : 'spark', up: 0.4 });
       this.shocks.emit(k.x, gz + 2, k.y, 70, 0x7fe0c0);
     } else if (e.e === 'zap' || e.e === 'bee' || e.e === 'bomb') {
       // launch flash at the nose
@@ -340,35 +482,49 @@ export class RaceView {
   }
 
   burst(x, y, color, n = 24) {
-    for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 12, y), color, 1, 220, 0.6);
+    if (!this.ready) return;
+    for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 12, y), color, 1, 220, 0.6, { kind: i % 3 ? 'spark' : 'star' });
   }
 
-  /** Boom Bomb explosion. */
+  /** A glider touching down: a ring of dust puffs rolling outwards. */
+  landing(x, y) {
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      this.particles.emit(new THREE.Vector3(x + Math.cos(a) * 18, 5, y + Math.sin(a) * 18), 0xffffff, 1, 12, 0.6, { kind: 'puff', size: 1.2, push: [Math.cos(a) * 130, 14, Math.sin(a) * 130] });
+    }
+  }
+
+  /** Boom Bomb explosion: fat smoke, stars and sparks. */
   boom(x, y, z = 0) {
+    if (!this.ready) return;
     const p = new THREE.Vector3(x, z + 14, y);
-    for (let i = 0; i < 40; i++) this.particles.emit(p, [0xffe36e, 0xff8fc7, 0xffb38a, 0xffffff][i % 4], 1, 420, 0.7);
+    for (let i = 0; i < 18; i++) this.particles.emit(p, [0xffd95a, 0xff9a5c, 0xff8fc7, 0xffffff][i % 4], 1, 300, 0.75, { kind: 'puff', size: 2.2 });
+    for (let i = 0; i < 24; i++) this.particles.emit(p, [0xffe36e, 0xff8fc7, 0xffb38a, 0xffffff][i % 4], 1, 420, 0.7, { kind: i % 3 ? 'spark' : 'star', size: 1.3 });
     this.shocks.emit(x, z + 3, y, 120);
   }
 
   /** Boost ring flown through. */
   ringBurst(x, y, z) {
-    for (let i = 0; i < 16; i++) this.particles.emit(new THREE.Vector3(x, z + 20, y), RAINBOW[i % RAINBOW.length], 1, 200, 0.5);
+    if (!this.ready) return;
+    for (let i = 0; i < 16; i++) this.particles.emit(new THREE.Vector3(x, z + 20, y), RAINBOW[i % RAINBOW.length], 1, 200, 0.5, { kind: 'star' });
   }
 
   /** Water splash where a kart enters or leaves a river. */
   splash(x, y, n = 14) {
-    for (let i = 0; i < n; i++) this.particles.emit(new THREE.Vector3(x, 6, y), i % 3 ? 0xdff4ff : 0xffffff, 1, 200, 0.7);
+    for (let i = 0; i < n * 1.5; i++) this.particles.emit(new THREE.Vector3(x, 6, y), i % 3 ? 0xa8e4ff : 0xffffff, 1, 190, 0.75, { kind: 'drop', up: 1.3, size: 1.3 });
+    for (let i = 0; i < n * 0.6; i++) this.particles.emit(new THREE.Vector3(x, 4, y), 0xffffff, 1, 120, 0.6, { kind: 'puff', up: 0.4 });
     this.ripples.emit(x, 0.9, y, 46, 1.1);
   }
 }
 
 const RAINBOW = [0xff8fc7, 0xffb38a, 0xffe36e, 0x8fdc4a, 0x8fd3ff, 0xb9a2ff];
-const FLAME = [0xffe36e, 0xffb38a, 0xffffff];
 const ZAP_TRAIL = [0xfff6b8, 0x8fd3ff, 0xffffff];
 const BLOB = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
-const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x4a2d5c, transparent: true, opacity: 0.18, depthWrite: false });
+const BLOB_MAT = new THREE.MeshBasicMaterial({ color: 0x4a2d5c, transparent: true, opacity: 0.28, depthWrite: false });
 const easeOutBack = (t, s = 1.7) => 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2);
 const gzOf = (k) => k.z || 0;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const _p = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _m = new THREE.Matrix4();
 
 function rearWheel(k, side, back = 18) {
   const fx = Math.cos(k.angle), fy = Math.sin(k.angle);
@@ -390,53 +546,211 @@ function nameTag(name) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#4a2d5c'; ctx.fillText(text, w / 2, y + th / 2 + 2, tw - 30);
   });
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
   s.scale.set(52, 13.6, 1);
   s.position.y = 84;
   s.renderOrder = 10;
   return s;
 }
 
-/** Cheap particle pool (sparks, dust, bursts). */
-class Particles {
-  constructor(scene, max = 700) {
-    this.max = max;
-    this.pos = new Float32Array(max * 3);
-    this.col = new Float32Array(max * 3);
-    this.vel = new Float32Array(max * 3);
-    this.life = new Float32Array(max);
-    this.next = 0;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
-    const dot = canvasTexture(32, 32, (ctx) => {
-      const gr = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = gr; ctx.fillRect(0, 0, 32, 32);
+// ------------------------------------------------------------------ effects
+// Little painted pictures on camera-facing cards, all drawn in one call. In the picture red is light against shade
+// and green is white highlight, so one puff can be any colour.
+const FX = {
+  //       cell, size, end size, gravity, drag, spin
+  puff:   { cell: 0, size: 13, grow: 1.7, g: -30, drag: 3.2, spin: 1.2 },
+  spark:  { cell: 1, size: 11, grow: 0.2, g: 300, drag: 0, spin: 5 },
+  drop:   { cell: 2, size: 7, grow: 0.7, g: 420, drag: 0, spin: 0 },
+  streak: { cell: 3, size: 26, grow: 0.8, g: 0, drag: 0, spin: 0 },
+  star:   { cell: 4, size: 12, grow: 0.5, g: 220, drag: 0.8, spin: 6 },
+  bubble: { cell: 5, size: 7, grow: 1.3, g: -40, drag: 2, spin: 0 },
+};
+const _c = new THREE.Color();
+let fxMap;
+function fxTexture() {
+  return fxMap ||= canvasTexture(512, 256, (g) => {
+    const lit = (r, h = 0, a = 1) => `rgba(${r * 255 | 0},${h * 255 | 0},0,${a})`, disc = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+    const cell = (i, draw) => { g.save(); g.translate((i % 4) * 128 + 64, (i >> 2) * 128 + 64); g.beginPath(); g.rect(-62, -62, 124, 124); g.clip(); draw(); g.restore(); };
+    cell(0, () => { // cartoon puff: shaded lumps with a lit crown
+      const lumps = [[0, 4, 34], [-28, 10, 24], [28, 8, 25], [-14, -18, 26], [16, -20, 24], [2, 28, 24]];
+      g.fillStyle = lit(0); for (const [x, y, r] of lumps) disc(x, y, r);
+      g.globalCompositeOperation = 'source-atop';
+      g.fillStyle = lit(0.6); for (const [x, y, r] of lumps) disc(x - 3, y - 7, r * 0.94);
+      g.fillStyle = lit(1); for (const [x, y, r] of lumps) disc(x - 5, y - 13, r * 0.8);
+      g.fillStyle = lit(1, 0.7); disc(-20, -28, 9);
     });
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size: 8, map: dot, vertexColors: true, transparent: true, depthWrite: false }));
-    this.points.frustumCulled = false;
-    scene.add(this.points);
-    this.c = new THREE.Color();
+    cell(1, () => { // four-point sparkle in a soft glow
+      const h = g.createRadialGradient(0, 0, 0, 0, 0, 58); h.addColorStop(0, lit(1, 0.5, 0.75)); h.addColorStop(0.4, lit(1, 0, 0.3)); h.addColorStop(1, lit(1, 0, 0));
+      g.fillStyle = h; g.fillRect(-64, -64, 128, 128);
+      for (const [r, hi] of [[56, 0], [36, 1]]) { g.fillStyle = lit(1, hi); g.beginPath(); for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); g.quadraticCurveTo(0, 0, Math.cos(a + Math.PI / 2) * r, Math.sin(a + Math.PI / 2) * r); } g.fill(); }
+    });
+    cell(2, () => { // droplet, point trailing (down)
+      const d = (k) => { g.beginPath(); g.moveTo(0, 56 * k); g.bezierCurveTo(-10 * k, 26 * k, -34 * k, 10 * k, -34 * k, -16 * k); g.arc(0, -16 * k, 34 * k, Math.PI, 0); g.bezierCurveTo(34 * k, 10 * k, 10 * k, 26 * k, 0, 56 * k); g.fill(); };
+      g.fillStyle = lit(0.25); d(1); g.fillStyle = lit(1); d(0.8); g.fillStyle = lit(1, 1); disc(-11, -24, 9);
+    });
+    cell(3, () => { const h = g.createLinearGradient(0, -60, 0, 60); h.addColorStop(0, lit(1, 0.4, 0)); h.addColorStop(0.25, lit(1, 0.4, 0.9)); h.addColorStop(1, lit(1, 0, 0)); g.fillStyle = h; g.beginPath(); g.ellipse(0, 0, 7, 58, 0, 0, Math.PI * 2); g.fill(); });
+    cell(4, () => { // chunky star
+      const st = (r) => { g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, q = k % 2 ? r * 0.55 : r; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.lineJoin = 'round'; g.lineWidth = r * 0.3; g.stroke(); g.fill(); };
+      g.fillStyle = g.strokeStyle = lit(0.15); st(46); g.fillStyle = g.strokeStyle = lit(1); st(33); g.fillStyle = lit(1, 0.9); disc(-9, -12, 6);
+    });
+    cell(5, () => { g.fillStyle = lit(1, 0, 0.25); disc(0, 0, 50); g.strokeStyle = lit(1, 0.3, 0.95); g.lineWidth = 9; g.beginPath(); g.arc(0, 0, 48, 0, Math.PI * 2); g.stroke(); g.fillStyle = lit(1, 1); disc(-18, -20, 10); });
+  });
+}
+
+/** Particle pool: dust, smoke, sparkles, droplets, stars. emit(point, colour, count, speed, seconds, options). */
+class Particles {
+  constructor(scene, look, max = 700) {
+    this.max = max; this.next = 0;
+    this.list = Array.from({ length: max }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), c: new THREE.Color(), to: new THREE.Color(), k: FX.spark }));
+    const g = this.geo = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.at = {};
+    for (const [name, size] of [['iPos', 3], ['iVel', 3], ['iCol', 3], ['iInfo', 4]]) {
+      const a = this.at[name] = new THREE.InstancedBufferAttribute(new Float32Array(max * size), size);
+      a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a);
+    }
+    g.instanceCount = 0;
+    // dust and smoke take the light of the course, so they do not glow at night
+    const day = new THREE.Color(look.hemi[0]).multiplyScalar(look.hemi[2] / Math.PI).add(new THREE.Color(look.sunCol).multiplyScalar((look.sunK ?? 2) / Math.PI));
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { uMap: { value: fxTexture() }, uDay: { value: day }, uShade: ENV.uShade },
+      vertexShader: `
+        attribute vec3 iPos, iVel, iCol; attribute vec4 iInfo; // info: size, angle, cell, opacity
+        varying vec2 vUv; varying vec3 vCol; varying float vA; varying float vGlow;
+        void main() {
+          vec4 mv = viewMatrix * vec4( iPos, 1.0 );
+          vec2 up = vec2( - sin( iInfo.y ), cos( iInfo.y ) );
+          if ( iInfo.z > 1.5 && iInfo.z < 3.5 ) up = normalize( ( viewMatrix * vec4( iVel, 0.0 ) ).xy + vec2( 0.0, 0.001 ) ); // drops and streaks point the way they fly
+          float d = length( mv.xyz ), size = min( iInfo.x, d * 0.07 ); // never a big blot right in front of the camera
+          mv.xy += ( vec2( up.y, - up.x ) * position.x + up * position.y ) * size * 0.5;
+          mv.xyz -= normalize( mv.xyz ) * size * 0.7; // nudged towards the camera so the road does not slice through it
+          gl_Position = projectionMatrix * mv;
+          vUv = ( vec2( mod( iInfo.z, 4.0 ), 1.0 - floor( iInfo.z / 4.0 ) ) + position.xy * 0.485 + 0.5 ) * vec2( 0.25, 0.5 );
+          vCol = iCol; vA = iInfo.w * smoothstep( 55.0, 105.0, d ); vGlow = iInfo.z == 0.0 || iInfo.z == 2.0 ? 0.0 : 1.0;
+        }`,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform vec3 uDay, uShade; varying vec2 vUv; varying vec3 vCol; varying float vA; varying float vGlow;
+        void main() {
+          vec4 t = texture2D( uMap, vUv );
+          if ( t.a * vA < 0.01 ) discard;
+          vec3 c = mix( vCol * mix( uShade, vec3( 1.0 ), 0.5 ), vCol, t.r );
+          c = mix( c, vec3( 1.0 ), t.g ) * mix( uDay, vec3( 1.0 ), vGlow );
+          gl_FragColor = vec4( c, t.a * vA );
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
+    scene.add(this.mesh);
   }
-  emit(p, color, n, speed, life) {
-    this.c.set(color);
+  /** o: { kind, size (multiplier), up (0..1.5, how much it jumps), push: [x, y, z] extra velocity, to: the colour it turns into, a: opacity } */
+  emit(p, color, n, speed, life, o = {}) {
+    const k = FX[o.kind] || FX.spark, up = o.up ?? 0.8;
     for (let i = 0; i < n; i++) {
-      const j = this.next; this.next = (this.next + 1) % this.max;
-      this.pos.set([p.x, p.y, p.z], j * 3);
-      this.vel.set([(Math.random() - 0.5) * speed, Math.random() * speed * 0.8, (Math.random() - 0.5) * speed], j * 3);
-      this.col.set([this.c.r, this.c.g, this.c.b], j * 3);
-      this.life[j] = life * (0.6 + Math.random() * 0.4);
+      const q = this.list[this.next]; this.next = (this.next + 1) % this.max;
+      q.k = k; q.p.copy(p); q.c.set(color); q.to.set(o.to ?? color); q.alpha = o.a ?? 1;
+      q.v.set((Math.random() - 0.5) * speed, Math.random() * speed * up, (Math.random() - 0.5) * speed);
+      if (o.push) q.v.set(q.v.x + o.push[0], q.v.y + o.push[1], q.v.z + o.push[2]);
+      q.life = q.max = life * (0.6 + Math.random() * 0.4);
+      q.size = k.size * (o.size || 1) * (0.75 + Math.random() * 0.5);
+      q.a = Math.random() * 6.28; q.w = (Math.random() - 0.5) * k.spin;
     }
   }
   update(dt) {
-    for (let j = 0; j < this.max; j++) {
-      if (this.life[j] <= 0) { this.pos[j * 3 + 1] = -1000; continue; }
-      this.life[j] -= dt;
-      this.vel[j * 3 + 1] -= 300 * dt;
-      for (let a = 0; a < 3; a++) this.pos[j * 3 + a] += this.vel[j * 3 + a] * dt;
+    const { iPos, iVel, iCol, iInfo } = this.at;
+    let n = 0;
+    for (const q of this.list) {
+      if (q.life <= 0) continue;
+      q.life -= dt;
+      const k = q.k, t = 1 - Math.max(0, q.life) / q.max;
+      q.v.y -= k.g * dt;
+      if (k.drag) q.v.multiplyScalar(Math.exp(-k.drag * dt));
+      q.p.addScaledVector(q.v, dt); q.a += q.w * dt;
+      q.p.toArray(iPos.array, n * 3); q.v.toArray(iVel.array, n * 3); _c.lerpColors(q.c, q.to, t).toArray(iCol.array, n * 3);
+      const born = Math.min(1, t * 8 + 0.35); // pops open, then grows (smoke) or shrinks (sparks) and fades at the end
+      iInfo.array.set([q.size * born * (1 + (k.grow - 1) * t), q.a, k.cell, Math.min(1, (1 - t) * 2.6) * (k === FX.puff ? 0.8 : 1) * q.alpha], n * 4);
+      n++;
     }
-    this.points.geometry.attributes.position.needsUpdate = true;
-    this.points.geometry.attributes.color.needsUpdate = true;
+    this.geo.instanceCount = n;
+    this.mesh.visible = n > 0;
+    for (const a of Object.values(this.at)) a.needsUpdate = true;
+  }
+}
+
+/** Dark tyre marks left by drifting, fading out after a few seconds. One mesh for all karts. */
+class Skids {
+  constructor(scene, max = 360) {
+    this.max = max; this.next = 0; this.t = 0; this.last = new Map();
+    const idx = []; for (let i = 0; i < max; i++) idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2);
+    const g = this.geo = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 12), 3));
+    g.setAttribute('born', new THREE.BufferAttribute(new Float32Array(max * 4).fill(-99), 1));
+    g.setIndex(idx);
+    this.now = { value: 0 };
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uNow: this.now, uShade: ENV.uShade },
+      vertexShader: 'attribute float born; uniform float uNow; varying float vA; void main() { vA = 1.0 - clamp( ( uNow - born ) / 5.0, 0.0, 1.0 ); gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+      fragmentShader: 'uniform vec3 uShade; varying float vA; void main() { gl_FragColor = vec4( uShade * 0.2, vA * 0.3 );\n#include <colorspace_fragment>\n}',
+    }));
+    this.mesh.frustumCulled = false; this.mesh.visible = false;
+    scene.add(this.mesh);
+  }
+  /** Add to the mark of one wheel; `on` false lifts the wheel, so the next mark starts afresh. */
+  mark(id, x, y, z, on) {
+    const l = this.last.get(id);
+    const { position, born } = this.geo.attributes;
+    if (!on) {
+      if (!l) return;
+      if (l.made.length < 3) { for (const i of l.made) born.array.fill(-99, i * 4, i * 4 + 4); born.needsUpdate = true; } // a stray sliver, not a mark
+      this.last.delete(id); return;
+    }
+    if (!l) { this.last.set(id, { x, z, w: 0, made: [] }); return; }
+    const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz);
+    if (d < 9) return;
+    l.w = Math.min(2.3, l.w + 0.6); // a mark starts as a thin point
+    const w = l.w, nx = (-dz / d) * w, nz = (dx / d) * w, i = this.next; this.next = (i + 1) % this.max;
+    if (d < 130) { // slow phones take big steps
+      const e = l.e || [l.x, l.z, l.x, l.z], f = [x - nx, z - nz, x + nx, z + nz];
+      position.array.set([e[0], y, e[1], e[2], y, e[3], f[0], y, f[1], f[2], y, f[3]], i * 12);
+      born.array.fill(this.now.value, i * 4, i * 4 + 4);
+      position.needsUpdate = born.needsUpdate = true;
+      this.until = this.now.value + 5; l.e = f; if (l.made.length < 3) l.made.push(i);
+    } else l.e = null;
+    l.x = x; l.z = z;
+  }
+  update(dt) { this.now.value += dt; this.mesh.visible = this.now.value < (this.until || 0); }
+}
+
+/** The card over the 3D canvas while a course is being built: its name, its colours and a rolling wheel. Behind the menus the canvas just fades in instead. */
+class Cover {
+  constructor(canvas) {
+    this.canvas = canvas;
+    const el = this.el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:26px;text-align:center';
+    el.innerHTML = `<svg viewBox="-50 -50 100 100" width="92" height="92" fill="none" stroke="#4a2d5c" stroke-width="5">
+      <circle r="44" fill="#4a2d5c"/><circle r="27" fill="#fff8fc"/><path d="M0-25V25M-22-12 22 12M-22 12 22-12" stroke="currentColor" stroke-width="7"/><circle r="8" fill="#ffe36e"/></svg>
+      <b style="font:700 clamp(34px,7vw,64px)/1.05 var(--display);color:#fff;-webkit-text-stroke:.16em #4a2d5c;paint-order:stroke fill;padding:0 20px"></b>`;
+    canvas.after(el);
+    // turned by the browser's own compositor, so it keeps rolling while the course is being built
+    this.roll = el.firstElementChild.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: 900, iterations: Infinity });
+  }
+  show(def) {
+    const { el, canvas } = this;
+    this.fade?.cancel();
+    canvas.style.opacity = 0;
+    el.style.display = def ? 'flex' : 'none';
+    if (!def) return;
+    el.lastElementChild.textContent = def.name;
+    el.style.color = def.theme.curbA;
+    el.style.background = `radial-gradient(circle at 50% 42%, #ffffff55, transparent 60%), ${def.theme.bg}`;
+    this.roll.play();
+  }
+  hide() {
+    const { el, canvas } = this, card = el.style.display !== 'none';
+    canvas.style.opacity = 1;
+    this.fade = card ? el.animate([{ opacity: 1 }, { opacity: 0 }], 260) : canvas.animate([{ opacity: 0 }, { opacity: 1 }], 500);
+    this.fade.onfinish = () => { el.style.display = 'none'; this.roll.pause(); };
   }
 }
