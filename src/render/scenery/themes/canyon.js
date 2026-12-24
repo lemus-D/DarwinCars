@@ -43,7 +43,7 @@ export const look = {
   ground: { a: '#f2c78c', b: '#f8d9a6', c: '#eebf88', detail: 'sand', tile: 330, k: 0.4 },
   verge: '#fbe6c0',
   water: { deep: '#2f9fae', light: '#9fe6d8', foam: '#ffffff' },
-  pit: { top: '#e2a066', mid: '#c96f52', low: '#a5566a' },
+  pit: { own: true, top: '#e2a066', mid: '#c96f52', low: '#a5566a' },
   bank: '#f2c78c', bankTop: '#fbe6c0',
   clouds: { n: 13, lit: '#fff6e8', under: '#e6b3b4', y: [0.05, 0.34], size: 0.9 },
   horizon: [

@@ -85,7 +85,7 @@ window.shot = (spec) => {
 window.info = () => ({ N: track.N, zones: track.zones, buildMs, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries });
 window.landmarks = () => world.landmarks;
 window.look = (m, dist = 500, up = 260, ang = 0.6) => { camera.fov = 55; camera.updateProjectionMatrix(); camera.position.set(m.x + Math.cos(ang) * dist, up, m.z + Math.sin(ang) * dist); camera.lookAt(m.x, up * 0.35, m.z); world.update(3, new Set()); world.frame(camera); renderer.render(world.scene, camera); };
-/** Triangles by kind. drawn = this frame without the shadow pass; budget for a chase view: about 450k drawn, 260 calls. */
+/** Triangles by kind. drawn = this frame without the shadow pass; budget for a chase view: 350k, never above 420k, and 230 calls (docs/ART-GUIDE.md). */
 window.stats = () => {
   const by = {}; let total = 0;
   world.scene.traverse((o) => { if (o.isMesh || o.isPoints) { const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1), k = o.userData.kit || (o.isInstancedMesh ? 'swarm' : o.material.type); total += n; (by[k] ||= [0, 0])[0] += Math.round(n); by[k][1]++; } });

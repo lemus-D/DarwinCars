@@ -88,8 +88,9 @@ export function toonify(mat, opts = {}) {
     uGa: { value: new THREE.Color(ground.a) }, uGb: { value: new THREE.Color(ground.b) }, uGc: { value: new THREE.Color(ground.c || ground.b) },
     uDetail: { value: ground.detail }, uTile: { value: 1 / (ground.tile || 240) }, uDk: { value: ground.k ?? 1 },
   } : null;
+  const own = { uGrain: { value: grain }, uRimM: { value: rim } }; // uniforms, so materials that differ only in strength share a program
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, ENV, extra || {});
+    Object.assign(sh.uniforms, ENV, own, extra || {});
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uTime; uniform float uWind;${leaf ? '\nattribute vec2 corner; attribute float sway;' : ''}`)
       .replace('#include <project_vertex>', `
@@ -106,13 +107,13 @@ export function toonify(mat, opts = {}) {
         mvPosition.xy += corner;
         gl_Position = projectionMatrix * mvPosition;` : '#include <project_vertex>'}`);
     let f = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; uniform sampler2D uNoise; uniform vec3 uRim; uniform float uRimK;${ground ? '\nuniform vec3 uGa, uGb, uGc; uniform sampler2D uDetail; uniform float uTile, uDk;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; uniform sampler2D uNoise; uniform vec3 uRim; uniform float uRimK, uGrain, uRimM;${ground ? '\nuniform vec3 uGa, uGb, uGc; uniform sampler2D uDetail; uniform float uTile, uDk;' : ''}`)
       .replace('#include <gradientmap_pars_fragment>', RAMP)
       .replace('#include <lights_fragment_begin>', LIGHTS);
     if (ground) f = f.replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec2 gp = vWPos.xz + vWPos.y * 0.35;
-        float m1 = texture2D( uNoise, gp / 2100.0 ).r, m2 = texture2D( uNoise, gp.yx / 760.0 + 0.37 ).r;
+        float m1 = texture2D( uNoise, gp / 2100.0 ).r, m2 = texture2D( uNoise, vec2( gp.x * 0.8 + gp.y * 0.6, gp.y * 0.8 - gp.x * 0.6 ) / 760.0 + 0.37 ).r; // turned, so the noise lattice never shows
         float m = m1 * 0.62 + m2 * 0.38;
         vec3 g = mix( uGa, uGb, smoothstep( 0.44, 0.60, m ) );
         g = mix( g, uGc, smoothstep( 0.60, 0.72, m2 * 0.6 + ( 1.0 - m1 ) * 0.4 ) * 0.85 );
@@ -125,16 +126,16 @@ export function toonify(mat, opts = {}) {
     else if (grain > 0) f = f.replace('#include <color_fragment>', `#include <color_fragment>
       {
         vec2 np = vWPos.xz + vWPos.y * vec2( 0.71, -0.53 );
-        diffuseColor.rgb *= 1.0 + ( ( texture2D( uNoise, np / 190.0 ).r - 0.5 ) + ( texture2D( uNoise, np / 46.0 ).r - 0.5 ) * 0.5 ) * ${grain.toFixed(3)};
+        diffuseColor.rgb *= 1.0 + ( ( texture2D( uNoise, np / 190.0 ).r - 0.5 ) + ( texture2D( uNoise, np / 46.0 ).r - 0.5 ) * 0.5 ) * uGrain;
       }`);
     if (leaf) f = f.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     if (rim > 0) f = f.replace('#include <opaque_fragment>', `
       { float fr = 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) );
-        outgoingLight += uRim * diffuseColor.rgb * ( smoothstep( 0.45, 1.0, fr ) * ( 0.55 + 0.45 * normal.y ) * uRimK * ${rim.toFixed(2)} * ( 0.4 + 0.6 * gShadow ) ); }
+        outgoingLight += uRim * diffuseColor.rgb * ( smoothstep( 0.45, 1.0, fr ) * ( 0.55 + 0.45 * normal.y ) * uRimK * uRimM * ( 0.4 + 0.6 * gShadow ) ); }
       #include <opaque_fragment>`);
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => `dc:${grain}|${rim}|${leaf ? 1 : 0}|${ground ? 1 : 0}`;
+  mat.customProgramCacheKey = () => `dc:${[grain > 0, rim > 0, leaf, !!ground].map(Number).join('')}`;
   return mat;
 }
 
@@ -174,15 +175,16 @@ export function waterMaterial(water, { space = 'world', half = 0, flow = 0, scal
       void main() {
         vec2 p = vP * uScale; p.y -= uTime * uFlow * uScale;
         float t = uTime;
-        vec2 warp = ( texture2D( uNoise, p / 380.0 + vec2( t * 0.012, -t * 0.009 ) ).rb - 0.5 );
-        float big = texture2D( uNoise, p / 900.0 + warp * 0.10 + t * 0.004 ).r;
-        float web = texture2D( uNoise, p / 330.0 + warp * 0.16 + vec2( t * 0.010, t * 0.006 ) ).g;
-        float web2 = texture2D( uNoise, p.yx / 520.0 - warp * 0.20 - vec2( t * 0.007, t * 0.011 ) ).g;
+        vec2 q = vec2( p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6 ); // a turned copy, so the noise lattice never shows
+        vec2 warp = vec2( texture2D( uNoise, p / 610.0 + vec2( t * 0.012, -t * 0.009 ) ).r, texture2D( uNoise, q / 680.0 + vec2( -t * 0.008, t * 0.010 ) ).r ) - 0.5;
+        float big = texture2D( uNoise, p / 1300.0 + warp * 0.12 + t * 0.004 ).r * 0.5 + texture2D( uNoise, q / 940.0 - t * 0.003 ).r * 0.5;
+        float web = texture2D( uNoise, p / 430.0 + warp * 0.16 + vec2( t * 0.010, t * 0.006 ) ).g;
+        float web2 = texture2D( uNoise, q / 700.0 - warp * 0.20 - vec2( t * 0.007, t * 0.011 ) ).g;
         float grazing = 1.0 - abs( normalize( vV ).y );
         vec3 c = mix( deep, light, smoothstep( 0.35, 0.75, big ) * 0.45 + grazing * grazing * 0.28 );
-        float cau = smoothstep( 0.30, 0.62, web * 0.65 + web2 * 0.5 );
-        c = mix( c, light, cau * 0.62 );
-        c = mix( c, foam, smoothstep( 0.86, 1.05, web * 0.65 + web2 * 0.55 ) * 0.75 );
+        float cau = smoothstep( 0.34, 0.70, web * 0.65 + web2 * 0.5 );
+        c = mix( c, light, cau * 0.5 );
+        c = mix( c, foam, smoothstep( 0.92, 1.08, web * 0.65 + web2 * 0.55 ) * 0.6 );
         float sp = texture2D( uNoise, p / 520.0 + vec2( t * 0.02, -t * 0.013 ) ).b * texture2D( uNoise, p / 260.0 - vec2( t * 0.02, t * 0.025 ) ).r;
         c = mix( c, foam, smoothstep( 0.60, 0.66, sp ) * uSparkle * 0.55 );
         if ( uHalf > 0.0 ) {

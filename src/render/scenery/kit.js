@@ -25,7 +25,8 @@ export function softGrad() {
   return _grad;
 }
 export const mainMat = () => (mainMat.m ||= paint({ vertexColors: true }, { grain: 0.13 }));
-export const leafMat = () => (leafMat.m ||= paint({ vertexColors: true, map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true }, { leaf: true, grain: 0, rim: 0.6 }));
+// alphaToCoverage smooths the leaf edges; the blend settings keep the canvas itself opaque, or the page would shine through them
+export const leafMat = () => (leafMat.m ||= paint({ vertexColors: true, map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }, { leaf: true, grain: 0, rim: 0.6 }));
 export const glowMat = () => (glowMat.m ||= new THREE.MeshBasicMaterial({ vertexColors: true }));
 export function toonMat(color, opts = {}) { return paint({ color, ...opts }); }
 
@@ -330,28 +331,53 @@ export function proto(fn) { const b = new Builder({ chunk: 1e9, ao: false }); fn
 
 // ------------------------------------------------------------ swarms: instanced, cheaply animated
 const _mat = new THREE.Matrix4(), _o = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1, sx: 1, sy: 1, sz: 1 };
-const _qq = new THREE.Quaternion(), _ee = new THREE.Euler(0, 0, 0, 'YXZ'), _pp = new THREE.Vector3(), _ss = new THREE.Vector3();
+const _qq = new THREE.Quaternion(), _ee = new THREE.Euler(0, 0, 0, 'YXZ'), _pp = new THREE.Vector3(), _ss = new THREE.Vector3(), _box = new THREE.Box3();
 /**
  * items: [{x,y,z,ry,s,ph,color?}]; motion(item, t, out) may set out.x/y/z/rx/ry/rz/s (starts from the item).
- * Geometry carries vertex colours; item.color tints per instance.
+ * Geometry carries vertex colours; item.color tints per instance. rooted: the items only stir on the spot, so nothing needs
+ * working out for them while they are off screen.
  */
-export function swarm(geom, items, motion, { material = mainMat() } = {}) {
-  const mesh = new THREE.InstancedMesh(geom, material, items.length);
-  mesh.frustumCulled = false;
-  const tinted = items.some((i) => i.color);
-  if (tinted) items.forEach((it, i) => mesh.setColorAt(i, _c.set(it.color || '#ffffff')));
-  const write = (t) => {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      _o.x = it.x; _o.y = it.y; _o.z = it.z; _o.rx = it.rx || 0; _o.ry = it.ry || 0; _o.rz = it.rz || 0; _o.s = it.s || 1; _o.sx = _o.sy = _o.sz = 1;
-      if (motion) motion(it, t, _o);
-      _qq.setFromEuler(_ee.set(_o.rx, _o.ry, _o.rz));
-      mesh.setMatrixAt(i, _mat.compose(_pp.set(_o.x, _o.y, _o.z), _qq, _ss.set(_o.s * _o.sx, _o.s * _o.sy, _o.s * _o.sz)));
-    }
-    mesh.instanceMatrix.needsUpdate = true;
+export function swarm(geom, items, motion, { material = mainMat(), rooted = false } = {}) {
+  if (!geom.boundingSphere) geom.computeBoundingSphere();
+  const reach = geom.boundingSphere.radius + geom.boundingSphere.center.length(), tinted = items.some((i) => i.color);
+  const pose = (it, t) => {
+    _o.x = it.x; _o.y = it.y; _o.z = it.z; _o.rx = it.rx || 0; _o.ry = it.ry || 0; _o.rz = it.rz || 0; _o.s = it.s || 1; _o.sx = _o.sy = _o.sz = 1;
+    if (motion) motion(it, t, _o);
+    return _o;
   };
-  write(0);
-  return { mesh, update: write };
+  // big swarms are split by place, so the ones out of sight are not drawn
+  const tris = (geom.index ? geom.index.count : geom.attributes.position.count) / 3, cells = new Map();
+  for (const it of items) {
+    const o = pose(it, 0), k = tris * items.length < 2500 ? '' : `${Math.floor(o.x / 1100)},${Math.floor(o.z / 1100)}`;
+    if (cells.has(k)) cells.get(k).push(it); else cells.set(k, [it]);
+  }
+  const parts = [...cells.values()].map((list) => {
+    const mesh = new THREE.InstancedMesh(geom, material, list.length);
+    mesh.boundingSphere = new THREE.Sphere();
+    if (tinted) list.forEach((it, i) => mesh.setColorAt(i, _c.set(it.color || '#ffffff')));
+    const part = { mesh, list, seen: 1 };
+    if (rooted) mesh.onBeforeRender = () => { part.seen = 2; };
+    return part;
+  });
+  const update = (t) => {
+    for (const part of parts) {
+      if (rooted && part.seen-- <= 0) continue;
+      const { mesh, list } = part;
+      let big = 0; _box.makeEmpty();
+      for (let i = 0; i < list.length; i++) {
+        const o = pose(list[i], t), sx = o.s * o.sx, sy = o.s * o.sy, sz = o.s * o.sz;
+        _qq.setFromEuler(_ee.set(o.rx, o.ry, o.rz)); _pp.set(o.x, o.y, o.z);
+        _box.expandByPoint(_pp); big = Math.max(big, Math.abs(sx), Math.abs(sy), Math.abs(sz));
+        mesh.setMatrixAt(i, _mat.compose(_pp, _qq, _ss.set(sx, sy, sz)));
+      }
+      _box.getBoundingSphere(mesh.boundingSphere); mesh.boundingSphere.radius += reach * big + (rooted ? 30 : 0);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  };
+  update(0);
+  let mesh = parts[0]?.mesh || new THREE.Group();
+  if (parts.length > 1) { mesh = new THREE.Group(); for (const p of parts) mesh.add(p.mesh); }
+  return { mesh, update };
 }
 
 // ------------------------------------------------------------ track helpers

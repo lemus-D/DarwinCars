@@ -39,7 +39,7 @@ export const look = {
   ground: { a: '#86c25a', b: '#9ccf63', c: '#72b257', detail: 'grass', tile: 250, k: 0.42 },
   verge: '#d9c58c', // trodden edge along the kerb
   water: { deep: '#3fb0cf', light: '#a5ecec', foam: '#ffffff' },
-  pit: { top: '#7dbb58', mid: '#dfb898', low: '#c39c8c' },
+  pit: { own: true, top: '#7dbb58', mid: '#dfb898', low: '#c39c8c' },
   bank: '#86c25a', bankTop: '#e4d3a0',
   clouds: { n: 22, lit: '#ffffff', under: '#bccbec', y: [0.012, 0.3], size: 0.85, hazeK: 0.12 },
   horizon: [

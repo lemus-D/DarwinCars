@@ -292,7 +292,7 @@ function crowd(F, people, anim) {
   for (const p of people) { p.kind = Math.min(3, Math.floor(rnd() * 3.5)); p.fur = p.kind === 3 ? '#ffeaa0' : FUR[Math.floor(rnd() * 6)]; p.top = tops[Math.floor(rnd() * tops.length)]; }
   // a cheer that rolls along the stand, with a little bounce of their own
   const hop = (it, t, o) => { const w = Math.max(0, Math.sin(t * 2.6 - it.ph * 2.4)), b = Math.abs(Math.sin(t * 5.2 + it.ph * 9)); o.y = it.y + w * 6 + b * 1.1; o.rz = Math.sin(t * 2.6 + it.ph * 7) * 0.09; o.sy = 1 + (w - b * 0.5) * 0.07; };
-  const add = (geo, items, move = hop) => { if (!items.length) return; const s = swarm(geo, items, move), m = s.mesh; m.frustumCulled = true; m.computeBoundingSphere(); m.boundingSphere.radius += 30; let seen = 2; m.onBeforeRender = () => { seen = 2; }; anim.push((t) => { if (seen-- > 0) s.update(t); }); grp.add(m); }; // off screen: no drawing, no updates
+  const add = (geo, items, move = hop) => { if (!items.length) return; const s = swarm(geo, items, move, { rooted: true }); anim.push(s.update); grp.add(s.mesh); };
   kinds.forEach((k, i) => add(critterHead(k), people.filter((p) => p.kind === i).map((p) => ({ ...p, color: p.fur }))));
   // jersey and scarf
   add(proto((b) => { b.lathe(['#c4c4c4', '#dedede'], [[5.4, 0], [6.7, 4], [5.6, 10], [3, 14.4]], 0, 0, 0, { seg: 8 }); b.lathe('#ffffff', [[4.6, 11.6], [6.5, 12.6], [6.3, 14.8], [4, 15.6]], 0, 0, 0, { seg: 8 }); b.box('#ffffff', 2.8, 7, 1.4, 2.6, 6.4, 5.4, { rz: 0.15, b: 0 }); }), people.map((p) => ({ ...p, color: p.top })));
@@ -407,7 +407,6 @@ function balloons(F, anim, spots) {
   const items = [];
   for (const p of spots) { for (let k = 0; k < 5; k++) { const a = k * 1.257 + p.x, d = k ? 0.27 : 0; items.push({ x: p.x, y: 4, z: p.z, tx: Math.cos(a) * d, tz: Math.sin(a) * d, ph: rnd() * 6, s: 0.86 + (k % 3) * 0.14, color: K.dark ? [K.a, K.c, '#8f7bff'][k % 3] : [K.a, K.pale, K.c][k % 3] }); } F.place(p.x, 0, p.z, 0, () => F.B.cyl(K.stone, 5, 4, 5, 0, 0, 0)); }
   const s = swarm(g, items, (it, t, o) => { o.rx = it.tx + Math.sin(t * 1.1 + it.ph) * 0.05; o.rz = it.tz + Math.sin(t * 0.8 + it.ph) * 0.05; });
-  s.mesh.frustumCulled = true; s.mesh.computeBoundingSphere(); s.mesh.boundingSphere.radius += 20;
   anim.push(s.update);
   return s.mesh;
 }
@@ -431,16 +430,11 @@ function straights(ctx) {
   return out;
 }
 
-// The course modules were composed after this many numbers had been drawn from ctx.rnd, and with these stretches reserved
-// beside the start line: [sample, radius]. Keep both, so their scattered scenery stays where it was checked.
-const DRAWN = { meadow: 1801, canyon: 1758, frosty: 1761, neon: 1787, lagoon: 1761, sky: 1765 }, KEPT = [[10, 204.6], [-22, 136.4]];
-
 /** Places all the racing furniture round a course. look.trim holds the course colours, look.furniture (optional) the style. */
 export function dressCourse(ctx, B, anim, look, th) {
   const grp = new THREE.Group(), N = ctx.N, F = furniture(ctx, B), { rnd } = F, people = [];
   const keep = B.rnd; B.rnd = mulberry(4321);
-  for (let k = DRAWN[ctx.track.def.id] || 0; k > 0; k--) ctx.rnd();
-  for (const [i, r] of KEPT) for (const s of [-1, 1]) { const f = ctx.frame(i, s * (ctx.half + 140)); ctx.reserve(f.x, f.z, r); }
+  for (const [i, r] of [[10, 204.6], [-22, 136.4]]) for (const s of [-1, 1]) { const f = ctx.frame(i, s * (ctx.half + 140)); ctx.reserve(f.x, f.z, r); } // keep scenery out of the stands
 
   // the start: one grand stand, an open terrace across from it, crew tents and boards before the line
   grp.add(startGate(F));

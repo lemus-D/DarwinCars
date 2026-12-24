@@ -985,7 +985,7 @@ function rod(B, col, t, [x0, y0, z0], [x1, y1, z1], o) {
 function tools(ctx, B, scene, anim) {
   const Q = facades(B),
     G = new B.constructor({ chunk: 2300, ao: false }),
-    r = ctx.rnd,
+    r = mulberry(874545175),
     halos = { p: [], c: [], s: [] },
     pools = { p: [], c: [], u: [], i: [] },
     col = new THREE.Color(),

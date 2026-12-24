@@ -58,9 +58,6 @@ export function vergeTexture(col, seed = 5) {
  */
 export function roadTexture(th, look) {
   const o = look.road || {};
-  // kerbs are painted right after the road: main and light trim colour, unless the course names its own kerb colours
-  // (or its trim has no light partner, as in the city)
-  if (look.trim && !look.theme?.curbA && new THREE.Color(look.trim.b).getHSL({}).l > 0.5) { th.curbA = look.trim.a; th.curbB = look.trim.b; }
   if (o.paint) return tex(512, 768, (c, w, h) => o.paint(c, w, h, th, mulberry(9)), true);
   const base = o.tint || th.road, grit = o.grit ?? 1;
   return tex(1024, 1536, (c, w, h) => {

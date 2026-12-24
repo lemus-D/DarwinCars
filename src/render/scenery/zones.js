@@ -198,7 +198,7 @@ export function glideZone(ctx, look, B, anim, shared) {
 
 // ------------------------------------------------------------------ canyon under a glide gap (non-island courses)
 export function pit(ctx, look, z, shared, depth = 170) {
-  const grp = new THREE.Group(), C = new THREE.Color(), built = tidy(ctx), snow = look.ground.detail === 'snow';
+  const grp = new THREE.Group(), C = new THREE.Color(), built = tidy(ctx), snow = look.ground.detail === 'snow', own = look.pit.own; // own: the course builds its own cliffs, so only the turf lip and the river are needed
   const raw = holePoly(ctx, z, ctx.half + 130), P = [];
   raw.forEach((p, e) => { const q = raw[(e + 1) % raw.length], n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 22)); for (let k = 0; k < n; k++) P.push([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]); });
   const n = P.length, area = P.reduce((s, p, e) => { const q = P[(e + 1) % n]; return s + p[0] * q[1] - q[0] * p[1]; }, 0), way = area > 0 ? 1 : -1;
@@ -210,7 +210,7 @@ export function pit(ctx, look, z, shared, depth = 170) {
   const rows = [[0, 0, top], [-3, 5, top], [-11, 5.5, mix(top, mid, 0.18), 1], [-12, 0, soil, 1], [-29, 2, mid], [-30, 6, lit], [-42, 6, lit], [-44, 1, mid], [-74, 4, mid], [-75.5, 9, lit], [-84, 9, mix(mid, lit, 0.5)], [-86, 3, mix(mid, low, 0.35)], [-122, 8, mix(mid, low, 0.7)], [-124, 14, low], [-depth + 8, 22, far], [-depth - 2, 34, far]];
   const pos = [], col = [], idx = [], K = rows.length, lean = (e, r) => rows[r][1] + bulge[e] * ss(8, 60, -rows[r][0]);
   for (let e = 0; e < n; e++) for (let r = 0; r < K; r++) { const d = lean(e, r); pos.push(P[e][0] + N[e][0] * d, rows[r][0] - (rows[r][3] ? ragged[e] : 0), P[e][1] + N[e][1] * d); C.set(rows[r][2]); col.push(C.r, C.g, C.b); }
-  for (let e = 0; e < n; e++) for (let r = 0; r < K - 1; r++) { const A = e * K + r, D = ((e + 1) % n) * K + r; idx.push(A, D, A + 1, D, D + 1, A + 1); }
+  for (let e = 0; e < n; e++) for (let r = 0; r < (own ? 6 : K - 1); r++) { const A = e * K + r, D = ((e + 1) % n) * K + r; idx.push(A, D, A + 1, D, D + 1, A + 1); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
   grp.add(new THREE.Mesh(g, paint({ vertexColors: true, side: THREE.DoubleSide }, { grain: 0.24, rim: 0.4 })));
@@ -225,7 +225,7 @@ export function pit(ctx, look, z, shared, depth = 170) {
   const at = (e, r, d = 0) => [P[e][0] + N[e][0] * (lean(e, r) + d), P[e][1] + N[e][1] * (lean(e, r) + d), Math.atan2(N[e][0], N[e][1])];
   if (built) { // city: strips of light round the shaft
     for (const [r, c] of [[5, look.trim.a], [9, look.trim.c]]) for (let e = 0; e < n; e++) { const p = at(e, r, 1), q = at((e + 1) % n, r, 1), y = rows[r][0] - 5; pole(b, c, 1.6, [p[0], y, p[1]], [q[0], y, q[1]], { seg: 5, glow: true }); }
-  } else {
+  } else if (!own) {
     const falls = [0.24, 0.74].map((u) => Math.floor(u * n));
     // boulders in the water, in threes, and a few on the ledges
     for (let k = 0; k < 9; k++) { const e = Math.floor(((k + 0.4) / 9) * n), [x, y, ry] = at(e, K - 2, 22); b.at(x, -depth, y, ry, 0.8 + (k % 3) * 0.35, () => { b.blob([far, mix(mid, low, 0.4)], 20, 0, 4, 0, 1.2, 0.8, 1, { seed: k % 5, rough: 0.3 }); b.blob([far, mix(mid, low, 0.5)], 12, 24, 2, 10, 1.1, 0.8, 1, { seed: (k + 2) % 5, rough: 0.3 }); }); }

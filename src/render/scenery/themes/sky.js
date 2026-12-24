@@ -18,6 +18,8 @@ const GREEN = ['#5cb48f', '#b6e99e'], CLIP = ['#52b08a', '#a4e39a'], CYPRESS = [
 const SEA = -390; // floor of the cloud sea
 
 export const look = {
+  cliff: ['#98d47c', '#ffe9d6', '#ecc9cf', '#c3addf'], // island sides: turf, sunlit rock, rock, foot
+  theme: { curbA: '#8a6bdc', curbB: '#fff7ea' },
   trim: { a: '#8a6bdc', b: '#fff7ea', c: '#ffc04d', post: '#fff7ea', ink: '#4d3b7a' }, // gates, fences, stands and signs: main, light, accent, posts, dark line
   motes: { color: '#ffd3e0', tint2: '#fff6e0', n: 900, size: 5, fall: 12, sway: 36 }, // petals in the air
   sky: { top: '#7f9bf2', mid: '#efb2d6', bot: '#ffe6c8', glow: '#fff0b8', wisps: 0.7, wisp: '#fff1ea' },
@@ -483,7 +485,7 @@ function crag(B, list) { for (const [x, z, r, h, k] of list) { B.blob(STONE_D, r
 // ------------------------------------------------------------------ the course
 export function build(ctx, shared, anim, scene, look) {
   const B = new shared.constructor({ chunk: 1040 }); // open views see most of the course, so fewer, larger chunks than the shared builder
-  const r = ctx.rnd, half = ctx.half, EDGE = half + 274, land = groundDef(look.ground);
+  const r = mulberry(1157084380), half = ctx.half, EDGE = half + 274, land = groundDef(look.ground);
   const P = (i, lat, fn, ry = 0, s = 1) => { const f = ctx.frame(i, lat); B.at(f.x, 0, f.z, -f.a + ry, s, () => fn(f)); }; // local x runs along the road, z to its right
   const put = (i, lat, fn, s = 1) => P(i, lat, fn, r() * TAU, s);
   /** A family: fn(k, scale) for n members round a spot; the first is the big one, the rest smaller at its feet. */

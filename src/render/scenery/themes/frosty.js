@@ -411,7 +411,7 @@ function iceArch(B, R, H, seed) {
 
 // ------------------------------------------------------------------ the course
 export function build(ctx, B, anim, scene) {
-  const r = ctx.rnd, half = ctx.half, fx = { smoke: [] };
+  const r = mulberry(578439590), half = ctx.half, fx = { smoke: [] };
   /** Adds a swarm; it is skipped when the sphere (x, y, z, r) it lives in is out of view. */
   const run = (s, x, y, z, rad) => { s.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), rad); s.mesh.frustumCulled = true; anim.push(s.update); scene.add(s.mesh); };
   /** Local frame at lap sample i, `lat` from the centreline (+ = driver's right), front (+z) towards the road, turned by `turn`. */

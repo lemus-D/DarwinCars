@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Builder, makeCtx, makeAtlas, softGrad, PAL } from './scenery/kit.js';
 import { ENV, setEnv, paint, waterMaterial, shoreMaterial } from './scenery/shade.js';
 import { makeAtmosphere, SUN_DIR } from './scenery/atmosphere.js';
-import { shapeLand, makeTerrain } from './scenery/terrain.js';
+import { shapeLand, makeTerrain, noiseAt } from './scenery/terrain.js';
 import { groundDef, flatPlane, ribbonGeo, roadTexture, curbTexture, vergeTexture, boostPads, itemBoxes, particles } from './scenery/base.js';
 import { dressCourse } from './scenery/dressing.js';
 import { waterZone, glideZone, pit, holePoly } from './scenery/zones.js';
@@ -157,12 +157,10 @@ function sunShadows(renderer, sun) {
 /** Island courses (lagoon, sky): shore slopes or rocky undersides, with capped ends at glide gaps. */
 function islandEdges(ctx, scene, look, id, ranges, L, shared, anim) {
   const mat = paint({ vertexColors: true, side: THREE.DoubleSide });
-  let loop;
   if (id === 'lagoon') {
     // gentle sandy shelf sinking into the sea
     const right = [[L, 0.2, '#fdebc8'], [L + 26, -2.5, '#f8dcae'], [L + 70, -7.5, '#e7cf9f']];
     const left = right.map(([d, y, c]) => [-d, y, c]);
-    loop = [...left.slice().reverse(), ...right].map(([l, y, c]) => ({ l, y, c }));
     // draw as two ribbons (left reversed so normals point up)
     for (const side of [right, left]) {
       const prof = side.map(([l, y, c]) => ({ l, y, c }));
@@ -172,12 +170,32 @@ function islandEdges(ctx, scene, look, id, ranges, L, shared, anim) {
     const fm = shoreMaterial(look.water.foam); // wavelets rolling up the beach
     for (const s of [-1, 1]) scene.add(new THREE.Mesh(ribbonGeo(ctx, ranges, s > 0 ? [{ l: L + 34, y: -5.8, u: 0 }, { l: L + 150, y: -6.4, u: 1 }] : [{ l: -(L + 150), y: -6.4, u: 1 }, { l: -(L + 34), y: -5.8, u: 0 }], { vLen: 1 }), fm));
   } else {
-    // floating island: grass rim, soil, then lilac rock tapering to a point
-    const half = [[L, 0.2, '#98e28e'], [L + 4, -6, '#98e28e'], [L + 3, -16, '#f0d6b0'], [L - 30, -62, '#e2bf9c'], [L - 100, -118, '#cfa6a4'], [L - 180, -180, '#b99ac6'], [L - 240, -240, '#a88ccc'], [L - 260, -300, '#9a80c8']];
-    const prof = [...half.map(([l, y, c]) => ({ l, y, c })), { l: 0, y: -330, c: '#9a80c8' }, ...half.slice().reverse().map(([l, y, c]) => ({ l: -l, y, c }))];
-    scene.add(new THREE.Mesh(ribbonGeo(ctx, ranges, prof, { colors: true }), mat));
-    loop = prof;
-    // closed ends where islands stop (glide gaps)
+    // floating island: a turf lip over rounded, creased rock that tapers into the clouds
+    const [turf, hi, mid, low] = look.cliff.map((c) => new THREE.Color(c)), dark = new THREE.Color(look.shade), C = new THREE.Color();
+    const rows = [[0, 0.2, turf, 0], [5, -5, turf, 0.05], [2, -15, turf, 0.12], [-6, -17, mid, 0.3], [6, -44, hi, 1], [4, -78, hi, 1], [-16, -104, mid, 0.45], [-6, -132, mid, 1], [-24, -170, mid, 0.9], [-60, -196, low, 0.4], [-110, -250, low, 1], [-240, -320, low, 0.5]];
+    const sp = ctx.track.length / ctx.N, sm = (t) => t * t * (3 - 2 * t);
+    // one round boulder face after another, each course of rock offset from the one above; 0 in a crease, 1 on the belly
+    const belly = (u, r) => { const w = 150 + r * 14, q = u / w + r * 0.41 + (noiseAt(u / 900, r * 0.23) - 0.5) * 1.6, f = q - Math.floor(q); return sm(Math.min(1, Math.min(f, 1 - f) * 3.2)); };
+    for (const [a, b] of ranges) for (let from = a; from < b; from += 160) for (const side of [-1, 1]) {
+      const to = Math.min(b, from + 160), pos = [], col = [], idx = [], K = rows.length; let n = 0;
+      for (let j = from; ; j = Math.min(to, j + 2)) {
+        const f = ctx.frame(j, 0), sn = Math.sin(f.a), cs = Math.cos(f.a), u = j * sp + side * 4000;
+        rows.forEach(([out, y, c, k], r) => {
+          const course = r < 4 ? 0 : r < 7 ? 1 : r < 10 ? 2 : 3, h = r < 4 ? 0 : belly(u, course), big = noiseAt(u / 1500, 0.3 + course * 0.2) - 0.5;
+          const l = side * (L + out + k * (h * 40 - 22 + big * 70)), hang = r === 2 ? noiseAt(u / 130, 0.6) * 16 - 4 : 0;
+          pos.push(f.x - sn * l, y - hang, f.z + cs * l);
+          C.copy(c); if (r > 3) C.lerp(dark, (1 - h) * 0.38); col.push(C.r, C.g, C.b);
+        });
+        if (n++) for (let r = 0; r < K - 1; r++) { const q = (n - 1) * K + r, o = q - K; if (side > 0) idx.push(o, o + 1, q, o + 1, q + 1, q); else idx.push(o, q, o + 1, o + 1, q, q + 1); }
+        if (j === to) break;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+      scene.add(new THREE.Mesh(g, mat));
+    }
+    // closed ends where islands stop (glide gaps); the course module dresses them with boulders and falls
+    const prof = [];
+    for (const s of [1, -1]) { const list = rows.map(([out, y, c, k]) => ({ l: s * (L + out - k * 20), y, c })); prof.push(...(s > 0 ? list : list.reverse())); }
     const caps = [];
     ranges.forEach(([a, b], k) => { if (a > 0 || k > 0) caps.push(a); if (b < ctx.N) caps.push(b); });
     for (const j of caps) scene.add(capMesh(ctx, j, prof, mat, L));
@@ -187,7 +205,7 @@ function capMesh(ctx, j, prof, mat, L) {
   const f = ctx.frame(j, 0), sn = Math.sin(f.a), cs = Math.cos(f.a);
   const pos = [], col = [], idx = [];
   const C = new THREE.Color();
-  const top = { l: 0, y: 0.2, c: '#98e28e' };
+  const top = { l: 0, y: 0.2, c: prof[0].c };
   [top, ...prof].forEach((p) => { pos.push(f.x - sn * p.l, p.y, f.z + cs * p.l); C.set(p.c); col.push(C.r, C.g, C.b); });
   for (let k = 1; k < prof.length; k++) idx.push(0, k, k + 1);
   const g = new THREE.BufferGeometry();

@@ -578,7 +578,7 @@ function crab(B) {
 }
 
 export function build(ctx, B, anim, scene, look) {
-  const r = ctx.rnd, { half, N } = ctx, isles = [], boards = [], pools = [], still = (m) => { scene.add(m); return m; };
+  const r = mulberry(1962064047), { half, N } = ctx, isles = [], boards = [], pools = [], still = (m) => { scene.add(m); return m; };
   // leaf cards and lamps are light, so they share map tiles twice as wide: half the draw calls
   const bucket = B.bucket, wide = (q) => Math.floor(q / B.chunk / 2) * B.chunk * 2 + 1;
   B.bucket = (type, x, z) => (type === 'main' ? bucket.call(B, type, x, z) : bucket.call(B, type, wide(x), wide(z)));
