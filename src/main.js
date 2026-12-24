@@ -11,6 +11,7 @@ import { Turntable, portrait, kartShot } from './render/showroom.js';
 import { Sound } from './ui/sound.js';
 import { ICONS, ITEM_ORDER } from './ui/icons.js';
 import { Confetti } from './ui/confetti.js';
+import { Coach, tutorialDone, markTutorialDone } from './ui/coach.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -75,6 +76,10 @@ function toast(msg, ms = 2800) {
 // ---------------------------------------------------------------- screens + navigation
 const BACK = { menu: 'title', racer: 'menu', join: 'menu', howto: 'menu' };
 function show(id) {
+  // the old screen fades out under the new one (the race cuts straight in)
+  const old = S.screen !== id && S.screen !== 'race' && id !== 'race' ? $('#screen-' + S.screen) : null;
+  $$('.screen.leaving').forEach((el) => el.classList.remove('leaving'));
+  if (old) { old.classList.add('leaving'); setTimeout(() => old.classList.remove('leaving'), 180); }
   S.screen = id;
   $$('.screen').forEach((el) => el.classList.toggle('active', el.id === 'screen-' + id));
   document.body.classList.toggle('racing', id === 'race');
@@ -171,8 +176,12 @@ function startAttract() {
   attract = { track, karts, acc: 0, t: 0, follow: 0, nextSwitch: 9 };
 }
 function stopAttract() { attract = null; view.attract = false; }
+let attractWait = 0;
 function stepAttract(dt, time) {
   const A = attract;
+  // phones: behind the frosted sub-menus the backdrop runs at half rate, which leaves more time for the menu itself
+  if (isTouch && document.body.classList.contains('deep') && !attractWait) { attractWait = dt; return; }
+  dt += attractWait; attractWait = 0;
   A.acc += dt;
   while (A.acc >= TICK) {
     A.acc -= TICK; A.t += TICK;
@@ -191,11 +200,15 @@ function stepAttract(dt, time) {
 }
 
 // ---------------------------------------------------------------- title + main menu
-$('#btn-press').onclick = () => { sound.unlock(); sound.music('menu'); sfx.ok(); show('menu'); };
+$('#btn-press').onclick = () => {
+  sound.unlock(); sound.music('menu'); sfx.ok(); goFullscreen();
+  if (tutorialDone() || AUTOPILOT) show('menu'); else startTutorial();
+};
 $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   sound.unlock(); sfx.ok();
   const go = b.dataset.go;
-  if (go === 'solo' || go === 'host') { S.courseMode = go; show('course'); } else show(go);
+  if (go === 'tutorial') startTutorial();
+  else if (go === 'solo' || go === 'host') { S.courseMode = go; show('course'); } else show(go);
 }));
 
 function renderCard() {
@@ -203,6 +216,54 @@ function renderCard() {
   $('#card-kart').src = kartShot(profile.character, profile.kart, profile.skin);
   $('#card-name').textContent = displayName();
   $('#card-sub').innerHTML = `${displayName() === ch.name ? 'The ' + esc(ch.species) : esc(ch.name) + ' the ' + esc(ch.species)}<br>${esc(kt.name)} · ${esc(sk.name)}`;
+}
+
+// ---------------------------------------------------------------- full screen
+// Phones go full screen on the first tap. Someone who leaves it is left alone; the corner button brings it back.
+// iPhones can't do this from a web page, so there the button explains Add to Home Screen instead.
+const root = document.documentElement;
+const reqFull = root.requestFullscreen || root.webkitRequestFullscreen;
+const fullEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+let leftFull = false, wasFull = false;
+function goFullscreen(asked = false) {
+  if (!isTouch || !reqFull || fullEl() || standalone) return;
+  if (!asked && (leftFull || /iPhone|iPad/.test(navigator.userAgent))) return;
+  try { reqFull.call(root)?.catch?.(() => {}); } catch {}
+}
+function lockOrientation(on) {
+  try {
+    if (!on) screen.orientation?.unlock?.();
+    else if (fullEl()) screen.orientation?.lock?.(innerHeight > innerWidth ? 'portrait' : 'landscape')?.catch?.(() => {});
+  } catch {}
+}
+function onFullChange() {
+  const on = !!fullEl();
+  leftFull = wasFull && !on;
+  wasFull = on;
+  document.body.classList.toggle('is-full', on);
+  if (on && S.race) lockOrientation(true);
+}
+document.addEventListener('fullscreenchange', onFullChange);
+document.addEventListener('webkitfullscreenchange', onFullChange);
+document.body.classList.toggle('standalone', !!standalone);
+$('#btn-full').onclick = () => {
+  sfx.ok();
+  if (reqFull) goFullscreen(true); else toast('To play full screen: Share, then Add to Home Screen', 5000);
+};
+
+// ---------------------------------------------------------------- tutorial: a practice drive on your own
+async function startTutorial() {
+  if (S.busy) return;
+  S.tutorial = true; S.courseMode = 'solo';
+  await startSession('solo');
+  if (!S.conn) { S.tutorial = false; show('menu'); }
+}
+function endTutorial() {
+  if (!S.tutorial) return;
+  markTutorialDone();
+  sfx.ok();
+  leave();
 }
 
 // ---------------------------------------------------------------- racer select
@@ -583,7 +644,8 @@ function attach(conn) {
 
 function leave() {
   const { conn, host } = S;
-  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, botNames: null });
+  if (S.tutorial) markTutorialDone(); // quitting counts as skipping
+  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, botNames: null, tutorial: false });
   if (conn) { conn.onclose = null; conn.close(); }
   host?.stop();
   endRace();
@@ -603,7 +665,8 @@ function onMessage(m) {
   switch (m.t) {
     case 'welcome':
       S.myId = m.id;
-      if (S.mode !== 'guest') {
+      if (S.tutorial) S.conn.send({ t: 'config', trackId: 'meadow', laps: 5, cc: 50, cup: null });
+      else if (S.mode !== 'guest') {
         S.conn.send(configMsg());
         for (let i = 0; i < course.cpus; i++) addBot();
       }
@@ -725,9 +788,10 @@ function startRace(m) {
   sound.engineStart();
   sound.music(m.trackId);
   if (m.gp) toast(`Grand Prix · race ${m.gp.round + 1} of ${m.gp.rounds} · ${byId(TRACKS, m.trackId).name}`, 3200);
-  if (isTouch && document.documentElement.requestFullscreen && !document.fullscreenElement && !/iPhone|iPad/.test(navigator.userAgent)) {
-    document.documentElement.requestFullscreen().then(() => screen.orientation?.lock?.(innerHeight > innerWidth ? 'portrait' : 'landscape')).catch(() => {});
-  }
+  document.body.classList.toggle('tutoring', !!S.tutorial);
+  S.coach = S.tutorial ? new Coach($('#coach'), { touch: isTouch, steerMode, onStep: () => { sfx.pick(); buzz(false); }, onEnd: endTutorial }) : null;
+  goFullscreen();
+  lockOrientation(true);
 }
 
 function endRace() {
@@ -736,6 +800,9 @@ function endRace() {
   if (!S.race) return;
   S.race = null;
   S.results = null;
+  S.coach?.close(); S.coach = null;
+  document.body.classList.remove('tutoring');
+  lockOrientation(false);
   clearTimeout(resTabTimer);
   sound.engineStop();
   sound.music('menu');
@@ -925,12 +992,15 @@ function buildMinimap(track) {
     return { kind: z.kind, p };
   });
   mini = { ctx, w, h, sc, ox: (b.minX + b.maxX) / 2, oy: (b.minY + b.maxY) / 2, path, zones, width: track.def.width };
+  // the course itself never changes, so draw it once and stamp it every frame
+  mini.base = document.createElement('canvas');
+  mini.base.width = c.width; mini.base.height = c.height;
+  const g = mini.base.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawMiniCourse(g);
 }
-function drawMinimap(karts) {
-  if (!mini) return;
-  const { ctx, w, h, sc, ox, oy, path, zones } = mini;
-  ctx.clearRect(0, 0, w, h);
-  ctx.save();
+function drawMiniCourse(ctx) {
+  const { w, h, sc, ox, oy, path, zones } = mini;
   ctx.translate(w / 2, h / 2); ctx.scale(sc, sc); ctx.translate(-ox, -oy);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   const road = mini.width * 0.7;
@@ -940,6 +1010,15 @@ function drawMinimap(karts) {
     if (z.kind === 'water') { ctx.strokeStyle = '#58bdf7'; ctx.lineWidth = road * 0.9; ctx.stroke(z.p); }
     else { ctx.strokeStyle = '#9a7cff'; ctx.lineWidth = road * 0.4; ctx.setLineDash([road * 0.45, road * 0.45]); ctx.stroke(z.p); ctx.setLineDash([]); }
   }
+}
+function drawMinimap(karts) {
+  if (!mini?.w || !mini.h) return;
+  const { ctx, w, h, sc, ox, oy } = mini;
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(mini.base, 0, 0, w, h);
+  ctx.save();
+  ctx.translate(w / 2, h / 2); ctx.scale(sc, sc); ctx.translate(-ox, -oy);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   for (const k of [...karts].sort((a, b) => a.isMe - b.isMe)) {
     const air = k.mode === 'air' || k.z > 4, r = (k.isMe ? 7.5 : 5) / sc, lift = air ? 5 / sc : 0;
     const ch = byId(CHARACTERS, k.character);
@@ -978,6 +1057,7 @@ $$('#res-tabs .rt').forEach((b) => (b.onclick = () => { clearTimeout(resTabTimer
 
 function showResults(standings, gp = null) {
   if (!S.race) return;
+  if (S.tutorial) return endTutorial(); // drove all the way to the finish
   S.results = { standings, gp };
   const mine = standings.find((s) => s.id === S.myId);
   const champ = gp?.done ? gp.table[0] : null, myRow = gp?.table.find((r) => r.id === S.myId);
@@ -1225,6 +1305,7 @@ window.addEventListener('keydown', (e) => {
   if (S.screen === 'title') { e.preventDefault(); $('#btn-press').click(); return; }
   if (S.screen === 'join' && /^Key[A-Z]$/.test(e.code)) { $('#code-input').focus(); return; }
   if (!inMenu()) {
+    if (S.coach && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) { if (e.key === 'Escape') endTutorial(); else S.coach.next(); } return; }
     if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { e.preventDefault(); setPaused(true); return; }
     const k = KEYMAP[e.code];
     if (k) { keys[k] = true; e.preventDefault(); }
@@ -1257,7 +1338,7 @@ function pollPads() {
   const left = edge('left', b(14) || ax < -0.6), right = edge('right', b(15) || ax > 0.6);
   const a = edge('a', b(0)), back = edge('b', b(1)), start = edge('start', b(9));
   if (S.screen === 'title') { if (a || start) $('#btn-press').click(); return; }
-  if (!inMenu()) { if (start) setPaused(true); return; }
+  if (!inMenu()) { if (start) { if (S.coach) endTutorial(); else setPaused(true); } return; }
   if (up || down || left || right) {
     if (!kbNav) { kbNav = true; if (focused) focused.classList.add('focus'); else focusFirst(); }
     else moveFocus(right ? 1 : left ? -1 : 0, down ? 1 : up ? -1 : 0);
@@ -1273,7 +1354,7 @@ function pollPads() {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const realDt = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, realDt);
   last = now;
   const time = now / 1000;
   pollPads();
@@ -1285,6 +1366,8 @@ function frame(now) {
     const inp = readInput(dt);
     R.client.update(dt, inp);
     R.steer = inp.steer;
+    S.coach?.update(dt, { input: inp, me: R.client.me, hud: R.client.hud, phase: R.client.phase });
+    view.keepPace(realDt);
   }
   handleEvents(R);
   const karts = R.client.kartsForRender();

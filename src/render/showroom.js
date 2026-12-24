@@ -51,7 +51,8 @@ export class Turntable {
     const c = this.renderer.domElement;
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h || !this.model) return;
-    if (c.width !== Math.round(w * this.renderer.getPixelRatio())) {
+    const pr = this.renderer.getPixelRatio();
+    if (Math.abs(c.width - w * pr) > 1 || Math.abs(c.height - h * pr) > 1) {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
