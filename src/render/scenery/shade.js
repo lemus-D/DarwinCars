@@ -228,7 +228,7 @@ export function shoreMaterial(color = '#ffffff') {
           float u = fract( uTime * 0.11 + float( i ) * 0.5 + n * 0.6 ), edge = mix( 0.95, 0.12, u ), d = vP.x - edge;
           a = max( a, smoothstep( -0.02, 0.02, d ) * ( 1.0 - smoothstep( 0.03, 0.30, d ) * ( 1.15 - n2 ) ) * smoothstep( 0.0, 0.25, u ) * ( 1.0 - smoothstep( 0.8, 1.0, u ) ) * ( 1.0 - smoothstep( 0.05, 0.34, d ) ) );
         }
-        gl_FragColor = vec4( foam, a * 0.92 );
+        gl_FragColor = vec4( foam, a * 0.92 * ( 1.0 - smoothstep( 0.78, 0.98, vP.x ) ) );
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,

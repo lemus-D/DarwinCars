@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { ENV, noiseTexture } from './shade.js';
 import { mulberry } from './kit.js';
 
-const BEHIND = { transparent: false, blending: THREE.CustomBlending, depthTest: false, depthWrite: false };
+const BEHIND = { transparent: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthTest: false, depthWrite: false }; // the canvas itself stays opaque
 export const SUN_DIR = new THREE.Vector3(0.55, 0.62, -0.42).normalize();
 
 function makeSky(look) {
@@ -36,7 +36,7 @@ function makeSky(look) {
         }
         float R = 1.0 - 0.0011 * sunSize * sunSize;
         c = mix(c, sunCol, smoothstep(R, R + 0.00022, sd) * step(0.01, sunSize));
-        if (moon > 0.5) { vec2 q = (v.xz - sunDir.xz) * 16.0; c = mix(c, sunCol * 0.90, smoothstep(R, R + 0.00022, sd) * smoothstep(0.52, 0.62, texture2D(uNoise, q * 0.35 + 0.2).r) * 0.8); }
+        if (moon > 0.5) { vec3 mx = normalize(cross(vec3(0.0, 1.0, 0.0), sunDir)); vec2 q = vec2(dot(v, mx), dot(v, cross(sunDir, mx))) * 16.0; c = mix(c, sunCol * 0.90, smoothstep(R, R + 0.00022, sd) * smoothstep(0.52, 0.62, texture2D(uNoise, q * 0.35 + 0.2).r) * 0.8); }
         if (stars > 0.5) {
           vec3 q = v * 120.0, id = floor(q); float r = hash(id); vec3 o = fract(q) - 0.5;
           float tw = 0.55 + 0.45 * sin(uTime * (1.0 + r * 2.0) + r * 60.0);

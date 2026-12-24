@@ -61,7 +61,9 @@ function paintHorizon(c, w, h, r) {
 
 // ------------------------------------------------------------------ the cloud sea
 /** Tileable picture of packed round billows. RG = slope, B = height, A = openness (dark in the creases). */
+let _billow;
 function billowTexture() {
+  if (_billow) return _billow;
   const S = 256, H = new Float32Array(S * S), r = mulberry(77), w = (a) => ((a % S) + S) % S;
   const dome = (x, y, q, lift) => { for (let j = Math.floor(-q); j <= q; j++) for (let i = Math.floor(-q); i <= q; i++) { const d = 1 - (i * i + j * j) / (q * q); if (d <= 0) continue; const o = w(Math.round(y) + j) * S + w(Math.round(x) + i), v = lift + Math.sqrt(d) * q; if (v > H[o]) H[o] = v; } };
   for (let k = 0; k < 46; k++) dome(r() * S, r() * S, 20 + r() * 24, 0);
@@ -74,7 +76,7 @@ function billowTexture() {
     d[o * 4 + 2] = b8(F[o] / 58); d[o * 4 + 3] = b8(0.62 + (F[o] - G[o]) * 0.055);
   }
   const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
+  return (_billow = t);
 }
 
 /** Billowing cloud sea under the islands: real humps for the silhouette, painted billows for the detail, slowly drifting. */
@@ -121,7 +123,7 @@ export function floor(ctx, look, anim, { size, cx, cz }) {
     const pos = [], sh = [], calm = [], idx = [];
     for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) {
       const x = cx + X(ti * m + i), z = cz + X(tj * m + j); pos.push(x, SEA, z);
-      const q = ctx.near(x - 130, z + 100); sh.push(q.i >= 0 && !ctx.inZone(q.i, 'glide') ? 1 - ss(260, 620, q.d) : 0); // the islands' shadow
+      const q = ctx.dist(x - 130, z + 100) > 800 ? { i: -1 } : ctx.near(x - 130, z + 100); sh.push(q.i >= 0 && !ctx.inZone(q.i, 'glide') ? 1 - ss(260, 620, q.d) : 0); // the islands' shadow
       calm.push(0.72 * (1 - ss(250, 900, Math.min(...line.map(([lx, lz]) => Math.hypot(lx - x, lz - z)))))); // low hills along the flight line, so none cuts across the view
       if (i < m && j < m) { const a = j * (m + 1) + i, b = a + m + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
     }
@@ -132,12 +134,14 @@ export function floor(ctx, look, anim, { size, cx, cz }) {
 }
 
 /** 2 x 2 cumulus pictures. Red = how sunlit, alpha = shape; the foot melts away. */
+let _cumulus;
 function cumulusTexture() {
+  if (_cumulus) return _cumulus;
   const t = tex(1024, 512, (c) => {
     const r = mulberry(404);
     for (let k = 0; k < 4; k++) { const ox = (k % 2) * 512, oy = (k >> 1) * 256; c.save(); c.beginPath(); c.rect(ox + 2, oy + 2, 508, 252); c.clip(); for (const [x, y, q] of cumulusShape(r, [150, 118, 172, 96][k], [150, 168, 108, 128][k])) billow(c, ox + 256 + x, oy + 206 - y, q, ['rgb(255,0,0)', 'rgb(214,0,0)', 'rgb(84,0,0)']); c.restore(); c.save(); c.globalCompositeOperation = 'destination-out'; const g = c.createLinearGradient(0, oy + 168, 0, oy + 226); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, '#000'); c.fillStyle = g; c.fillRect(ox, oy + 168, 512, 88); c.restore(); }
   });
-  t.colorSpace = THREE.NoColorSpace; return t;
+  t.colorSpace = THREE.NoColorSpace; return (_cumulus = t);
 }
 /** Painted cumulus standing in the cloud sea. L: [{x, y (foot), z, w}]. One draw call, sorted far to near. */
 function cumulus(look, L) {
@@ -536,10 +540,11 @@ function crag(B, list) { for (const [x, z, r, h, k] of list) { B.blob(STONE_D, r
 /** Copies everything in one builder into another that has the same map tiles. */
 function pour(from, to) {
   for (const [key, a] of from.buckets) {
-    if (!to.buckets.has(key)) to.buckets.set(key, { type: a.type, pos: [], nor: [], col: [], uv: [], cor: [], sw: [], idx: [] });
-    const b = to.buckets.get(key), base = b.pos.length / 3;
+    if (!to.buckets.has(key)) to.buckets.set(key, { type: a.type, pos: [], nor: [], col: [], uv: [], cor: [], sw: [], idx: [], parts: [] });
+    const b = to.buckets.get(key), base = b.pos.length / 3, from0 = b.idx.length;
     for (const part of ['pos', 'nor', 'col', 'uv', 'cor', 'sw']) for (const v of a[part]) b[part].push(v);
     for (const v of a.idx) b.idx.push(v + base);
+    for (const q of a.parts) b.parts.push({ ...q, from: q.from + from0 });
   }
   return to;
 }

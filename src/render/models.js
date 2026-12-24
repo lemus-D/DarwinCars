@@ -251,9 +251,24 @@ function aimStrut(m, from, to) {
 const _f = new V3(), _g = new V3();
 
 const farCache = new Map();
-/** The whole kart with its driver as one mesh, frozen looking straight ahead, for when it is only a few dozen pixels tall. */
-function farMesh(u) {
-  const key = [u.ch.id, u.kart.id, u.skin.id].join();
+/** Snaps corners to a grid of `cell` units and drops the triangles that shrink to nothing; every corner keeps its own shading. */
+function thin(g, cell) {
+  const P = g.attributes.position, n = P.count, ids = new Map(), at = new Int32Array(n), I = g.index, T = I ? I.count : n, use = new Map(), idx = [];
+  const q = (v) => Math.round(v / cell) + 512;
+  for (let i = 0; i < n; i++) { const k = (q(P.getX(i)) * 1024 + q(P.getY(i))) * 1024 + q(P.getZ(i)); if (!ids.has(k)) ids.set(k, i); at[i] = ids.get(k); }
+  const slot = (i) => { if (!use.has(i)) use.set(i, use.size); return use.get(i); };
+  for (let t = 0; t < T; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => (I ? I.getX(t + k) : t + k)); if (at[a] !== at[b] && at[b] !== at[c] && at[c] !== at[a]) idx.push(slot(a), slot(b), slot(c)); }
+  const out = new THREE.BufferGeometry(), from = [...use.keys()];
+  for (const [name, A] of Object.entries(g.attributes)) {
+    const s = A.itemSize, d = new A.array.constructor(from.length * s);
+    from.forEach((i, o) => { const j = name === 'position' ? at[i] : i; for (let k = 0; k < s; k++) d[o * s + k] = A.array[j * s + k]; });
+    out.setAttribute(name, new THREE.BufferAttribute(d, s, A.normalized));
+  }
+  return out.setIndex(idx);
+}
+/** The whole kart with its driver (and in water its swim ring) as one simpler mesh, frozen looking straight ahead, for when it is only a few dozen pixels tall. */
+function farMesh(u, boat) {
+  const key = [u.ch.id, u.kart.id, u.skin.id, boat].join();
   if (!farCache.has(key)) {
     const parts = [];
     const collect = (o, parent) => { // local transforms only, so it does not matter where the kart is right now
@@ -268,8 +283,10 @@ function farMesh(u) {
       }
       for (const c of o.children) collect(c, m);
     };
-    collect(buildKart(u.ch.id, u.kart.id, u.skin.id).userData.near, new THREE.Matrix4()); // a fresh one: eyes open, wheels straight
-    const g = mergeGeometries(parts, false);
+    const fresh = buildKart(u.ch.id, u.kart.id, u.skin.id), v = fresh.userData; // eyes open, wheels straight
+    if (boat) { poseKart(fresh, { speed: 0, mode: 'water' }, 0, 0); collect(v.water, new THREE.Matrix4()); }
+    collect(v.near, new THREE.Matrix4());
+    const g = thin(mergeGeometries(parts, false), 0.9);
     g.computeBoundingSphere();
     farCache.set(key, g);
   }
@@ -278,19 +295,29 @@ function farMesh(u) {
   return mesh;
 }
 
-/** Past the distance where outlines have thinned to nothing, a kart becomes one mesh (in water it keeps its parts, as the wheels fold away). */
+/** Forget the far versions of last race's karts; there are hundreds of combinations. */
+export function clearFar() { farCache.clear(); }
+
+/** Past the distance where outlines have thinned to nothing, a kart becomes one mesh: one for land and air, one for water (between the two it keeps its parts, as the wheels fold away). */
 export function setDetail(model, dist) {
-  const u = model.userData, far = !(dist >= INK_FAR) ? 0 : u.wt > 0.02 ? 1 : 2; // an unknown distance (first frame) counts as near
+  const u = model.userData, far = !(dist >= INK_FAR) ? 0 : u.wt <= 0.02 ? 2 : u.wt >= 0.98 ? 3 : 1; // an unknown distance (first frame) counts as near
   if (u.far === far) return;
   u.far = far;
-  if (far === 2 && !u.farMesh) { u.farMesh = farMesh(u); u.body.add(u.farMesh); }
+  u.farMesh ||= [];
+  if (far > 1 && !u.farMesh[far]) { u.farMesh[far] = farMesh(u, far === 3); u.body.add(u.farMesh[far]); }
   for (const o of u.outlines) o.visible = !far;
   u.near.visible = far < 2;
-  if (u.farMesh) u.farMesh.visible = far === 2;
+  u.water.visible = u.wt > 0.02 && far !== 3;
+  for (const k of [2, 3]) if (u.farMesh[k]) u.farMesh[k].visible = far === k;
 }
 
 /** Make the far version ahead of time, so nothing has to be built mid-race. */
-export function prepareFar(model) { setDetail(model, INK_FAR); setDetail(model, 0); }
+export function prepareFar(model, boat) {
+  const u = model.userData, wt = u.wt;
+  setDetail(model, INK_FAR);
+  if (boat) { u.wt = 1; setDetail(model, INK_FAR); u.wt = wt; }
+  setDetail(model, 0);
+}
 
 /** Animate a kart model from simulation state (wheels, steering, lean, drift, water boat, glider, shield). */
 export function poseKart(model, k, dt, time) {
@@ -349,7 +376,7 @@ export function poseKart(model, k, dt, time) {
   d.lids.visible = u.blink < 0 || k.spin > 0;
   const s = steer * 0.9;
   u.steeringWheel.rotation.z = -s;
-  if (u.far !== 2 && Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
+  if (!(u.far > 1) && Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
     u.lastS = s;
     for (const arm of d.arms) poseArm(arm, handTarget(arm.side, s, u.wheelOff));
   }
@@ -371,7 +398,7 @@ export function poseKart(model, k, dt, time) {
   if (fl.visible) for (const f of fl.children) f.scale.x = 25 * (0.88 + Math.sin(time * 60 + ph) * 0.12 + Math.sin(time * 37) * 0.08);
 
   // water boat
-  u.water.visible = wt > 0.02;
+  u.water.visible = wt > 0.02 && u.far !== 3;
   if (u.water.visible) {
     u.water.scale.setScalar(Math.max(0.01, easeOutBack(wt)));
     u.prop.rotation.x += dt * (12 + sp * 0.1);
@@ -407,10 +434,10 @@ export function poseKart(model, k, dt, time) {
   u.dizzy.visible = k.spin > 0;
   if (u.dizzy.visible) { u.dizzy.rotation.y = time * 5; u.dizzy.position.y = spec.hip[1] + HEAD_C[1] + 14 + Math.sin(time * 6) * 1.2; }
 
-  // shadow stays on the ground below a jumping kart
-  const z = k.z || 0;
+  // shadow stays on the ground (k.ground: its height) below a jumping kart; there is no ground under a glide
+  const z = (k.z || 0) - (k.ground || 0);
   u.shadow.position.y = 0.9 - z;
-  u.shadow.visible = wt < 0.5;
-  const sh = 1 / (1 + z / 220);
+  u.shadow.visible = wt < 0.5 && at < 0.98;
+  const sh = (1 / (1 + z / 220)) * Math.max(0.01, 1 - at);
   u.shadow.scale.set(sh, Math.max(0.01, (1 - wt * 2) * (0.35 + 0.65 * sh)), sh);
 }

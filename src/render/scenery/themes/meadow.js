@@ -632,7 +632,7 @@ export function build(ctx, trackside, anim, scene, look) {
   // ---------------------------------------------------------------- 6. the creek
   {
     { const f = ctx.frame(758, 0); spot(f.x, f.z, -f.a + Math.PI / 2, 1, () => bridge(B, half, r)); ctx.mark('bridge', f.x, f.z); }
-    small(() => { for (let i = 692; i < 819; i += 1.6) for (const side of [-1, 1]) { const c = Math.sin(i * 0.33 + side) + Math.sin(i * 0.13 + side * 3); if (c < 0.1) continue; const f = ctx.frame(i, side * (half + rr(24, 36))); spot(f.x, f.z, r() * 6, 1, () => B.tuft(C.reed, rr(1.5, 2.3), 0, 3, 0, { cell: LEAF.reed, n: 2, h: 1.25 })); } });
+    small(() => { for (let i = 692; i < 819; i += 1.6) for (const side of [-1, 1]) { const c = Math.sin(i * 0.33 + side) + Math.sin(i * 0.13 + side * 3); if (c < 0.1) continue; const f = ctx.frame(i, side * (half + rr(46, 58))); spot(f.x, f.z, r() * 6, 1, () => B.tuft(C.reed, rr(1.5, 2.3), 0, 7, 0, { cell: LEAF.reed, n: 2, h: 1.25 })); } });
     for (const [i, s, q] of [[704, 1, 1.15], [729, -1, 1.25], [741, 1, 1], [782, 1, 1.2], [796, -1, 1.1], [812, 1, 0.95]]) put(i, s, 146, 0, 1, () => willow(B, r, q));
     small(() => { for (let i = 696; i < 818; i += 9) for (const s of [-1, 1]) if (r() < 0.62) put(i, s, rr(34, 58), r() * 6, 1, () => rock(B, C.rock[0], rr(0.6, 1), C.rock[1])); });
     { const f = ctx.frame(742, -(half + 270)); flock(f.x, f.z, 70, 5, (k) => sheep(B, 1.2, k % 2 === 0)); }

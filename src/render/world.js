@@ -2,7 +2,7 @@
 // Static props are merged per map chunk (see scenery/kit.js); repeated
 // animated props are instanced. Decor lives in scenery/*.js; this file assembles the course.
 import * as THREE from 'three';
-import { Builder, makeCtx, makeAtlas, softGrad, PAL } from './scenery/kit.js';
+import { Builder, makeCtx, softGrad } from './scenery/kit.js';
 import { ENV, setEnv, paint, shoreMaterial } from './scenery/shade.js';
 import { makeAtmosphere, SUN_DIR } from './scenery/atmosphere.js';
 import { shapeLand, makeTerrain, noiseAt } from './scenery/terrain.js';
@@ -33,8 +33,7 @@ export function buildWorld(track, renderer) {
   const ctx = makeCtx(track, seed);
   ctx.maxLat = island ? 215 : 0; ctx.look = look;
   shapeLand(ctx, look.terrain);
-  const atlas = makeAtlas();
-  const B = new Builder({ atlas, chunk: island ? 1040 : 560 }); // from an island you see most of the course, so fewer, larger tiles
+  const B = new Builder({ chunk: island ? 1040 : 560 }); // from an island you see most of the course, so fewer, larger tiles
   B.heightAt = ctx.heightAt;
   const anim = [];
   const shared = { grad: softGrad() };
@@ -120,8 +119,9 @@ export function buildWorld(track, renderer) {
     },
     /** Call right before drawing: keeps the backdrop round the camera and the shadow map ahead of it. */
     frame(camera) { air.follow(camera); shadows.follow(camera); },
-    /** Slow devices: keep the last shadow picture but stop refreshing it (it fades out behind the kart). */
-    lowPower() { shadows.off(); },
+    /** Slow devices: race without sun shadows (the karts keep their blobs). */
+    sunShadows(on) { shadows.set(on); },
+    dispose() { sun.shadow.dispose(); },
   };
 }
 
@@ -137,7 +137,10 @@ function sunShadows(renderer, sun) {
   const c = sun.shadow.camera; c.left = c.bottom = -R; c.right = c.top = R; c.near = 10; c.far = 3200; c.updateProjectionMatrix();
   let on = true;
   return {
-    off() { on = false; sun.shadow.intensity = 0; },
+    set(want) {
+      on = want; sun.shadow.intensity = on ? 1 : 0; at.set(1e9, 0, 0);
+      if (!on) sun.shadow.matrix.makeScale(0, 0, 0).setPosition(9, 9, 9); // everything falls outside the map, so the shader skips it
+    },
     follow(camera) {
       if (!on) return;
       camera.getWorldDirection(dir); dir.y = 0; dir.normalize();

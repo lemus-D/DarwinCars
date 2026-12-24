@@ -118,7 +118,7 @@ body.deep .shade::after { opacity: 1; }
 .title-wrap { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; position: relative; isolation: isolate; }
 .title-wrap::before { /* a soft cream glow so the logo never fights with the scenery behind it */
   content: ''; position: absolute; z-index: -1; left: 50%; top: 42%; width: 130%; height: 120%; transform: translate(-50%, -50%);
-  background: radial-gradient(ellipse at center, rgba(255, 248, 252, .92) 0 38%, rgba(255, 248, 252, .55) 58%, transparent 74%);
+  background: radial-gradient(closest-side, rgba(255, 248, 252, .92) 0 46%, rgba(255, 248, 252, .5) 72%, rgba(255, 248, 252, 0));
 }
 .logo { margin: 0; display: flex; gap: .05em; font: 700 clamp(60px, 12.5vw, 150px)/1 var(--display); }
 .logo .word { display: flex; }
@@ -215,11 +215,6 @@ body.deep .shade::after { opacity: 1; }
 .slot:active { transform: scale(.95); }
 
 .showcase { position: relative; display: flex; flex-direction: column; min-height: 0; }
-.showcase::before { /* a soft stage glow under the turntable */
-  content: ''; position: absolute; left: 50%; top: 46%; width: min(100%, 360px); aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, .95) 0 38%, var(--lilac-t) 39% 62%, transparent 63%);
-  opacity: .9; pointer-events: none;
-}
 #turntable { position: relative; flex: 1; min-height: 120px; width: 100%; }
 .nameplate {
   position: relative; align-self: center; margin-top: -6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
@@ -895,7 +890,7 @@ body:not(.steer-tilt) .only-tilt, body:not(.touch) .only-tilt { display: none; }
   .racer-layout { display: flex; flex-direction: column; }
   .racer-layout > * { flex: none; } .racer-layout > .showcase { flex: 1 0 140px; min-height: 0; }
   .racer-left { gap: 10px; } .roster { gap: 8px; } .garage { align-self: stretch; padding: 10px 14px 12px; }
-  #turntable { min-height: 90px; height: 0; } .showcase::before { width: auto; height: 100%; }
+  #turntable { min-height: 90px; height: 0; }
   .nameplate b { font-size: 24px; } .nameplate { padding: 4px 16px 6px; }
   .kart img { aspect-ratio: 1.5; } .kart-blurb { min-height: 1.3em; }
   .stats { grid-template-columns: auto 1fr 12px auto 1fr 12px; gap: 5px 6px; } .stat > span { font-size: 12.5px; } .stat em { width: 11px; height: 10px; } .segs { gap: 2px; } .segs i { height: 10px; }

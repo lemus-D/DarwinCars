@@ -325,7 +325,7 @@ function fence(F, i0, i1, side, lat = 40) {
 /** Trackside sponsor boards: a short group of framed boards on feet, each turned a little to meet the racers. */
 function boards(F, i, n, side, first, lat = 46) {
   const { B, K } = F;
-  for (let k = 0; k < n; k++) F.verge(i + k * 5, side, lat, () => {
+  for (let k = 0; k < n; k++) if (!F.arrows.some(([a, s]) => s === side && Math.abs(F.ctx.wrap(i + k * 5) - a + 5) < 14)) F.verge(i + k * 5, side, lat, () => { // never in front of a bend sign
     for (const x of [-21, 21]) { B.box(K.wood, 4, 25, 4, x, 0, -3.4); B.box(K.wood, 4.5, 3, 15, x, 0, -4); }
     put(B, board(66, 21, 4, 4), K.dark ? K.wood : [mix(K.pale, K.ink, 0.14), K.pale], 0, 17, 0);
     F.pic('ad' + ((first + k) % 8), 61, 15.6, 0, 17, 2.15);
@@ -350,9 +350,12 @@ function barrier(F, i, n, side, lat = 44) {
     if (ctx.inZone(Math.round(i + k * 1.25), null, 15)) continue; // landing pads have their own cushions
     const f = ctx.frame(i + k * 1.25, side * (ctx.half + lat)), band = Math.floor(k / 3) % 2;
     F.place(f.x, 0, f.z, -f.a + k, () => {
-      if (K.style === 'marble') { // flower troughs
-        if (k % 3) return;
-        B.lathe(K.post, [[11, 0], [9, 3], [15, 15], [17, 18], [14, 19]], 0, 0, 0, { seg: 12 }); B.puff(band ? ['#c98fd8', '#ffe3f4'] : ['#d9a24a', '#fff0b8'], 12.5, 0, 20.5, 0, 1, 0.62, 1, { cell: 1, n: 14 });
+      if (K.style === 'marble') { // a clipped hedge with a group of flower bowls at each end, one colour to a bend
+        const e = Math.min(k, n - 1 - k), ry = -k;
+        if (e > 4) { const g = ctx.frame(i + (k + 1) * 1.25, side * (ctx.half + lat)), h = ctx.frame(i + (k - 1) * 1.25, side * (ctx.half + lat)); B.box(['#4f9a5e', '#93cf86'], Math.max(Math.hypot(g.x - f.x, g.z - f.z), Math.hypot(h.x - f.x, h.z - f.z)) + 5, 15, 11, 0, 0, 0, { ry, b: 3.5 }); return; }
+        if (e % 2) return;
+        const s = [0.82, 1.14, 0.92][e / 2];
+        B.lathe(K.post, [[11, 0], [9, 3], [15, 15], [17.4, 17], [17.4, 19], [14.6, 19.4], [13.6, 17]].map(([r, y]) => [r * s, y * s]), 0, 0, 0, { seg: 24 }); B.puff(i % 2 ? ['#d596de', '#ffe6f6'] : ['#f6b48c', '#fff0cc'], 11 * s, 0, 21.5 * s, 0, 1, 0.62, 1, { cell: 1, n: 14 });
         return;
       }
       if (K.dark) { if (k % 2) return; const ry = -k, col = Math.floor(k / 2) % 2 ? K.a : K.c; B.box(['#2b2358', '#4b3f92'], 31, 5, 18, 0, 0, 0, { ry }); B.box(['#33296a', '#5a4ca8'], 30, 17, 9, 0, 4, 0, { ry }); B.box(col, 30.5, 2.4, 10, 0, 13, 0, { ry, glow: true, b: 0 }); return; }
@@ -393,7 +396,8 @@ function itemMarkers(F) {
   const lantern = (b, y, z, s) => { b.box(K.dark ? ['#2a2156', '#4b3f92'] : [K.shadeC, K.c], 17 * s, 17 * s, 17 * s, 0, y, z, { b: 3 }); for (const f of [-1, 1]) F.pic('ask', 13.5 * s, 13.5 * s, f * 8.7 * s, y + 8.5 * s, z, (f * Math.PI) / 2); b.box(K.dark ? K.c : K.gold, 10 * s, 2.6 * s, 10 * s, 0, y + 17 * s, z, { glow: K.dark }); };
   ctx.track.itemBoxes.filter((_, k) => k % 3 === 1).forEach((b, n) => {
     const i = ctx.near(b.x, b.y).i; if (seen.has(i)) return; seen.add(i);
-    if (n % 2 === 0 && !ctx.inZone(i, 'glide', 12)) F.road(i, 0, () => {
+    // no lanterns over the road where they would cover the sign of the next swim or glide
+    if (n % 2 === 0 && !ctx.inZone(i, 'glide', 12) && !ctx.zones.some((z) => z.from >= i && z.from - i < 62)) F.road(i, 0, () => {
       const W = half + 66;
       for (const s of [-1, 1]) { B.cyl(K.stone, 6.5, 5.5, 5, 0, 0, s * W); B.cyl(slim, 3, 2.3, 158, 0, 4, s * W, { seg: 8 }); B.sph(K.gold, 3.4, 0, 164, s * W); }
       let p = [0, 160, -W]; for (let k = 1; k <= 10; k++) { const u = k / 10, q = [0, 160 - 8 * (1 - (2 * u - 1) ** 2), -W + 2 * W * u]; pole(S, K.ink, 0.6, p, q, { seg: 4 }); p = q; }
@@ -444,7 +448,6 @@ export function dressCourse(ctx, B, anim, look, th) {
   grandstand(F, 13, 1, 240, 3, people, { parasols: true });
   grandstand(F, N - 23, -1, 200, 3, people);
   paddock(F, N - 27, 1, people);
-  boards(F, N - 58, 3, -1, 0); boards(F, N - 58, 4, 1, 3);
   bunting(F, N - 44);
   const spot = (i, s, lat) => { const f = ctx.frame(i, s * (ctx.half + lat)); return { x: f.x, z: f.z }; };
   grp.add(balloons(F, anim, [spot(-3, -1, 78), spot(-3, 1, 78), spot(28, -1, 52), spot(26, 1, 52)]));
@@ -456,6 +459,7 @@ export function dressCourse(ctx, B, anim, look, th) {
     arrowBoards(F, i, n, t.s);
     if (soft) barrier(F, i - 3, Math.min(24, n * 5 + 4), -t.s);
   }
+  boards(F, N - 58, 3, -1, 0); boards(F, N - 58, 4, 1, 3);
   // straights: one idea each, with open verge in between
   const ideas = [(i, s) => { flagRow(F, i, 5, s); }, (i, s) => { fence(F, i, i + 24, s); }, (i, s) => { boards(F, i, 3, s, 5); bunting(F, i - 7); }, (i, s) => { fence(F, i, i + 15, s); flagRow(F, i + 20, 3, s); }, (i, s) => { boards(F, i, 4, s, 2); }];
   let last = -200, k = 0;

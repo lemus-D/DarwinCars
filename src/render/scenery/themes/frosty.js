@@ -175,9 +175,10 @@ function paintPeaks(c, w, h) {
   }
   c.putImageData(im, 0, 0);
 }
+let _peaks;
 /** The mountains as painted meshes, one for each part of the land they stand in. list: [x, z, radius, height, kind, turn] */
 function mountains(ctx, scene, list) {
-  const map = tex(1024, 1024, paintPeaks), mat = paint({ map }, { grain: 0.08, rim: 0.4 }), S = 22, K = 9, parts = new Map();
+  const map = (_peaks ||= tex(1024, 1024, paintPeaks)), mat = paint({ map }, { grain: 0.08, rim: 0.4 }), S = 22, K = 9, parts = new Map();
   map.wrapS = THREE.RepeatWrapping;
   for (const [x, z, R, H, kind, turn = 0] of list) {
     const n = kind % 4, key = `${Math.floor(x / 2400)}|${Math.floor(z / 2400)}`, q = parts.get(key) || { p: [], u: [], i: [], n: [] }; parts.set(key, q);

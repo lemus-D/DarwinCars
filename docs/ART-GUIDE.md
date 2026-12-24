@@ -40,7 +40,7 @@ The look: a hand-made toy world. Rounded, soft, warm sunlight, coloured shade, a
 ## Toolkit
 
 `Builder` (`src/render/scenery/kit.js`): `at` (local frame, sits on the terrain by itself), `sph hemi box cyl cone tor lathe blob`
-(any colour can be `[bottom, top]`), foliage `puff tuft card frond` with pictures from `foliage.js` (`LEAF.*`), `sign`.
+(any colour can be `[bottom, top]`), foliage `puff tuft card frond` with pictures from `foliage.js` (`LEAF.*`).
 `paint(params, {grain, rim})` makes a lit material with the shared shading. `waterMaterial`, `shoreMaterial` in `shade.js`.
 `look` in each `themes/<course>.js` sets sky, sun, shade colour, fog, land colours, terrain, clouds and horizon.
 `tex(w, h, draw, repeat, {text: true})` paints a texture; lettering uses `SIGN_FONT` and is redrawn once the font has loaded.

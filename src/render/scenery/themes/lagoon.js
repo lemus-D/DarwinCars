@@ -756,10 +756,7 @@ export function build(ctx, B, anim, scene, look) {
   { const f = ctx.frame(346, -(half + 640)); isle0(f.x, f.z, 250, 62, 2, { ry: -f.a, sx: 1.2, green: 0.42, power: 2.6 }, () => {
     rock(60, 84, 3, -196, -40); rock(48, 112, 5, 196, -60); rock(34, 58, 8, 232, 30, { green: 0.7 }); B.at(0, 48, 0, PI, 1.12, () => lighthouse(B)); B.at(84, 46, 24, PI + 0.3, 1, () => shed(B, '#fffaf0', CORAL, 70));
     for (const [x, z, v] of [[-86, -20, 1], [-104, 34, 4], [120, 70, 0]]) B.at(x, 40, z, v, 1, () => palm(B, v, v % 3)); crown(150, 48, -20, 24); crown(-196, 90, -40, 24); crown(196, 118, -60, 20);
-  }); ctx.mark('lighthouse', f.x, f.z);
-    const piv = new THREE.Group(); piv.position.set(f.x, 276, f.z); // two soft beams sweeping the bay
-    const beam = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    for (const s of [0, PI]) { const g = new THREE.ConeGeometry(50, 520, 14, 1, true).translate(0, -260, 0).rotateZ(PI / 2).rotateY(s), P = g.attributes.position; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: P.count }, (_, k) => { const q = max(0, 1 - abs(P.getX(k)) / 500) * 0.035; return [q, q * 0.9, q * 0.6]; }).flat(), 3)); piv.add(new THREE.Mesh(g, beam)); } scene.add(piv); anim.push((t) => { piv.rotation.y = t * 0.5; }); }
+  }); ctx.mark('lighthouse', f.x, f.z); }
   put(290, 168, () => { rowBoat(B, AQUA); B.at(66, 0, 10, 0.4, 1, () => lobsterPot(B)); }, { turn: 0.5 }); put(322, 176, () => netRack(B), { turn: 0.2 });
   grove(274, 226, 3, 4); shade(306, 212, 2, 0.95); grove(340, 230, 2, 5); grove(356, -226, 3, 5, 2); grove(374, 226, 3, 5); put(364, -170, () => { boulder(B, 1.8, 1); B.at(40, 0, 10, 1, 1, () => boulder(B, 1, 2)); dune(B, 1.3, 4); }); put(386, -176, () => blossomBush(B, 1.5));
 

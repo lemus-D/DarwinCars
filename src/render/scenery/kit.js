@@ -1,5 +1,5 @@
 // Scenery toolkit: candy palette, a merging geometry builder (one draw call per map chunk),
-// instanced "swarms" for animated repeats, track helpers and the sponsor/sign atlas.
+// instanced "swarms" for animated repeats and track helpers.
 import * as THREE from 'three';
 import { paint } from './shade.js';
 import { leafTexture, leafCell, LEAF } from './foliage.js';
@@ -168,6 +168,9 @@ function thinOut(mesh, cuts, kind, grow = () => 1) {
 
 const _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(),
   _v = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Matrix3(), _c = new THREE.Color(), _c2 = new THREE.Color(), _p = new THREE.Vector3();
+const hues = new Map();
+/** Colour from a hex, remembered: reading the text is slow and a course asks for the same few hundred thousands of times. */
+function hue(C, hex) { let q = hues.get(hex); if (!q) hues.set(hex, (q = new THREE.Color(hex))); return C.copy(q); }
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /**
@@ -212,10 +215,10 @@ export class Builder {
     let grad = false;
     if (!sign) {
       const pair = Array.isArray(color);
-      _c.set(pair ? color[0] : color);
+      hue(_c, pair ? color[0] : color);
       const dj = o.j ? (this.rnd() - 0.5) * o.j : 0;
       if (dj) _c.offsetHSL(0, 0, dj);
-      if (pair) { grad = true; _c2.set(color[1]); if (dj) _c2.offsetHSL(0, 0, dj); }
+      if (pair) { grad = true; hue(_c2, color[1]); if (dj) _c2.offsetHSL(0, 0, dj); }
     }
     const span = (g.y1 - g.y0) || 1, ao = this.ao && type === 'main';
     for (let i = 0; i < cnt; i++) {
@@ -256,11 +259,6 @@ export class Builder {
   cone(col, r, h, x = 0, y = 0, z = 0, o) { this._prim(geoCache.cone((o && o.seg) || (r * this._scale() < 4 ? 7 : this.lo ? 10 : 16)), col, x, y, z, r * ((o && o.sq) || 1), h, r, o); }
   /** torus (or arc of one) in the XY plane, radius r, tube thickness t */
   tor(col, r, t, x = 0, y = 0, z = 0, o) { this._prim(geoCache.tor(+(t / r).toFixed(3), (o && o.arc) || Math.PI * 2, (o && o.seg && Math.max(o.seg, 12)) || (this.lo ? 14 : 28)), col, x, y, z, r * ((o && o.sx) || 1), r * ((o && o.sy) || 1), r, o); }
-  /** textured quad from the sign atlas; centred at x,y,z; faces +z before rotation (o.ry etc.) */
-  sign(cell, w, h, x, y, z, o = {}) {
-    const a = this.atlas;
-    this._emit(geoCache.quad(), 'sign', null, x, y, z, w, h, 1, { ...o, u0: a.u0(cell), v0: a.v0(cell), du: a.du, dv: a.dv });
-  }
   /** Smooth organic lump: a sphere pushed in and out by noise. rough 0..0.5; seed varies it. Good for rocks, snow drifts, dunes, clouds. */
   blob(col, r, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, o = {}) {
     const key = `b${o.seed || 0}|${o.rough ?? 0.22}|${o.facet ? 1 : 0}|${this.lo ? 1 : 0}`;
@@ -302,7 +300,7 @@ export class Builder {
       const dx = Math.cos(a) * q, dz = Math.sin(a) * q, lx = x + dx * r * sx * 0.86, ly = y + yy * r * sy * 0.86, lz = z + dz * r * sz * 0.86;
       const wx = E[0] * lx + E[4] * ly + E[8] * lz + E[12], wy = E[1] * lx + E[5] * ly + E[9] * lz + E[13], wz = E[2] * lx + E[6] * ly + E[10] * lz + E[14];
       let nx = E[0] * dx + E[8] * dz, ny = (yy + 0.18) * S, nz = E[2] * dx + E[10] * dz; const L = Math.hypot(nx, ny, nz) || 1; nx /= L; ny /= L; nz /= L;
-      _c.set(lo).lerp(_c2.set(hi), ss(-0.75, 0.95, yy + (this.rnd() - 0.5) * 0.45)); _c.offsetHSL((this.rnd() - 0.5) * 0.012, 0, (this.rnd() - 0.5) * 0.035);
+      hue(_c, lo).lerp(hue(_c2, hi), ss(-0.75, 0.95, yy + (this.rnd() - 0.5) * 0.45)); _c.offsetHSL((this.rnd() - 0.5) * 0.012, 0, (this.rnd() - 0.5) * 0.035);
       const rot = this.rnd() * 6.283, h = half * (0.82 + this.rnd() * 0.36), c = Math.cos(rot) * h, s = Math.sin(rot) * h, base = b.pos.length / 3;
       for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) this._leafVert(b, wx, wy, wz, nx, ny, nz, _c, u0 + (i + 1) * 0.5 * du, v0 + (1 - (j + 1) * 0.5) * dv, i * c - j * s, i * s + j * c, sway);
       this._leafPart(b, 6); b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -314,7 +312,7 @@ export class Builder {
     const b = this.bucket('leaf', E[0] * x + E[4] * y + E[8] * z + E[12], E[2] * x + E[6] * y + E[10] * z + E[14]), base = b.pos.length / 3, sway = (o.sway ?? 1) * Math.min(2.4, h * this._scale() * 0.06);
     for (const [i, j] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) {
       const lx = x + ca * i * w / 2 - sa * lean * j * h, ly = y + j * h, lz = z + sa * i * w / 2 + ca * lean * j * h;
-      this._leafVert(b, E[0] * lx + E[4] * ly + E[8] * lz + E[12], E[1] * lx + E[5] * ly + E[9] * lz + E[13], E[2] * lx + E[6] * ly + E[10] * lz + E[14], 0, 1, 0, _c.set(j ? c1 : c0), u0 + (i + 1) * 0.5 * du, v0 + (1 - j) * dv, 0, 0, j * sway);
+      this._leafVert(b, E[0] * lx + E[4] * ly + E[8] * lz + E[12], E[1] * lx + E[5] * ly + E[9] * lz + E[13], E[2] * lx + E[6] * ly + E[10] * lz + E[14], 0, 1, 0, hue(_c, j ? c1 : c0), u0 + (i + 1) * 0.5 * du, v0 + (1 - j) * dv, 0, 0, j * sway);
     }
     this._leafPart(b, 6); b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -327,7 +325,7 @@ export class Builder {
     let d = 0, h = 0;
     for (let k = 0; k <= segs; k++) {
       const u = k / segs, a = rise - droop * u; if (k) { const am = rise - droop * (u - 0.5 / segs); d += (Math.cos(am) * L) / segs; h += (Math.sin(am) * L) / segs; }
-      for (const s of [-1, 1]) { const lx = x + ca * d - sa * s * W, ly = y + h - W * 0.22, lz = z + sa * d + ca * s * W; const nx = -Math.sin(a) * ca, nz = -Math.sin(a) * sa; this._leafVert(b, E[0] * lx + E[4] * ly + E[8] * lz + E[12], E[1] * lx + E[5] * ly + E[9] * lz + E[13], E[2] * lx + E[6] * ly + E[10] * lz + E[14], E[0] * nx + E[8] * nz, Math.max(0.35, Math.cos(a)), E[2] * nx + E[10] * nz, _c.set(c0).lerp(_c2.set(c1), u), u0 + u * du, v0 + (s + 1) * 0.5 * dv, 0, 0, u * u * 3 * sway); }
+      for (const s of [-1, 1]) { const lx = x + ca * d - sa * s * W, ly = y + h - W * 0.22, lz = z + sa * d + ca * s * W; const nx = -Math.sin(a) * ca, nz = -Math.sin(a) * sa; this._leafVert(b, E[0] * lx + E[4] * ly + E[8] * lz + E[12], E[1] * lx + E[5] * ly + E[9] * lz + E[13], E[2] * lx + E[6] * ly + E[10] * lz + E[14], E[0] * nx + E[8] * nz, Math.max(0.35, Math.cos(a)), E[2] * nx + E[10] * nz, hue(_c, c0).lerp(hue(_c2, c1), u), u0 + u * du, v0 + (s + 1) * 0.5 * dv, 0, 0, u * u * 3 * sway); }
     }
     this._leafPart(b, segs * 6);
     for (let k = 0; k < segs; k++) { const A = base + k * 2; b.idx.push(A, A + 1, A + 2, A + 1, A + 3, A + 2); }
@@ -402,7 +400,7 @@ export function swarm(geom, items, motion, { material = mainMat(), rooted = fals
   const parts = [...cells.values()].map((list) => {
     const mesh = new THREE.InstancedMesh(geom, material, list.length);
     mesh.boundingSphere = new THREE.Sphere();
-    list.forEach((it, i) => mesh.setColorAt(i, _c.set(it.color || '#ffffff'))); // always, so tinted and plain swarms share a shader
+    list.forEach((it, i) => mesh.setColorAt(i, hue(_c, it.color || '#ffffff'))); // always, so tinted and plain swarms share a shader
     const part = { mesh, list, seen: 1, big: 1 };
     if (geom.userData.cuts) thinOut(mesh, geom.userData.cuts, 'size', () => part.big);
     if (rooted) { const thin = mesh.onBeforeRender; mesh.onBeforeRender = (...a) => { part.seen = 2; thin(...a); }; }
@@ -436,7 +434,7 @@ export function makeCtx(track, seed = 1) {
   const zones = track.zones || [];
   const CELL = 180, grid = new Map();
   for (let i = 0; i < N; i++) {
-    const k = Math.floor(pts[i][0] / CELL) + ',' + Math.floor(pts[i][1] / CELL);
+    const k = Math.floor(pts[i][0] / CELL) * 65536 + Math.floor(pts[i][1] / CELL);
     let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(i);
   }
   const wrap = (i) => ((Math.round(i) % N) + N) % N;
@@ -455,7 +453,7 @@ export function makeCtx(track, seed = 1) {
       let best = -1, bd = Infinity;
       for (let r = 1; r <= 4 && best < 0; r++) {
         for (let gx = cx - r; gx <= cx + r; gx++) for (let gz = cz - r; gz <= cz + r; gz++) {
-          const a = grid.get(gx + ',' + gz); if (!a) continue;
+          const a = grid.get(gx * 65536 + gz); if (!a) continue;
           for (const i of a) { const d = (pts[i][0] - x) ** 2 + (pts[i][1] - z) ** 2; if (d < bd) { bd = d; best = i; } }
         }
       }
@@ -489,77 +487,4 @@ export function makeCtx(track, seed = 1) {
     },
   };
   return ctx;
-}
-
-// ------------------------------------------------------------ sponsor / sign atlas (made-up brands)
-export const BRANDS = [
-  'GUMDROP GAS', 'PIP’S PICKLES', 'NIMBUS NOODLES', 'ZOOMIES CEREAL', 'SQUEAKY TYRES', 'BUBBLY BATH CO.',
-  'MOO JUICE', 'TURBO TOAST', 'MOCHI MOTORS', 'CLOUD NINE CONES',
-  'ITEM BOXES AHEAD!', 'MIND THE GAP!', '', '', 'SPLASH ZONE!', 'GLIDE ZONE!',
-];
-export function makeAtlas() {
-  const cols = 2, rows = 8, cw = 512, ch = 128;
-  const t = tex(cw * cols, ch * rows, (ctx) => {
-    const fills = [PAL.gum, PAL.mint, PAL.lilac, PAL.lemon, PAL.sky, PAL.peach];
-    const font = SIGN_FONT;
-    BRANDS.forEach((name, i) => {
-      const x = (i % cols) * cw, y = Math.floor(i / cols) * ch;
-      ctx.save(); ctx.translate(x, y);
-      if (i === 12 || i === 13) {
-        // chevron boards: pink with cream arrows (13 mirrors 12)
-        ctx.fillStyle = PAL.plum; ctx.fillRect(0, 0, cw, ch);
-        ctx.fillStyle = PAL.gum; ctx.fillRect(8, 8, cw - 16, ch - 16);
-        ctx.fillStyle = PAL.cream;
-        for (let k = 0; k < 5; k++) {
-          const cx = 70 + k * 92, dir = i === 12 ? 1 : -1;
-          ctx.beginPath();
-          ctx.moveTo(cx - 24 * dir, 22); ctx.lineTo(cx + 12 * dir, ch / 2); ctx.lineTo(cx - 24 * dir, ch - 22);
-          ctx.lineTo(cx - 44 * dir, ch - 22); ctx.lineTo(cx - 8 * dir, ch / 2); ctx.lineTo(cx - 44 * dir, 22);
-          ctx.closePath(); ctx.fill();
-        }
-      } else {
-        const bg = i >= 14 ? (i === 14 ? PAL.sky : PAL.lemon) : i >= 10 ? PAL.lilac : fills[i % fills.length];
-        ctx.fillStyle = PAL.plum; rr(ctx, 0, 0, cw, ch, 26); ctx.fill();
-        ctx.fillStyle = bg; rr(ctx, 7, 7, cw - 14, ch - 14, 20); ctx.fill();
-        // bunting stripes + doodle
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
-        for (let k = 0; k < 8; k++) ctx.fillRect(k * 70 - 20, 7, 28, ch - 14);
-        ctx.save(); ctx.beginPath(); rr(ctx, 7, 7, cw - 14, ch - 14, 20); ctx.clip();
-        ctx.fillStyle = bg; ctx.globalAlpha = 0.0; ctx.restore();
-        if (i < 10) doodle(ctx, 62, ch / 2, i);
-        ctx.font = `700 ${i < 10 ? 54 : 60}px ${font}`;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        let sz = i < 10 ? 54 : 60; const maxW = i < 10 ? 340 : 440;
-        while (ctx.measureText(name).width > maxW) { sz -= 2; ctx.font = `700 ${sz}px ${font}`; }
-        const tx = i < 10 ? 292 : cw / 2;
-        ctx.lineJoin = 'round'; ctx.lineWidth = 9; ctx.strokeStyle = PAL.cream; ctx.strokeText(name, tx, ch / 2 + 4);
-        ctx.fillStyle = PAL.plum; ctx.fillText(name, tx, ch / 2 + 4);
-      }
-      ctx.restore();
-    });
-  }, false, { text: true });
-  t.anisotropy = 8;
-  const material = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
-  return {
-    texture: t, material, du: 1 / cols, dv: 1 / rows,
-    u0: (i) => (i % cols) / cols,
-    v0: (i) => 1 - (Math.floor(i / cols) + 1) / rows,
-  };
-}
-function rr(ctx, x, y, w, h, r) {
-  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-}
-function doodle(ctx, x, y, i) {
-  ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = PAL.cream; ctx.strokeStyle = PAL.plum; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.arc(0, 0, 34, 0, 7); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = [PAL.gumD, PAL.mintD, PAL.lilacD, PAL.lemonD, PAL.skyD][i % 5];
-  ctx.beginPath();
-  const k = i % 3;
-  if (k === 0) { for (let s = 0; s < 10; s++) { const a = (s / 10) * 6.283 - 1.57, r = s % 2 ? 11 : 24; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } }
-  else if (k === 1) { ctx.moveTo(0, -22); ctx.bezierCurveTo(26, 4, 12, 24, 0, 24); ctx.bezierCurveTo(-12, 24, -26, 4, 0, -22); }
-  else { ctx.arc(0, 0, 20, 0, 7); ctx.moveTo(8, 0); ctx.arc(0, 0, 8, 0, 7, true); }
-  ctx.closePath(); ctx.fill();
-  ctx.restore();
 }

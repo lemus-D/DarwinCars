@@ -1,7 +1,7 @@
 // The 3D race view: renderer, chase camera behind your kart, kart models, items, effects.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
-import { buildKart, poseKart, setDetail, prepareFar, KART_NIGHT } from './models.js';
+import { buildKart, poseKart, setDetail, prepareFar, clearFar, KART_NIGHT } from './models.js';
 import { canvasTexture, mixHex } from './toon.js';
 import { ENV } from './scenery/shade.js';
 import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShocks } from './hazards.js';
@@ -29,7 +29,9 @@ export class RaceView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.maxRatio);
-    this.pace = { t: 0, n: 0, before: 0, locked: false };
+    // three.js comes back from a lost graphics context with an empty shadow map
+    canvas.addEventListener('webglcontextrestored', () => { this.renderer.shadowMap.needsUpdate = true; });
+    this.pace = { t: 0, n: 0, before: 0, locked: false, wait: 0, slow: 0, noShadows: false };
     this.fxAcc = 0; this.fx = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(68, 1, 2, 9000);
@@ -52,7 +54,7 @@ export class RaceView {
     this.build(track);
     const extras = new THREE.Group();
     for (const make of Object.values(HAZARD)) extras.add(make());
-    for (const k of this.waiting) prepareFar(this.kartModel(k));
+    for (const k of this.waiting) prepareFar(this.kartModel(k), this.world.ctx.water.length > 0);
     this.scene.add(extras);
     await wait(0);
     if (replaced()) return;
@@ -84,6 +86,8 @@ export class RaceView {
 
   build(track) {
     this.world = buildWorld(track, this.renderer);
+    if (this.pace.noShadows) this.world.sunShadows(false);
+    Object.assign(this.pace, { t: 0, n: 0, wait: 4, slow: 0 }); // the first seconds of a race are no measure
     this.scene = this.world.scene;
     this.hazardGroup = new THREE.Group();
     this.scene.add(this.hazardGroup);
@@ -100,7 +104,17 @@ export class RaceView {
   }
 
   dispose() {
-    // models share geometry between races, so just drop references and let GC clean up
+    // Hand the course back to the graphics card: three.js holds on to buffers until told otherwise. Things shared between races are simply uploaded again
+    // the next time they are drawn. Materials stay, so their shaders need no second compile.
+    const seen = new Set(), drop = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose(); } };
+    this.scene?.traverse((o) => {
+      if (o.geometry) drop(o.geometry);
+      if (o.isInstancedMesh) drop(o);
+      for (const m of [o.material].flat()) if (m) for (const t of [m.map, m.emissiveMap, ...Object.values(m.uniforms || {}).map((u) => u?.value)]) if (t?.isTexture) drop(t);
+    });
+    this.world?.dispose();
+    this.world = null;
+    clearFar();
     this.karts.clear();
     this.hazMeshes?.clear();
     this.dying = [];
@@ -114,6 +128,7 @@ export class RaceView {
   keepPace(dt) {
     const p = this.pace;
     if (p.locked || !this.ready || dt > 0.25) return; // a pause or tab switch isn't a slow frame
+    if (p.wait > 0) { p.wait -= dt; return; }
     p.t += dt; p.n++;
     if (p.t < 2) return;
     const avg = p.t / p.n, ratio = this.renderer.getPixelRatio();
@@ -124,8 +139,17 @@ export class RaceView {
       return;
     }
     p.before = 0;
-    if (avg < 0.021) return;
-    if (ratio <= 1) { this.world?.lowPower(); return; } // nothing left to shrink: drop the shadows
+    if (p.trial) { // racing without shadows was no faster either: bring them back for good
+      if (avg > p.trial * 0.93) { p.noShadows = false; p.locked = true; this.world.sunShadows(true); }
+      p.trial = 0;
+      return;
+    }
+    if (avg < 0.021) { p.slow = 0; return; }
+    if (ratio <= 1) { // nothing left to shrink: drop the shadows, unless it was only a hiccup
+      if (p.noShadows || ++p.slow < 2) return;
+      p.noShadows = true; p.trial = avg; this.world.sunShadows(false);
+      return;
+    }
     p.before = avg; p.prevRatio = ratio;
     this.renderer.setPixelRatio(Math.max(1, ratio * 0.8));
   }
@@ -167,6 +191,7 @@ export class RaceView {
       // launch ramps raise the road surface; airborne karts already carry their height in z
       const ground = k.mode === 'air' ? 0 : (this.world?.heightAt?.(k.x, k.y) || 0);
       k.z = (k.z || 0) + ground;
+      k.ground = ground;
       m.position.set(k.x, k.z, k.y);
       m.rotation.y = -k.angle;
       // steering pose is inferred from turn rate for remote karts
@@ -362,7 +387,7 @@ export class RaceView {
         if (kind === 'oil') this.splat(x, y);
       }
       const u = m.userData, h = z || 0;
-      if (kind === 'oil') m.position.set(x, 0.9, y);
+      if (kind === 'oil') m.position.set(x, 0.9 + (this.world.heightAt(x, y) || 0), y);
       else if (kind === 'bee') {
         // face the way it is flying
         if (u.px !== undefined && Math.hypot(x - u.px, y - u.py) > 0.2) {

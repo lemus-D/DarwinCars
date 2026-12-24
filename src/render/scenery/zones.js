@@ -62,8 +62,8 @@ export function waterZone(ctx, look, B, anim, shared) {
   for (const z of ctx.water) {
     for (let i = z.from + 3; i < z.to - 1; i += 11) for (const s of [-1, 1]) { const f = ctx.frame(i, s * (half + 11)); items.push({ x: f.x, y: 1, z: f.z, ph: rnd() * 6, ry: rnd() * 6 }); }
     for (let i = z.from + 12; i < z.to - 6; i += 26) { // ducks come in little families
-      const lat = (rnd() < 0.5 ? -1 : 1) * (half - 52), ry = -ctx.frame(i, 0).a + 0.5;
-      [[0, 0, 1.15], [-3, 9, 0.62], [-4.6, -8, 0.62]].slice(0, rnd() < 0.55 ? 3 : 1).forEach(([di, dl, s]) => { const f = ctx.frame(i, lat), q = ctx.frame(i + 1, lat), ux = (q.x - f.x) / 14, uz = (q.z - f.z) / 14; ducks.push({ x: f.x + ux * di * 7 - uz * dl, y: 1, z: f.z + uz * di * 7 + ux * dl, ph: rnd() * 6, ry, s }); });
+      const lat = (rnd() < 0.5 ? -1 : 1) * (half - 52);
+      [[0, 0, 1.15], [-6, 5, 0.62], [-9.4, -4, 0.62], [-12.6, 3, 0.58]].slice(0, rnd() < 0.55 ? 4 : 1).forEach(([di, dl, s]) => { const f = ctx.frame(i, lat), q = ctx.frame(i + 1, lat), ux = (q.x - f.x) / 14, uz = (q.z - f.z) / 14; ducks.push({ x: f.x + ux * di * 7 - uz * dl, y: 1, z: f.z + uz * di * 7 + ux * dl, ph: rnd() * 6, ry: 0.25 - f.a, s, color: s > 1 ? '#fff6dc' : '#ffffff' }); });
     }
     // a wooden slipway where the road runs into the river, and another where it climbs out
     for (const [idx, d] of [[z.from, -1], [z.to, 1]]) F.road(idx, 0, () => {
@@ -97,9 +97,12 @@ export function waterZone(ctx, look, B, anim, shared) {
     b.lathe(K.pale, [[4.4, 8.6], [3.2, 13]], 0, 0, 0, { seg: 8 }); b.lathe(K.a, [[3.2, 13], [2.6, 17.5]], 0, 0, 0, { seg: 8 }); b.lathe(K.pale, [[2.6, 17.5], [2.1, 22]], 0, 0, 0, { seg: 8 }); b.sph([K.gold, '#fff2b8'], 3.7, 0, 25, 0);
   });
   const duck = proto((b) => {
-    const Y = ['#f2b430', '#ffe06a'];
-    b.lathe(Y, [[4, 0], [9, 2.4], [10, 6], [7.6, 10], [3, 12]], 0, 0, 0, { seg: 12, sx: 1.25 }); b.cone(Y, 3.6, 9, -9, 7, 0, { rz: 0.9, seg: 6 }); b.sph(Y, 6.4, 6.4, 16.6, 0, 1, 1, 0.98);
-    for (const s of [-1, 1]) { b.sph(Y, 5.2, -2, 7.6, s * 8.6, 1.35, 0.75, 0.5, { ry: s * 0.2 }); b.sph('#33243f', 1.15, 11, 18, s * 3.4, 0.7, 1.2, 1); }
+    const Y = ['#ffc94a', '#fff09c'], W = ['#ffbe3a', '#ffe27a'];
+    b.lathe(Y, [[4, 0], [9, 2.4], [10, 6], [7.6, 10], [3.4, 12], [0, 12.6]], 0, 0, 0, { seg: 14, sx: 1.3 }); b.sph(['#ffdf80', '#fff3bd'], 6.4, 7, 6.4, 0, 0.95, 0.95, 1);
+    b.cyl(Y, 5.6, 4.6, 7, 5.6, 8.4, 0, { seg: 12 }); b.sph(Y, 6.4, 6.6, 17, 0, 1, 1, 0.98); // neck and head
+    b.cone(Y, 5, 12, -8, 7, 0, { rz: 0.8, seg: 14 }); // upturned tail
+    b.lathe('#ffffff', [[11.6, -0.5], [12.8, 0.5], [14.2, -0.5]], 0, 0, 0, { seg: 20, sx: 1.3 }); // ripple
+    for (const s of [-1, 1]) { b.sph(W, 5.4, -2.6, 8.4, s * 8.4, 1.45, 0.72, 0.5, { ry: s * 0.2, rz: -0.22 }); b.sph('#33243f', 1.15, 11, 18, s * 3.4, 0.7, 1.2, 1); }
     b.sph(['#e2752c', '#ff9d3c'], 2.9, 13, 15, 0, 1.3, 0.5, 1.15);
   });
   const bob = (h, tilt) => (it, t, o) => { o.y = 0.6 + Math.sin(t * 1.9 + it.ph) * h; o.rz = Math.sin(t * 1.6 + it.ph) * tilt; o.rx = Math.cos(t * 1.3 + it.ph) * tilt; };

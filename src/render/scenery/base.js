@@ -44,12 +44,14 @@ export const groundDef = (g) => (g.def ||= { a: g.a, b: g.b, c: g.c, k: g.k, til
 
 /** Trodden strip where the grass meets the kerb: opaque at u = 0, breaking up into the ground at u = 1. */
 export function vergeTexture(col, seed = 5) {
-  return tex(256, 512, (c, w, h) => {
+  const t = tex(256, 512, (c, w, h) => {
     const r = mulberry(seed), n = parseInt(col.slice(1), 16), C = (a) => `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
     const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, C(0.95)); g.addColorStop(0.16, C(0.72)); g.addColorStop(0.55, C(0.18)); g.addColorStop(1, C(0));
     c.fillStyle = g; c.fillRect(0, 0, w, h);
     for (let i = 0; i < 230; i++) { const u = Math.pow(r(), 1.8), x = u * w * 0.8, y = r() * h, q = (5 + r() * 15) * (1 - u * 0.6); c.fillStyle = C(0.35 + r() * 0.35); for (const dy of [-h, 0, h]) { c.beginPath(); c.ellipse(x, y + dy, q * 0.8, q * 1.5, 0, 0, 7); c.fill(); } }
   }, true);
+  t.wrapS = THREE.ClampToEdgeWrapping; // or the solid inner edge shows as a line along the outer one
+  return t;
 }
 
 /**
@@ -104,6 +106,24 @@ export function curbTexture(th) {
  * profile: [{l: lateral offset, y, u, c, w}] ordered so (next - this) x forward points up for the top surface.
  * w(j) may add a sideways wander at sample j; lift(j) scales every height at sample j.
  */
+/** Inside a tight bend an edge line runs backwards and loops over itself: gathers each loop [x, z, tangent angle] into the point where it crosses, for a clean corner. */
+function unfold(L) {
+  const n = L.length, D = (j) => (L[j + 1][0] - L[j][0]) * Math.cos(L[j][2]) + (L[j + 1][1] - L[j][1]) * Math.sin(L[j][2]);
+  const cross = (p, q, r, s) => {
+    const ax = q[0] - p[0], az = q[1] - p[1], bx = s[0] - r[0], bz = s[1] - r[1], d = ax * bz - az * bx; if (Math.abs(d) < 1e-6) return null;
+    const t = ((r[0] - p[0]) * bz - (r[1] - p[1]) * bx) / d, u = ((r[0] - p[0]) * az - (r[1] - p[1]) * ax) / d;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p[0] + ax * t, p[1] + az * t] : null;
+  };
+  for (let s = 0; s < n - 1; s++) {
+    if (D(s) >= 0) continue;
+    let e = s; while (e < n - 2 && D(e + 1) < 0) e++;
+    let hit = null;
+    for (let w = 2; w < 160 && !hit; w++) for (let i = Math.max(0, s - w); i < s && !hit; i++) { const k = e + w - (s - i); if (k > e && k < n - 1) { const x = cross(L[i], L[i + 1], L[k], L[k + 1]); if (x) hit = [i + 1, k, x]; } }
+    if (hit) for (let j = hit[0]; j <= hit[1]; j++) { L[j][0] = hit[2][0]; L[j][1] = hit[2][1]; }
+    s = hit ? hit[1] : e;
+  }
+  return L;
+}
 export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false, lift = null } = {}) {
   const pos = [], uv = [], col = [], idx = [];
   const C = new THREE.Color();
@@ -112,11 +132,11 @@ export function ribbonGeo(ctx, ranges, prof, { vLen = 64, colors = false, lift =
   for (const [a, b] of ranges) {
     if (b <= a) continue;
     const base = pos.length / 3;
+    const lines = prof.map((p) => { const L = []; for (let j = a; j <= b; j++) { const f = ctx.frame(j, p.w ? p.l + p.w(j) : p.l); L.push([f.x, f.z, f.a]); } return unfold(L); });
     for (let j = a; j <= b; j++) {
-      const f = ctx.frame(j, 0), sn = Math.sin(f.a), cs = Math.cos(f.a);
       for (let k = 0; k < K; k++) {
-        const p = prof[k], l = p.w ? p.l + p.w(j) : p.l;
-        pos.push(f.x - sn * l, lift ? p.y * lift(j) : p.y, f.z + cs * l);
+        const p = prof[k], q = lines[k][j - a];
+        pos.push(q[0], lift ? p.y * lift(j) : p.y, q[1]);
         uv.push(p.u ?? k / (K - 1), (j * sp) / vLen);
         if (colors) { C.set(p.c || '#ffffff'); col.push(C.r, C.g, C.b); }
       }

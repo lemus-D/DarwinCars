@@ -6,10 +6,12 @@ import { noiseTexture, paint } from './shade.js';
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Smooth tileable noise 0..1 sampled on the CPU (same picture the shaders use). */
+let _n;
 export function noiseAt(u, v) {
-  const im = noiseTexture().image, S = im.width, d = im.data, w = (a) => ((a % S) + S) % S;
-  const x = u * S, y = v * S, x0 = Math.floor(x), y0 = Math.floor(y), a = x - x0, b = y - y0, g = (i, j) => d[(w(y0 + j) * S + w(x0 + i)) * 4];
-  return (g(0, 0) * (1 - a) * (1 - b) + g(1, 0) * a * (1 - b) + g(0, 1) * (1 - a) * b + g(1, 1) * a * b) / 255;
+  if (!_n) { const d = noiseTexture().image.data; _n = new Float32Array(65536); for (let i = 0; i < 65536; i++) _n[i] = d[i * 4] / 255; } // 256 x 256
+  const x = u * 256, y = v * 256, x0 = Math.floor(x), y0 = Math.floor(y), a = x - x0, b = y - y0;
+  const i = x0 & 255, k = (x0 + 1) & 255, j = (y0 & 255) << 8, l = ((y0 + 1) & 255) << 8;
+  return (_n[j + i] * (1 - a) + _n[j + k] * a) * (1 - b) + (_n[l + i] * (1 - a) + _n[l + k] * a) * b;
 }
 
 const MARGIN = 2700, CELL = 100;
