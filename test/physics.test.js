@@ -52,8 +52,8 @@ test('stats differ by racer weight and kart, and no combo is strictly best', () 
 test('heavy karts push light karts harder in a bump', () => {
   const a = makeKart({ id: 'a', character: 'ribbit', kart: 'zipper', x: 0, y: 0, angle: 0 });
   const b = makeKart({ id: 'b', character: 'rumble', kart: 'tubby', x: 30, y: 0, angle: 0 });
-  a.speed = b.speed = 300;
-  assert.ok(collide(a, b));
+  a.speed = b.speed = 300; a.vx = 400; b.vx = 300;
+  assert.equal(collide(a, b), 'hit');
   assert.ok(Math.abs(a.x) > Math.abs(b.x - 30) * 2, 'the light kart is shoved further');
   assert.ok(a.speed < b.speed, 'and loses more speed');
 });
@@ -318,4 +318,37 @@ test('side boost pads sit on the inside of their bend, and only boost karts that
     });
   }
   assert.ok(side >= 6);
+});
+
+// ---------------------------------------------------------------- kart against kart
+const pair = (a, b) => [
+  makeKart({ id: 'a', character: 'hoot', kart: 'buggy', x: 0, y: 0, angle: 0, ...a }),
+  makeKart({ id: 'b', character: 'hoot', kart: 'buggy', x: 0, y: 0, angle: 0, ...b }),
+].map((k, i) => Object.assign(k, [a, b][i]));
+
+test('running into the back of a kart pushes it on and holds you up, as one bump', () => {
+  const [a, b] = pair({ x: 0, y: 1, speed: 360, vx: 360 }, { x: 46, y: 0, speed: 260, vx: 260 });
+  assert.equal(collide(a, b), 'hit');
+  assert.ok(b.speed > 280 && a.speed < 340, `${a.speed} ${b.speed}`);
+  assert.ok(b.vx >= a.vx, 'no longer driving into each other');
+  assert.notEqual(collide(a, b), 'hit', 'still touching is not another bump');
+});
+
+test('karts bump by their outline: longer than they are wide', () => {
+  assert.ok(collide(...pair({ x: 0 }, { x: 46 })), 'nose to tail');
+  assert.equal(collide(...pair({ y: 0 }, { y: 38 })), false, 'side by side with a gap');
+  assert.ok(collide(...pair({ y: 0 }, { y: 34 })), 'side by side, wheels touching');
+});
+
+test('karts on top of each other slide apart without popping', () => {
+  for (const at of [{ x: 0, y: 0 }, { x: 3, y: 1 }]) {
+    const [a, b] = pair({}, at);
+    let n = 0;
+    for (; n < 60; n++) {
+      const x = a.x, y = a.y;
+      if (!collide(a, b)) break;
+      assert.ok(Math.hypot(a.x - x, a.y - y) <= 4, 'moves a little at a time');
+    }
+    assert.ok(n < 20, `apart after ${n} ticks`);
+  }
 });

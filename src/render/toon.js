@@ -116,6 +116,25 @@ export function paintMaterial(skin) {
   return m;
 }
 
+// Fading a kart in or out: it dissolves in a fine pattern of pixels. Real transparency would show the seat and engine through the body.
+const DISSOLVE = 'uniform float uFade;\nvoid main() {\n  if ( fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) >= uFade ) discard;';
+/** A copy of a material that dissolves with fade.value: 0 gone .. 1 solid. Copies share one shader per kind of material. */
+export function fadingCopy(src, fade) {
+  const m = src.clone();
+  if (src.isShaderMaterial) {
+    m.uniforms = { ...src.uniforms, uFade: fade }; // still the same shared time, sun and fog
+    m.fragmentShader = src.fragmentShader.replace('void main() {', DISSOLVE);
+    return m;
+  }
+  m.onBeforeCompile = (sh, renderer) => {
+    src.onBeforeCompile(sh, renderer);
+    sh.uniforms.uFade = fade;
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', DISSOLVE);
+  };
+  m.customProgramCacheKey = () => src.customProgramCacheKey() + ':fade';
+  return m;
+}
+
 // ------------------------------------------------------------------ geometry baking
 // Many small smooth shapes are transformed, coloured and merged into one lit geometry plus one outline geometry.
 // Channels: lit, unlit (face details), paint (skin texture seen from above), trim and base (the skin's two plain colours).

@@ -16,7 +16,6 @@ export const TUNE = {
   turnRate: 2.7,
   offroadMax: 175, // grass slows you, but not to a crawl
   boostMul: 1.55,
-  kartRadius: 20,
   // steering gets gentler as you go fast (1 -> 1 - highSpeedCut between 180*class u/s and 95% of top speed)
   highSpeedCut: 0.3,
   // drifting
@@ -57,8 +56,16 @@ export const TUNE = {
   rushBoost: 0.15, // Sugar Rush keeps a little boost topped up the whole time
   offroadBoostShare: 0.85, // on grass a boost gets this share of the way from the grass cap to boost speed (a bit slower than on the road)
   spinDecay: 0.35, // share of speed kept per second while spinning out
-  bumpKick: 220, // sideways shove (u/s) split between two karts by weight
-  bumpLoss: 0.16, // speed lost in a bump, split by weight
+  // bumps: a kart is a rounded outline, 2 * (kartHalf + kartRadius) long and 2 * kartRadius wide
+  kartRadius: 18,
+  kartHalf: 6,
+  bumpMin: 60, // closing speed (u/s) from which a touch counts as a bump; below it karts just rub along
+  bumpShove: 130, // sideways shove (u/s) of any bump, split between the two karts by weight
+  bumpBounce: 0.6, // ...plus the closing speed itself and this share of it
+  bumpMax: 420,
+  bumpPass: 0.15, // the same along the nose, where a bump passes speed from the kart behind to the one in front
+  bumpLoss: 0.05, // speed lost in a bump, split by weight
+  bumpUnstick: 4, // karts deep inside each other (landing on someone) slide apart this many units a tick instead of popping
 };
 
 // ---------------------------------------------------------------- stats
@@ -189,6 +196,8 @@ function placeAt(k, track, idx) {
 
 /** Height of a hop (or spring jump) that has `left` seconds to go out of `total`. */
 const arc = (left, total, h) => (left > 0 ? h * Math.sin(Math.PI * (1 - left / total)) : 0);
+/** Height of a kart on the road that is hopping or springing. */
+export const jumpHeight = (k) => Math.max(arc(k.hop, TUNE.hopTime, TUNE.hopHeight), arc(k.spring, TUNE.springTime, TUNE.springHeight));
 
 // input: { steer: -1..1, gas: bool, brake: bool, drift: bool }
 // returns an event name ('glide' | 'splash' | 'respawn') when something just happened, else null
@@ -242,7 +251,7 @@ export function stepKart(k, input, dt, track) {
       k.spring = Math.max(0, k.spring - dt);
       if (k.spring <= 0) { k.boost = Math.max(k.boost, 0.7); if (!ev) ev = 'spring-land'; }
     }
-    k.z = Math.max(arc(k.hop, TUNE.hopTime, TUNE.hopHeight), arc(k.spring, TUNE.springTime, TUNE.springHeight));
+    k.z = jumpHeight(k);
   } else if (fresh && k.trickDone <= 0 && k.spin <= 0) {
     // a trick in the air: a quick flip now, a boost when you land
     k.trick = 0.45; k.trickDone = 1; if (!ev) ev = 'trick';
@@ -517,24 +526,51 @@ export function trackEffects(k, track) {
   return null;
 }
 
-// Push two overlapping karts apart (host only). Heavier karts move less and shove lighter ones harder:
-// each kart's share of the shove goes with the other's mass squared, so a heavy kart really knocks a light one aside.
+/**
+ * Two karts touching: moves them apart and, when they run into each other, bumps them. Returns false (no contact),
+ * 'touch' (rubbing along) or 'hit' (a real bump). The host decides; phones run it too, to predict their own kart.
+ * Heavier karts move less and shove lighter ones harder: each kart's share of the shove goes with the other's mass
+ * squared, so a heavy kart really knocks a light one aside.
+ */
 export function collide(a, b) {
   // karts at the same height bump, in the air too (a hopping or springing kart sails over)
   if ((a.mode === 'air') !== (b.mode === 'air') || Math.abs((a.z || 0) - (b.z || 0)) > 26) return false;
-  const dx = a.x - b.x, dy = a.y - b.y;
-  const dist = Math.hypot(dx, dy);
-  const min = TUNE.kartRadius * 2;
-  if (dist <= 0 || dist >= min) return false;
-  const nx = dx / dist, ny = dy / dist;
+  let dx = a.x - b.x, dy = a.y - b.y;
+  const min = TUNE.kartRadius * 2, h = TUNE.kartHalf;
+  if (dx * dx + dy * dy >= (min + h * 2) ** 2) return false;
+  // nearest points of the two karts' centre lines (each runs h forward and back from the middle)
+  const ax = Math.cos(a.angle), ay = Math.sin(a.angle), bx = Math.cos(b.angle), by = Math.sin(b.angle);
+  const k = ax * bx + ay * by, e = ax * dx + ay * dy, f = bx * dx + by * dy, den = 1 - k * k;
+  let s = den > 1e-6 ? clamp((k * f - e) / den, -h, h) : 0;
+  const t = clamp(k * s + f, -h, h);
+  s = clamp(k * t - e, -h, h);
+  const cx = dx + ax * s - bx * t, cy = dy + ay * s - by * t, gap = Math.hypot(cx, cy);
+  if (gap >= min) return false;
+  // centre lines crossing: go by the middles; exactly on top of each other: sideways
+  if (gap > 0.01) { dx = cx / gap; dy = cy / gap; } else {
+    const d = Math.hypot(dx, dy);
+    if (d > 0.01) { dx /= d; dy /= d; } else { dx = -ay; dy = ax; }
+  }
   const ma = a.stats ? a.stats.mass : 1.8, mb = b.stats ? b.stats.mass : 1.8;
   const ra = (mb * mb) / (ma * ma + mb * mb), rb = 1 - ra; // share of the shove each kart takes (a lighter => bigger ra)
-  const overlap = min - dist;
-  const pa = mb / (ma + mb), pb = 1 - pa; // separating the overlap goes by plain mass
-  a.x += nx * overlap * pa; a.y += ny * overlap * pa;
-  b.x -= nx * overlap * pb; b.y -= ny * overlap * pb;
-  a.vx += nx * TUNE.bumpKick * ra; a.vy += ny * TUNE.bumpKick * ra;
-  b.vx -= nx * TUNE.bumpKick * rb; b.vy -= ny * TUNE.bumpKick * rb;
+  const apart = Math.min(min - gap, TUNE.bumpUnstick), pa = mb / (ma + mb), pb = 1 - pa; // separating goes by plain mass
+  a.x += dx * apart * pa; a.y += dy * apart * pa;
+  b.x -= dx * apart * pb; b.y -= dy * apart * pb;
+  // only karts moving into each other push: one contact is one bump, not a new shove every tick
+  const closing = (b.vx - a.vx) * dx + (b.vy - a.vy) * dy;
+  if (closing <= 0) return 'touch';
+  const hit = closing > TUNE.bumpMin;
+  const along = hit ? closing * (1 + TUNE.bumpPass) : closing;
+  const aside = hit ? Math.min(TUNE.bumpMax, closing * (1 + TUNE.bumpBounce) + TUNE.bumpShove) : closing;
+  push(a, dx, dy, along * ra, aside * ra, ax, ay); push(b, -dx, -dy, along * rb, aside * rb, bx, by);
+  if (!hit) return 'touch';
   a.speed *= 1 - TUNE.bumpLoss * ra; b.speed *= 1 - TUNE.bumpLoss * rb;
-  return true;
+  return 'hit';
+}
+// Along the kart's nose a shove passes speed on (hit from behind you are pushed forward, the one behind is held up);
+// across it, it slides the kart sideways.
+function push(k, nx, ny, along, aside, fx, fy) {
+  const f = (nx * fx + ny * fy) * along, side = (-nx * fy + ny * fx) * aside;
+  k.vx += fx * f - fy * side; k.vy += fy * f + fx * side;
+  k.speed += f;
 }

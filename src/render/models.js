@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTERS, KARTS, SKINS, byId } from '../shared/data.js';
-import { bakedGroup, paintMaterial, INK_FAR } from './toon.js';
+import { bakedGroup, paintMaterial, fadingCopy, INK_FAR } from './toon.js';
 import { ENV } from './scenery/shade.js';
 import { SUN_DIR } from './scenery/atmosphere.js';
 import { makeDriver, poseArm, HEAD_C, SKIN0 } from './chars.js';
@@ -317,6 +317,22 @@ export function prepareFar(model, boat) {
   setDetail(model, INK_FAR);
   if (boat) { u.wt = 1; setDetail(model, INK_FAR); u.wt = wt; }
   setDetail(model, 0);
+}
+
+/** How much of a kart is there: 0 gone .. 1 solid. Only a kart that is fading uses the dissolving materials. */
+export function setFade(model, amount) {
+  const u = model.userData, on = amount < 1;
+  model.visible = amount > 0;
+  if (on) (u.fade ||= { value: 1 }).value = amount;
+  if (on === !!u.solid) return;
+  if (!on) { for (const [mesh, mat] of u.solid) mesh.material = mat; u.solid = null; return; }
+  u.solid = []; u.copies ||= new Map();
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const mat = o.material;
+    if (!u.copies.has(mat)) u.copies.set(mat, fadingCopy(mat, u.fade));
+    u.solid.push([o, mat]); o.material = u.copies.get(mat);
+  });
 }
 
 /** Animate a kart model from simulation state (wheels, steering, lean, drift, water boat, glider, shield). */

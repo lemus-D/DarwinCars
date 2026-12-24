@@ -774,7 +774,7 @@ function startRace(m) {
   if (!m.grid.some((p) => p.id === S.myId)) { toast('Race started. You’ll join the next one.'); return; }
   stopAttract();
   const track = getTrack(m.trackId);
-  view.load(track);
+  view.load(track, m.grid.map((p) => ({ ...p, isMe: p.id === S.myId })));
   const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
   S.race = { client, track, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
   applySettings(false); // sets this race's steering assist

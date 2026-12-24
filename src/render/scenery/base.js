@@ -313,7 +313,7 @@ export function itemBoxes(track) {
         if (bx.was && !active) shatter(bx);
         if (!bx.was && active) bx.pop = 0;
         bx.was = active;
-        bx.pop = Math.min(1, bx.pop + dt / 0.55);
+        bx.pop = Math.min(1, bx.pop + dt / 0.3);
         const s = active ? Math.max(0.001, elastic(bx.pop)) : 0.001;
         bx.root.visible = active;
         bx.root.scale.setScalar(s);

@@ -14,12 +14,13 @@ const COUNTDOWN = 4; // seconds
 const FINISH_GRACE = 30; // seconds left for others after the first finisher
 const MAX_QUEUE = 8; // buffered inputs per player
 const MAX_MSG = 4096; // bytes
-const BOX_RESPAWN = 3; // seconds
+const BOX_RESPAWN = 1; // seconds
 const SHIELD_TIME = 8; // seconds a bubble lasts
 const MAGNET_TIME = 2.5;
 const CLOUD_TIME = 4;
 const BEE_SPEED = 560;
 const RUSH_TIME = 6; // Sugar Rush
+const BARGE_AGAIN = 0.5; // seconds before a Sugar Rush kart can barge the same racer again
 const SPIN_TIME = 0.8; // seconds a hit spins you out
 const OIL_LIFE = 20; // seconds an oil slick stays on the road (less than a lap, so it doesn't pile up)
 const BOMB_RADIUS = 100;
@@ -334,8 +335,9 @@ export class Room {
       const list = [...R.karts.values()];
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
-        if (!collide(a, b)) continue;
-        R.events.push({ e: 'bump', a: a.id, b: b.id });
+        const touch = collide(a, b);
+        if (!touch) continue;
+        if (touch === 'hit') R.events.push({ e: 'bump', a: a.id, b: b.id });
         // a Sugar Rush kart barges whoever it touches out of the way
         if (a.rush > 0 && !(b.rush > 0)) this.barge(b, a);
         else if (b.rush > 0 && !(a.rush > 0)) this.barge(a, b);
@@ -555,7 +557,8 @@ export class Room {
 
   /** A Sugar Rush kart touched k: shove it aside and slow it down (no spin-out). A shield soaks it up. */
   barge(k, by) {
-    if (k.finished) return;
+    if (k.finished || this.race.tick < (k.bargeAt || 0)) return;
+    k.bargeAt = this.race.tick + BARGE_AGAIN / TICK; // one shove per run-in, however long the karts touch
     if (k.shield > 0) { k.shield = 0; this.race.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: 'rush' }); return; }
     const dx = k.x - by.x, dy = k.y - by.y, d = Math.hypot(dx, dy) || 1;
     k.vx += (dx / d) * 200; k.vy += (dy / d) * 200;
