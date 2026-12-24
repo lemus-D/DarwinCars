@@ -1,7 +1,7 @@
 // Racing dressing shared by every course: start gate, grandstands with a bobbing crowd, sponsor fences,
 // bunting, corner chevrons, item-box arches, balloons.
 import * as THREE from 'three';
-import { PAL, PASTELS, tex, mulberry, proto, swarm, toonMat } from './kit.js';
+import { PAL, PASTELS, SIGN_FONT, tex, mulberry, proto, swarm } from './kit.js';
 
 const TAU = Math.PI * 2;
 const SKIN = ['#ffd9c0', '#f6c3a0', '#e9a982', '#c98e6a', '#ffe6d2', '#a9714f'];
@@ -30,7 +30,7 @@ export function startGate(ctx, B, th) {
     c.fillStyle = PAL.plum; rr(c, 0, 0, w, h, 46); c.fill();
     c.fillStyle = PAL.cream; rr(c, 10, 10, w - 20, h - 20, 38); c.fill();
     c.strokeStyle = PAL.gum; c.lineWidth = 5; c.setLineDash([16, 14]); rr(c, 24, 24, w - 48, h - 48, 28); c.stroke(); c.setLineDash([]);
-    c.font = `900 italic 156px "Barlow Condensed", "Arial Narrow", system-ui, sans-serif`;
+    c.font = `700 150px ${SIGN_FONT}`;
     c.textBaseline = 'middle'; c.textAlign = 'left'; c.lineJoin = 'round';
     const word = 'DARWINCARS', cols = [PAL.gumD, PAL.mintD, PAL.lilacD, PAL.lemonD, PAL.skyD];
     let tw = 0; for (const ch of word) tw += c.measureText(ch).width + 6;
@@ -43,7 +43,7 @@ export function startGate(ctx, B, th) {
     });
     // stars either side
     for (const sx of [86, w - 86]) { c.fillStyle = PAL.lemon; c.strokeStyle = PAL.plum; c.lineWidth = 6; star(c, sx, h / 2, 34, 15); }
-  });
+  }, false, { text: true });
   const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.5, side: THREE.FrontSide });
   for (const s of [-1, 1]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), mat);
@@ -197,4 +197,35 @@ export function balloons(ctx, anim, positions) {
   const s = swarm(g, items, (it, t, o) => { o.y = it.y + Math.sin(t * 1.1 + it.ph) * 7; o.x = it.x + Math.sin(t * 0.7 + it.ph) * 5; o.rz = Math.sin(t * 0.9 + it.ph) * 0.08; });
   anim.push(s.update);
   return s.mesh;
+}
+
+/** Places all the racing furniture round a course. look.trim holds the course colours. */
+export function dressCourse(ctx, B, anim, look, th) {
+  const grp = new THREE.Group(), half = ctx.half, N = ctx.N;
+  grp.add(startGate(ctx, B, th));
+  grp.add(grandstands(ctx, B, anim));
+  const rnd = ctx.rnd;
+  // sponsor fences on straights
+  let nextFence = 30;
+  for (let i = 30; i < N - 10; i++) {
+    if (i < nextFence) continue;
+    if (Math.abs(ctx.curv(i + 8, 9)) < 0.07 && !ctx.inZone(i, null, 14) && !ctx.inZone(i + 20, null, 14)) {
+      const side = rnd() < 0.5 ? -1 : 1;
+      fenceRun(ctx, B, i, i + 21, side, { cap: look.trim.a });
+      if (rnd() < 0.55) fenceRun(ctx, B, i + 2, i + 19, -side, { cap: look.trim.a });
+      nextFence = i + 28 + Math.floor(rnd() * 20);
+    }
+  }
+  fenceRun(ctx, B, N - 40, N - 6, 1, { cap: look.trim.a }); fenceRun(ctx, B, N - 40, N - 6, -1, { cap: look.trim.a });
+  chevrons(ctx, B);
+  itemArches(ctx, B);
+  // bunting across the road
+  for (let k = 0; k < 7; k++) {
+    const i = Math.floor(((k + 0.5) / 7) * N + 12);
+    if (!ctx.inZone(i, null, 14) && Math.abs(ctx.curv(i, 8)) < 0.35 && i > 40 && i < N - 40) bunting(ctx, B, i, { h: 150, sag: 20 });
+  }
+    const bp = [];
+  for (const i of [N - 30, N - 10, 26, 44]) for (const s of [-1, 1]) { const f = ctx.frame(i, s * (half + 50 + rnd() * 20)); bp.push({ x: f.x, y: 0, z: f.z }); }
+  grp.add(balloons(ctx, anim, bp));
+  return grp;
 }

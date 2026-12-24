@@ -70,7 +70,8 @@ export class RaceView {
       return;
     }
     p.before = 0;
-    if (avg < 0.021 || ratio <= 1) return;
+    if (avg < 0.021) return;
+    if (ratio <= 1) { this.world?.lowPower(); return; } // nothing left to shrink: drop the shadows
     p.before = avg; p.prevRatio = ratio;
     this.renderer.setPixelRatio(Math.max(1, ratio * 0.8));
   }
@@ -177,6 +178,7 @@ export class RaceView {
     this.ripples.update(dt);
     this.shocks.update(dt);
     if (me) this.updateCamera(dt, me, time);
+    this.world.frame(this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 

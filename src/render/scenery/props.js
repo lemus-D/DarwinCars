@@ -1,39 +1,44 @@
 // Reusable pastel prop builders and animated swarms used by the course themes.
 import * as THREE from 'three';
-import { PAL, PASTELS, proto, swarm, mulberry } from './kit.js';
+import { PAL, PASTELS, LEAF, proto, swarm, mulberry } from './kit.js';
 
 const TAU = Math.PI * 2;
 const pick = (rnd, a) => a[Math.floor(rnd() * a.length)];
 
-export const bush = (b, cols, s = 1) => { b.sph(cols[0], 17 * s, 0, 11 * s, 0, 1.2, 0.8, 1); b.sph(cols[1], 12 * s, 14 * s, 9 * s, 6 * s); b.sph(cols[2] || cols[0], 11 * s, -13 * s, 8 * s, -4 * s); };
-export const roundTree = (b, trunk, cols, s = 1) => {
-  b.cyl(trunk, 9 * s, 6.5 * s, 46 * s, 0, 0, 0);
-  b.sph(cols[0], 44 * s, 0, 68 * s, 0, 1, 0.9, 1);
-  b.sph(cols[1], 30 * s, 24 * s, 58 * s, 8 * s); b.sph(cols[2] || cols[1], 28 * s, -22 * s, 62 * s, -6 * s);
-  b.sph(cols[3] || cols[0], 24 * s, 2 * s, 96 * s, 4 * s);
+const two = (cols) => (cols.length > 1 ? [cols[0], cols[1]] : [cols[0], cols[0]]);
+/** cols: [shade, light, ...] */
+export const bush = (b, cols, s = 1, o) => { const c = two(cols); b.puff(c, 17 * s, 0, 10 * s, 0, 1.15, 0.85, 1, o); b.puff(c, 12 * s, 15 * s, 7 * s, 6 * s, 1, 0.9, 1, o); b.puff(c, 11 * s, -14 * s, 6 * s, -4 * s, 1, 0.9, 1, o); };
+/** Leafy tree. cols: [shade, light, ...]. o: puff options, e.g. {cell: LEAF.blossom} */
+export const roundTree = (b, trunk, cols, s = 1, o) => {
+  const c = two(cols);
+  b.lathe(trunk, [[13 * s, -2], [8.5 * s, 7 * s], [6.6 * s, 26 * s], [6 * s, 46 * s], [8 * s, 58 * s]]);
+  b.puff(c, 40 * s, 0, 76 * s, 0, 1.05, 0.88, 1.05, o);
+  b.puff(c, 26 * s, 27 * s, 62 * s, 9 * s, 1, 0.85, 1, o); b.puff(c, 24 * s, -25 * s, 65 * s, -8 * s, 1, 0.85, 1, o);
+  b.puff(c, 24 * s, 3 * s, 104 * s, 3 * s, 1, 0.9, 1, o);
 };
+/** Fir tree: tiers of drooping needle boughs round a dark core. snow: colour laid on the boughs (or falsy). */
 export const pine = (b, cols, snow, s = 1) => {
-  b.cyl('#b88e72', 8 * s, 6 * s, 26 * s, 0, 0, 0);
-  const layers = [[58, 70, 22], [46, 62, 62], [34, 54, 100], [22, 46, 134]];
-  layers.forEach(([r, h, y], k) => {
-    b.cone(cols[k % cols.length], r * s, h * s, 0, y * s, 0, { seg: 9 });
-    if (snow) b.cone(snow, r * 0.72 * s, h * 0.5 * s, 0, (y + h * 0.5) * s, 0, { seg: 9 });
+  const dk = cols[0], lt = cols[1] || cols[0], n = b.lo ? 7 : 10;
+  b.cyl('#8f6a52', 7 * s, 5 * s, 30 * s, 0, 0, 0);
+  [[50, 24, 58], [42, 58, 54], [32, 92, 50], [21, 124, 46]].forEach(([r, y, h], k) => {
+    b.cone([dk, lt], r * 0.8 * s, h * s, 0, y * s, 0, { seg: 10 });
+    for (let i = 0; i < n; i++) b.frond([dk, snow || lt], r * 1.12 * s, 0, (y + h * 0.34) * s, 0, { ry: ((i + k * 0.5) / n) * TAU, rise: -0.25, droop: 0.75, wide: 0.95, cell: LEAF.frond, segs: 2, sway: 0.25 });
+    if (snow) b.cone(snow, r * 0.5 * s, h * 0.42 * s, 0, (y + h * 0.62) * s, 0, { seg: 10 });
   });
-  b.sph(PAL.lemon, 7 * s, 0, 184 * s, 0);
 };
-export const flower = (b, petal, centre, s = 1, stem = '#7fd08a') => {
-  b.cyl(stem, 1.8 * s, 1.5 * s, 22 * s, 0, 0, 0, { seg: 5 });
-  b.sph(petal, 8.5 * s, 0, 25 * s, 0, 1, 0.55, 1);
-  b.sph(centre, 4.4 * s, 0, 28 * s, 0);
+export const flower = (b, petal, centre, s = 1, stem = '#5fae5e') => {
+  b.cyl(stem, 1.3 * s, 1 * s, 21 * s, 0, 0, 0, { seg: 5 });
+  b.tuft([stem, '#8fd07a'], 0.55 * s, 0, 0, 0, { n: 2 });
+  for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU; b.sph(petal, 4.4 * s, Math.cos(a) * 4.8 * s, 22.4 * s, Math.sin(a) * 4.8 * s, 1.15, 0.42, 0.85, { ry: -a, rz: 0.22 }); }
+  b.sph(centre, 3 * s, 0, 23.6 * s, 0, 1, 0.75, 1);
 };
 export const mushroom = (b, cap, s = 1) => {
-  b.cyl(PAL.cream, 8 * s, 6.5 * s, 26 * s, 0, 0, 0);
-  b.hemi(cap, 26 * s, 0, 22 * s, 0, 1, 0.8, 1);
-  b.cyl('#e9d8ee', 26 * s, 24 * s, 3 * s, 0, 20 * s, 0, { seg: 12 });
-  for (const [x, z, r] of [[0, 0, 5.5], [12, 8, 4], [-11, 9, 4.5]]) b.sph(PAL.white, r * s, x * s, (r > 5 ? 39.5 : 36 + Math.max(0, 4 - Math.hypot(x, z) / 8)) * s, z * s, 1, 0.5, 1);
+  b.lathe(['#e8d8c4', '#fff6ea'], [[9 * s, 0], [7 * s, 8 * s], [6 * s, 20 * s], [8 * s, 27 * s]]);
+  b.lathe(cap, [[6 * s, 24 * s], [24 * s, 21 * s], [27 * s, 23 * s], [25 * s, 32 * s], [17 * s, 41 * s], [7 * s, 45.5 * s], [0, 46.5 * s]]);
+  for (const [a, d, r] of [[0.4, 9, 4.6], [2.3, 15, 3.8], [4.1, 13, 4.2], [5.4, 19, 3.1], [1.4, 20, 2.8]]) b.sph('#fffaf2', r * s, Math.cos(a) * d * s, (46 - d * d * 0.037) * s, Math.sin(a) * d * s, 1, 0.45, 1);
 };
-export const rock = (b, col, s = 1, col2) => { b.sph(col, 20 * s, 0, 8 * s, 0, 1.15, 0.7, 1); b.sph(col2 || col, 13 * s, 16 * s, 5 * s, 6 * s, 1, 0.7, 1); };
-export const haybale = (b, col, s = 1) => { b.cyl(col, 17 * s, 17 * s, 24 * s, 0, 0, -12 * s, { rx: Math.PI / 2 }); b.tor('#e8b45a', 17 * s, 1.6 * s, 0, 17 * s, -3 * s); b.tor('#e8b45a', 17 * s, 1.6 * s, 0, 17 * s, 3 * s); };
+export const rock = (b, col, s = 1, col2) => { const q = Math.floor(b.rnd() * 5); b.blob([col, col2 || col], 19 * s, 0, 6 * s, 0, 1.2, 0.75, 1, { seed: q, rough: 0.3 }); b.blob([col, col2 || col], 11 * s, 18 * s, 3 * s, 8 * s, 1.1, 0.75, 1, { seed: q + 1, rough: 0.3 }); };
+export const haybale = (b, col, s = 1) => { b.cyl(col, 17 * s, 17 * s, 24 * s, 0, 17 * s, -12 * s, { rx: Math.PI / 2 }); for (const z of [-5, 5]) b.tor('#d9a04a', 17 * s, 0.9 * s, 0, 17 * s, z * s); };
 
 /** Pastel hot-air balloons that bob and drift (instanced). */
 export function hotAirBalloons(anim, scene, spots) {

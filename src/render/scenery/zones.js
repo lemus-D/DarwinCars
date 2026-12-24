@@ -1,7 +1,8 @@
 // Zone art: rivers for water sections, ramps / gaps / landings for glide sections.
 import * as THREE from 'three';
-import { PAL, PASTELS, tex, proto, swarm, mainMat, mulberry } from './kit.js';
-import { ribbonGeo, waterTextures } from './base.js';
+import { PAL, PASTELS, tex, proto, swarm, mulberry } from './kit.js';
+import { ribbonGeo } from './base.js';
+import { paint, waterMaterial } from './shade.js';
 import { bunting } from './dressing.js';
 import { RAMP_H, glideHeight } from '../../shared/track.js';
 
@@ -16,29 +17,18 @@ export function holePoly(ctx, z, width) {
 // ------------------------------------------------------------------ water
 export function waterZone(ctx, look, B, anim, shared) {
   const grp = new THREE.Group();
+  grp.userData.passable = true; // buoys and ducks float in the driving lane on purpose
   if (!ctx.water.length) return grp;
-  const wt = shared.water || (shared.water = waterTextures(look.water));
-  const half = ctx.half, W = 2 * half + 16;
+  const half = ctx.half, R = half + 8;
   const ranges = ctx.water.map((z) => [z.from, z.to]);
-  const flow = new THREE.MeshBasicMaterial({ map: wt.base });
-  const over = new THREE.MeshBasicMaterial({ map: wt.over, transparent: true, opacity: 0.55, depthWrite: false });
-  const prof = [{ l: -(half + 8), y: 0.7, u: 0 }, { l: half + 8, y: 0.7, u: 1 }];
-  const geo = ribbonGeo(ctx, ranges, prof, { vLen: W });
-  wt.base.repeat.set(1, 1);
-  grp.add(new THREE.Mesh(geo, flow));
-  const o = new THREE.Mesh(geo, over); o.position.y = 0.5; grp.add(o);
-  // foam at both banks
-  const foam = tex(64, 8, (c, w, h) => { const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
-  const fm = new THREE.MeshBasicMaterial({ map: foam, transparent: true, depthWrite: false });
-  grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, [{ l: -(half + 8), y: 1, u: 0 }, { l: -(half - 22), y: 1, u: 1 }], { vLen: 100 }), fm));
-  grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, [{ l: half - 22, y: 1, u: 1 }, { l: half + 8, y: 1, u: 0 }], { vLen: 100 }), fm));
+  grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, [{ l: -R, y: 0.7, u: -R }, { l: R, y: 0.7, u: R }], { vLen: 1 }), waterMaterial(look.water, { space: 'uv', half: R, flow: 46 })));
   // banks: rounded dunes
   const bankProf = (s) => {
     const pts = [[8, 0.7, look.bankTop], [18, 6, look.bankTop], [38, 9, look.bankTop], [64, 7, look.bank], [96, 2.5, look.bank], [128, 0.2, look.bank]];
     const p = pts.map(([d, y, c]) => ({ l: s * (half + d), y, c }));
     return s < 0 ? p.reverse() : p;
   };
-  const bankMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: shared.grad });
+  const bankMat = paint({ vertexColors: true });
   for (const s of [-1, 1]) grp.add(new THREE.Mesh(ribbonGeo(ctx, ranges, bankProf(s), { colors: true }), bankMat));
 
   const items = [], ducks = [], rnd = mulberry(909);
@@ -76,9 +66,6 @@ export function waterZone(ctx, look, B, anim, shared) {
     const ds = swarm(duckG, ducks, (it, t, o) => { o.y = 0.7 + Math.sin(t * 1.8 + it.ph) * 1.2; o.ry = it.ry + Math.sin(t * 0.5 + it.ph) * 0.3; });
     anim.push(ds.update); grp.add(ds.mesh);
   }
-  anim.push((t) => {
-    wt.base.offset.y = -t * 0.18; wt.over.offset.set(t * 0.03, -t * 0.32);
-  });
   return grp;
 }
 
@@ -99,8 +86,8 @@ function rampTexture() {
 export function glideZone(ctx, look, B, anim, shared) {
   const grp = new THREE.Group();
   const half = ctx.half, ramps = [];
-  const rt = rampTexture(), rm = new THREE.MeshToonMaterial({ map: rt, gradientMap: shared.grad, side: THREE.DoubleSide });
-  const bm = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: shared.grad, side: THREE.DoubleSide });
+  const rt = rampTexture(), rm = paint({ map: rt, side: THREE.DoubleSide });
+  const bm = paint({ vertexColors: true, side: THREE.DoubleSide });
   const land = tex(128, 128, (c, w, h) => {
     c.fillStyle = PAL.lemon; c.fillRect(0, 0, w, h);
     for (let k = 4; k >= 0; k--) { c.fillStyle = k % 2 ? PAL.white : PAL.gum; c.beginPath(); c.arc(w / 2, h / 2, 10 + k * 11, 0, TAU); c.fill(); }
@@ -208,17 +195,11 @@ export function pit(ctx, look, z, shared, depth = 170) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx); g.computeVertexNormals();
-  grp.add(new THREE.Mesh(g, new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: shared.grad, side: THREE.DoubleSide })));
-  // floor: scrolling water
+  grp.add(new THREE.Mesh(g, paint({ vertexColors: true, side: THREE.DoubleSide })));
+  // floor: water far below
   const shape = new THREE.Shape(); poly.forEach(([x, zz], i) => (i ? shape.lineTo(x, -zz) : shape.moveTo(x, -zz))); shape.closePath();
-  const wt = shared.water || (shared.water = waterTextures(look.water));
-  const fg = new THREE.ShapeGeometry(shape);
-  const floor = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ map: wt.base }));
-  floor.rotation.x = -Math.PI / 2; floor.position.y = -depth;
-  // shape uvs are world units: use a separate texture clone with repeat
-  const tclone = wt.base.clone(); tclone.needsUpdate = true; tclone.repeat.set(1 / 260, 1 / 260);
-  floor.material.map = tclone;
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), waterMaterial(look.water));
+  floor.position.y = -depth;
   grp.add(floor);
-  grp.userData.scroll = (t) => { tclone.offset.set(t * 0.01, -t * 0.02); };
   return grp;
 }

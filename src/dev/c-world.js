@@ -1,6 +1,8 @@
 // Dev harness for the course scenery: builds a course and flies a camera along it.
 // ?id=meadow|canyon|frosty|neon|lagoon|sky   ?zones=test|none|real   ?fly=1 (live fly-through)
 import * as THREE from 'three';
+import '@fontsource/fredoka/600.css';
+import '@fontsource/fredoka/700.css';
 import { TRACKS } from '../shared/data.js';
 import { buildTrack } from '../shared/track.js';
 import { buildWorld } from '../render/world.js';
@@ -76,21 +78,48 @@ window.shot = (spec) => {
   const t = spec.t ?? 3;
   if (spec.mode === 'top') top(); else if (spec.mode === 'high') high(spec.idx, spec.up, spec.back, spec.ahead, spec.side); else chase(spec.idx);
   world.update(t, new Set());
+  world.frame(camera);
   renderer.render(world.scene, camera);
   return true;
 };
 window.info = () => ({ N: track.N, zones: track.zones, buildMs, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries });
 window.landmarks = () => world.landmarks;
-window.look = (m, dist = 500, up = 260, ang = 0.6) => { camera.fov = 55; camera.updateProjectionMatrix(); camera.position.set(m.x + Math.cos(ang) * dist, up, m.z + Math.sin(ang) * dist); camera.lookAt(m.x, up * 0.35, m.z); world.update(3, new Set()); renderer.render(world.scene, camera); };
+window.look = (m, dist = 500, up = 260, ang = 0.6) => { camera.fov = 55; camera.updateProjectionMatrix(); camera.position.set(m.x + Math.cos(ang) * dist, up, m.z + Math.sin(ang) * dist); camera.lookAt(m.x, up * 0.35, m.z); world.update(3, new Set()); world.frame(camera); renderer.render(world.scene, camera); };
+/** Triangles by kind. drawn = this frame without the shadow pass; budget for a chase view: about 450k drawn, 260 calls. */
 window.stats = () => {
-  const rows = []; let total = 0;
-  world.scene.traverse((o) => { if (o.isMesh || o.isPoints) { const g = o.geometry; const n = (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); total += n; rows.push([Math.round(n), o.type, o.material.type, g.attributes.position.count]); } });
-  rows.sort((a, b) => b[0] - a[0]);
-  return { total: Math.round(total), meshes: rows.length, top: rows.slice(0, 8) };
+  const by = {}; let total = 0;
+  world.scene.traverse((o) => { if (o.isMesh || o.isPoints) { const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1), k = o.userData.kit || (o.isInstancedMesh ? 'swarm' : o.material.type); total += n; (by[k] ||= [0, 0])[0] += Math.round(n); by[k][1]++; } });
+  renderer.info.autoReset = true; renderer.shadowMap.needsUpdate = false; renderer.render(world.scene, camera);
+  return { total: Math.round(total), drawn: renderer.info.render.triangles, calls: renderer.info.render.calls, by };
+};
+/** Free camera: pos and target in world units, e.g. cam([x, y, z], [x, y, z], fov) */
+window.cam = (pos, look, fov = 60, t = 3) => { camera.fov = fov; camera.updateProjectionMatrix(); camera.position.set(...pos); camera.lookAt(...look); world.update(t, new Set()); world.frame(camera); renderer.render(world.scene, camera); return true; };
+/** World position of lap sample idx at lateral offset lat (to aim cam at things). */
+window.spot = (idx, lat = 0) => { const f = world.ctx.frame(idx, lat); return [f.x, world.ctx.heightAt(f.x, f.z), f.z, f.a]; };
+/**
+ * Solid scenery inside the driving corridor (road width, 5..118 units up, not in glide gaps), grouped by where it is.
+ * Must be empty. Things karts are meant to touch (item boxes, ducks) carry userData.passable on themselves or a parent. Static merged meshes and first-frame instanced ones are both checked.
+ */
+window.blockers = (lo = 5, hi = 118) => {
+  const ctx = world.ctx, hits = new Map(), v = new THREE.Vector3(), m = new THREE.Matrix4(), W = ctx.half - 4;
+  world.scene.updateMatrixWorld(true);
+  world.scene.traverse((o) => {
+    if (!o.isMesh || !o.visible || o.renderOrder <= -10 || karts.includes(o)) return;
+    for (let q = o; q; q = q.parent) if (q.userData.passable) return;
+    const P = o.geometry.attributes.position, n = o.isInstancedMesh ? o.count : 1, I = o.geometry.index;
+    if (P.count > 200000) return;
+    for (let k = 0; k < n; k++) {
+      m.copy(o.matrixWorld); if (o.isInstancedMesh) { const im = new THREE.Matrix4(); o.getMatrixAt(k, im); m.multiply(im); }
+      const T = I ? I.count : P.count, q = [];
+      const test = (x, y, z) => { if (y < lo || y > hi) return; const near = ctx.near(x, z); if (near.i < 0 || near.d > W || ctx.inZone(near.i, 'glide', 11)) return; const key = `${o.userData.kit || o.type}@${Math.round(near.i / 6) * 6}`; const h = hits.get(key) || { n: 0, y: 1e9, d: 1e9 }; h.n++; h.y = Math.min(h.y, y); h.d = Math.min(h.d, near.d); hits.set(key, h); };
+      for (let i = 0; i < T; i++) { v.fromBufferAttribute(P, I ? I.getX(i) : i).applyMatrix4(m); test(v.x, v.y, v.z); q.push(v.x, v.y, v.z); if (q.length === 9) { test((q[0] + q[3] + q[6]) / 3, (q[1] + q[4] + q[7]) / 3, (q[2] + q[5] + q[8]) / 3); q.length = 0; } }
+    }
+  });
+  return [...hits].map(([k, h]) => `${k}: ${h.n} verts, lowest ${h.y.toFixed(0)}, ${h.d.toFixed(0)} from centre`);
 };
 window.__ready = true;
 document.getElementById('hud').textContent = `${id} zones=${zmode}`;
 if (q.get('fly')) {
   let idx = 0, last = performance.now();
-  (function loop(now) { const dt = (now - last) / 1000; last = now; idx += dt * 60; chase(idx); world.update(now / 1000, new Set()); renderer.render(world.scene, camera); requestAnimationFrame(loop); })(last);
+  (function loop(now) { const dt = (now - last) / 1000; last = now; idx += dt * 60; chase(idx); world.update(now / 1000, new Set()); world.frame(camera); renderer.render(world.scene, camera); requestAnimationFrame(loop); })(last);
 }
