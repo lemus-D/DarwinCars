@@ -3,7 +3,7 @@
 // animated props are instanced. Decor lives in scenery/*.js; this file assembles the course.
 import * as THREE from 'three';
 import { Builder, makeCtx, makeAtlas, softGrad, PAL } from './scenery/kit.js';
-import { ENV, setEnv, paint, waterMaterial, shoreMaterial } from './scenery/shade.js';
+import { ENV, setEnv, paint, shoreMaterial } from './scenery/shade.js';
 import { makeAtmosphere, SUN_DIR } from './scenery/atmosphere.js';
 import { shapeLand, makeTerrain, noiseAt } from './scenery/terrain.js';
 import { groundDef, flatPlane, ribbonGeo, roadTexture, curbTexture, vergeTexture, boostPads, itemBoxes, particles } from './scenery/base.js';
@@ -34,7 +34,7 @@ export function buildWorld(track, renderer) {
   ctx.maxLat = island ? 215 : 0; ctx.look = look;
   shapeLand(ctx, look.terrain);
   const atlas = makeAtlas();
-  const B = new Builder({ atlas });
+  const B = new Builder({ atlas, chunk: island ? 1040 : 560 }); // from an island you see most of the course, so fewer, larger tiles
   B.heightAt = ctx.heightAt;
   const anim = [];
   const shared = { grad: softGrad() };
@@ -54,11 +54,8 @@ export function buildWorld(track, renderer) {
 
   // ---- land (or sea, or the cloud floor)
   const size = span + 11000, land = groundDef(look.ground);
-  if (id === 'lagoon') {
-    const sea = flatPlane(size, cx, cz, [], waterMaterial(look.water, { scale: 1.5 }));
-    sea.position.y = -7; scene.add(sea);
-  } else if (id === 'sky') { if (theme.floor) scene.add(theme.floor(ctx, look, anim, { size, cx, cz })); }
-  else {
+  if (id === 'sky') scene.add(theme.floor(ctx, look, anim, { size, cx, cz }));
+  else if (!island) { // the lagoon paints its own sea
     scene.add(flatPlane(size, cx, cz, ctx.glide.map((z) => holePoly(ctx, z, half + 130)), paint({}, { ground: land, rim: 0 })));
     for (const z of ctx.glide) { const p = pit(ctx, look, z, shared); scene.add(p); if (p.userData.scroll) anim.push(p.userData.scroll); }
     scene.add(makeTerrain(ctx, look.terrain, land));
@@ -176,22 +173,32 @@ function islandEdges(ctx, scene, look, id, ranges, L, shared, anim) {
     const sp = ctx.track.length / ctx.N, sm = (t) => t * t * (3 - 2 * t);
     // one round boulder face after another, each course of rock offset from the one above; 0 in a crease, 1 on the belly
     const belly = (u, r) => { const w = 150 + r * 14, q = u / w + r * 0.41 + (noiseAt(u / 900, r * 0.23) - 0.5) * 1.6, f = q - Math.floor(q); return sm(Math.min(1, Math.min(f, 1 - f) * 3.2)); };
-    for (const [a, b] of ranges) for (let from = a; from < b; from += 160) for (const side of [-1, 1]) {
-      const to = Math.min(b, from + 160), pos = [], col = [], idx = [], K = rows.length; let n = 0;
-      for (let j = from; ; j = Math.min(to, j + 2)) {
+    /** The stretch from..to of one side: every `step`-th sample of the lap, and only the listed rows of the cross-section. */
+    const strip = (from, to, side, step, use) => {
+      const pos = [], col = [], idx = [], K = use.length; let n = 0;
+      for (let j = from; ; j = Math.min(to, j + step)) {
         const f = ctx.frame(j, 0), sn = Math.sin(f.a), cs = Math.cos(f.a), u = j * sp + side * 4000;
-        rows.forEach(([out, y, c, k], r) => {
-          const course = r < 4 ? 0 : r < 7 ? 1 : r < 10 ? 2 : 3, h = r < 4 ? 0 : belly(u, course), big = noiseAt(u / 1500, 0.3 + course * 0.2) - 0.5;
+        for (const r of use) {
+          const [out, y, c, k] = rows[r], course = r < 4 ? 0 : r < 7 ? 1 : r < 10 ? 2 : 3, h = r < 4 ? 0 : belly(u, course), big = noiseAt(u / 1500, 0.3 + course * 0.2) - 0.5;
           const l = side * (L + out + k * (h * 40 - 22 + big * 70)), hang = r === 2 ? noiseAt(u / 130, 0.6) * 16 - 4 : 0;
           pos.push(f.x - sn * l, y - hang, f.z + cs * l);
           C.copy(c); if (r > 3) C.lerp(dark, (1 - h) * 0.38); col.push(C.r, C.g, C.b);
-        });
+        }
         if (n++) for (let r = 0; r < K - 1; r++) { const q = (n - 1) * K + r, o = q - K; if (side > 0) idx.push(o, o + 1, q, o + 1, q + 1, q); else idx.push(o, q, o + 1, o + 1, q, q + 1); }
         if (j === to) break;
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-      scene.add(new THREE.Mesh(g, mat));
+      return new THREE.Mesh(g, mat);
+    };
+    const all = rows.map((_, r) => r), few = [0, 2, 3, 5, 6, 7, 8, 10, 11];
+    for (const [a, b] of ranges) { // long pieces, each with a plain version for when it is far away
+      const n = Math.max(1, Math.round((b - a) / 240)), cut = (k) => Math.round(a + ((b - a) * k) / n);
+      for (let k = 0; k < n; k++) for (const side of [-1, 1]) {
+        const mid = ctx.frame((cut(k) + cut(k + 1)) / 2, side * L), lod = new THREE.LOD(); lod.position.set(mid.x, 0, mid.z);
+        for (const [far, step, use] of [[0, 2, all], [1900, 4, few]]) { const m = strip(cut(k), cut(k + 1), side, step, use); m.position.copy(lod.position).negate(); lod.addLevel(m, far); }
+        scene.add(lod);
+      }
     }
     // closed ends where islands stop (glide gaps); the course module dresses them with boulders and falls
     const prof = [];

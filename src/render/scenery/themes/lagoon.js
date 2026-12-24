@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { LEAF, SIGN_FONT, tex, paint, proto, swarm, mulberry } from '../kit.js';
 import { leafCell } from '../foliage.js';
-import { ENV, noiseTexture, waterMaterial } from '../shade.js';
+import { ENV, noiseTexture, waterMaterial, shoreMaterial } from '../shade.js';
 import { groundDef } from '../base.js';
 
 const TAU = Math.PI * 2, { sin, cos, PI, max, min, abs, hypot, sqrt } = Math;
@@ -38,7 +38,7 @@ export const look = {
 // ------------------------------------------------------------------ colours
 const CREAM = '#fff4e0', CORAL = '#ff7f63', ROSE = '#ff9d8f', AQUA = '#58c7c9', MINT = '#a6e3cf', BUTTER = '#ffd583', NAVY = '#33587a';
 const WOOD = ['#8a5f43', '#c08e62'], PALE = ['#c4a07a', '#ecd2a8'], ROPE = '#ead7ae', THATCH = ['#b98a4c', '#efcf86'], STONE = ['#a0937f', '#ded2b4'];
-const REEFROCK = ['#8d7f7c', '#d8c3a4'];
+const SANDSTONE = ['#9c7a62', '#c79f76', '#e6c795', '#fff0cb'];
 const PALM = [['#1f8f5a', '#7fd368'], ['#2a9c55', '#a2dc6c'], ['#208a66', '#69cc84']], JUNGLE = ['#1d7f52', '#3fae5a', '#8fd968'];
 const REEF = [['#d6455c', '#ff7f7a', '#ffd3c0'], ['#e4602f', '#ff9a5c', '#ffe0b0'], ['#d9568c', '#ff9dbb', '#ffe0ea'], ['#dc9a30', '#ffce66', '#fff2c0'], ['#2f9fa8', '#6fd6cf', '#dcfff2']]; // pinks and oranges first, then butter and sea green as the quiet partners
 
@@ -83,7 +83,7 @@ function sheet(g, rows, cols, at, { wrap = false, both = false } = {}) {
 }
 /** Tube along path [[x, y, z, r, t], ...] with a rounded tip. */
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _t = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3();
-function tube(g, path, seg = 6, { tip = true } = {}) {
+function tube(g, path, seg = 6, { tip = true, round = false } = {}) {
   const base = g.t.length; let rows = 0;
   const ring = (c, r, t) => { for (let k = 0; k < seg; k++) { const a = (k / seg) * TAU, x = cos(a) * r, y = sin(a) * r; g.p.push(c.x + _u.x * x + _w.x * y, c.y + _u.y * x + _w.y * y, c.z + _u.z * x + _w.z * y); g.t.push(t); } rows++; };
   _u.set(1, 0, 0.01);
@@ -92,7 +92,7 @@ function tube(g, path, seg = 6, { tip = true } = {}) {
     _t.set(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]).normalize(); if (abs(_t.dot(_u)) > 0.95) _u.set(0, 0.01, 1);
     _u.addScaledVector(_t, -_u.dot(_t)).normalize(); _w.crossVectors(_u, _t);
     _a.set(q[0], q[1], q[2]); ring(_a, q[3], q[4]);
-    if (tip && k === path.length - 1) { _b.copy(_a).addScaledVector(_t, q[3] * 0.85); ring(_b, q[3] * 0.12, q[4]); }
+    if (tip && k === path.length - 1) for (const [d, r] of round ? [[0.45, 0.88], [0.8, 0.58], [0.98, 0.08]] : [[0.85, 0.12]]) { _b.copy(_a).addScaledVector(_t, q[3] * d); ring(_b, q[3] * r, q[4]); }
   });
   for (let r = 0; r < rows - 1; r++) for (let k = 0; k < seg; k++) { const a = base + r * seg + k, b = base + r * seg + (k + 1) % seg; g.i.push(a, a + seg, b, b, a + seg, b + seg); }
   return g;
@@ -106,6 +106,8 @@ function blade(g, { L, W, ry = 0, rise = 0.9, droop = 1.4, fold = 0.35, segs = 6
     return [x + ca * D[k] - sa * off, y + H[k] - abs(off) * fold, z + sa * D[k] + ca * off, 0.15 + u * 0.55 + (s === 0 ? 0.3 : 0)];
   }, { both: true });
 }
+/** Fin, fluke or flipper with real thickness, reaching out on side s. at(u) -> [x, y, distance out, chord, thickness] from root to tip. t: t0 above, t1 below. */
+const foil = (g, s, rows, at, t0 = 0.2, t1 = 0.9) => sheet(g, rows, 8, (u, v) => { const [x, y, z, c, th] = at(u), a = -v * TAU, up = sin(a) * s; return [x + cos(a) * c / 2, y + up * th / 2, z * s, up > -0.2 ? t0 : t1]; }, { wrap: true });
 /** Boat hull, bow towards +x, keel at y 0. t: 0 below the waterline, 0.5 topsides, 1 rail and inside. */
 function hull(g, L, W, H, { sheer = 0.35, st = 10, bow = 1.6, stern = 0.72 } = {}) {
   const wide = (u) => (u < 0.55 ? stern + (1 - stern) * ss(0, 0.55, u) : (1 - ((u - 0.55) / 0.45) ** bow)) * W / 2, top = (u) => H * (1 + sheer * (u * 1.1 - 0.3) ** 2 * 1.6);
@@ -162,18 +164,18 @@ function palmDesign(v) {
     const leaves = [], q0 = r() * TAU;
     for (const [m, L, rise, droop, w, dark] of [[5, 62, -0.1, 1.15, 0.3, 1], [6, 74, 0.5, 1.75, 0.31, 0], [4, 54, 1.05, 1.7, 0.3, 0]])
       for (let k = 0; k < m; k++) leaves.push([L * (0.9 + r() * 0.22), q0 + ((k + m * 0.13) / m) * TAU + (r() - 0.5) * 0.3, rise + (r() - 0.5) * 0.22, droop, w, dark]);
-    const trunk = tube(shape(), path, 6), under = shape(), nuts = shape();
+    const trunk = tube(shape(), path, 6), far = tube(shape(), [0, 0.35, 0.7, 1].map((u) => [bend * u * u, H * u, 0, 8.4 - 4.2 * u, 0.5]), 4), under = shape(), nuts = shape();
     for (const a of [0.4, 2.3, 4.3]) lump(nuts, 6, bend + cos(a) * 6.5, H - 5, sin(a) * 6.5);
     // slim undersides: give the crown its shadow and its thickness from below
     for (const [L, ry, rise, droop, w] of leaves) { let d = 0, h = 0; const ca = cos(ry), sa = -sin(ry), S = [[0, 0]]; for (let k = 1; k <= 3; k++) { const a = rise - droop * ((k - 0.5) / 3); d += cos(a) * L / 3; h += sin(a) * L / 3; S.push([d, h]); } sheet(under, 3, 1, (u, c) => { const [dd, hh] = S[Math.round(u * 3)], o = (c - 0.5) * L * w * 0.95 * (0.2 + 0.8 * sin(PI * min(1, u + 0.12))); return [bend + ca * dd - sa * o, H + hh - 2.5, sa * dd + ca * o, u]; }); }
-    return { H, bend, trunk, under, nuts, leaves };
+    return { H, bend, trunk, far, under, nuts, leaves };
   })();
 }
 function palm(B, v = 0, tint = 0, nuts = true) {
   const D = palmDesign(v), [lo, hi] = PALM[tint];
-  stamp(B, D.trunk, ['#97704f', '#d9b283']); if (!B.lo) stamp(B, D.under, ['#2a8f55', '#63c062']); // far palms do without the thick underside
   for (const [L, ry, rise, droop, w, old] of D.leaves) palmLeaf(B, old ? [lo, '#8fbf5c'] : [lo, hi], L, D.bend, D.H, 0, ry, rise, droop, w);
-  if (nuts) stamp(B, D.nuts, ['#7a4f34', '#b98254']);
+  const bark = ['#97704f', '#d9b283'], trunk = () => stamp(B, D.far, bark);
+  if (B.lo) trunk(); else B.near(() => { stamp(B, D.trunk, bark); stamp(B, D.under, ['#2a8f55', '#63c062']); if (nuts) stamp(B, D.nuts, ['#7a4f34', '#b98254']); }, trunk);
 }
 /** Banana-like plant: broad paddle leaves in a rosette. */
 const banana = (B, v = 0, cols = JUNGLE) => stamp(B, once('banana' + v, (g) => { const r = mulberry(5 + v); for (let k = 0; k < 7; k++) blade(g, { L: 58 + r() * 22, W: 11 + r() * 3, ry: (k / 7) * TAU + r() * 0.5, rise: 1.15 + r() * 0.25, droop: 1.5 + r() * 0.6, fold: 0.4, stalk: 0.16, segs: 5 }); }), cols);
@@ -186,19 +188,21 @@ const taro = (B, v = 0, cols = JUNGLE) => stamp(B, once('taro' + v, (g) => {
 /** Bougainvillea or hibiscus bush: leaves below, a mass of blossom on the sunny side. */
 function blossomBush(B, s = 1, col = ['#e8557a', '#ff97a4']) { B.puff(['#23805a', '#5fbf5e'], 17 * s, 0, 9 * s, 0, 1.25, 0.8, 1.1); B.puff(col, 13 * s, -4 * s, 17 * s, 3 * s, 1.2, 0.75, 1, { cell: LEAF.blossom, core: false }); }
 /** Spreading shade tree for the jungle and the quieter beaches: buttressed trunk, flat layered crown. */
-function shadeTree(B, v = 0, cols = ['#23805a', '#74c763']) {
-  stamp(B, once('trunk' + v, (g) => { const b = [10, -14, 6][v]; tube(g, [[0, -3, 0, 17, 0], [1, 8, 0, 10.5, 0.2], [b * 0.4, 44, 2, 7.6, 0.6], [b, 84, 0, 6, 0.9]], 7, { tip: false }); for (const [a, d] of [[0.3, 30], [2.6, 27], [4.4, 24]]) tube(g, [[b * 0.5, 48, 2, 5, 0.6], [b + cos(a) * d * 0.6, 74, sin(a) * d * 0.6, 3.6, 0.8], [b + cos(a) * d, 90, sin(a) * d, 2.4, 1]], 5); }), ['#7d5b45', '#a98664', '#c9a67e']);
+function shadeTree(B, v = 0, cols = ['#23805a', '#74c763']) { const model = () => treeOf(B, v, cols); B.near(model, model); }
+function treeOf(B, v, cols) {
+  stamp(B, once(`trunk${v}${B.lo}`, (g) => { const b = [10, -14, 6][v]; tube(g, [[0, -3, 0, 17, 0], [1, 8, 0, 10.5, 0.2], [b * 0.4, 44, 2, 7.6, 0.6], [b, 84, 0, 6, 0.9]], 7, { tip: false }); for (const [a, d] of [[0.3, 30], [2.6, 27], [4.4, 24]]) tube(g, [[b * 0.5, 48, 2, 5, 0.6], [b + cos(a) * d * 0.6, 74, sin(a) * d * 0.6, 3.6, 0.8], [b + cos(a) * d, 90, sin(a) * d, 2.4, 1]], 5); }), ['#7d5b45', '#a98664', '#c9a67e']);
   for (const [x, y, z, r] of [[[10, -14, 6][v], 112, 0, 36], [34, 96, 12, 26], [-34, 99, -6, 27], [4, 97, 34, 24], [8, 98, -32, 23]]) B.puff(cols, r, x, y, z, 1.3, 0.55, 1.25, { n: 15 });
 }
 function dune(B, s = 1, n = 3) { for (let k = 0; k < n; k++) B.tuft(['#9fae62', '#dfe39a'], (0.9 + B.rnd() * 0.5) * s, (B.rnd() - 0.5) * 34 * s, 0, (B.rnd() - 0.5) * 22 * s, { cell: LEAF.reed, h: 1.5, n: 3 }); }
 
 // ------------------------------------------------------------------ rock and land forms
 /** Limestone sea-stack with ledges, wearing a green mantle whose scalloped hem hangs over the rock. green = how high the hem sits (0..1, above 1: bare). */
-function seaStack(B, R, H, seed, { green = 0.55, x = 0, z = 0 } = {}) {
+function seaStack(B, R, H, seed, o) { const stack = () => stackOf(B, R, H, seed, o); B.near(stack, stack); }
+function stackOf(B, R, H, seed, { green = 0.55, x = 0, z = 0 } = {}) {
   const q = seed * 1.7, big = R > 90, cols = B.lo ? 14 : big ? 26 : 16, turn = 0.8;
   const height = (u) => (u < turn ? (u / turn) * 0.82 : 0.82 + 0.18 * sin(((u - turn) / (1 - turn)) * PI / 2)), width = (u) => (u < turn ? 1.08 - 0.26 * u : 0.87 * cos(((u - turn) / (1 - turn)) * PI / 2));
   const at = (u, a, out, t) => { const y = height(u), r = R * (width(u) * (1 + 0.09 * sin(a * 3 + q) + 0.07 * sin(a * 5 - q * 2 + y * 3)) + (u < 0.1 ? 0.1 : 0) + out); return [x + cos(a) * r, -14 + (H + 14) * y * (1 + 0.05 * sin(a * 2 + q)), z + sin(a) * r, t]; };
-  stamp(B, sheet(shape(), B.lo ? 7 : big ? 15 : 9, cols, (u, v) => { const a = v * TAU, k = u * min(1, green + 0.3), ledge = sin(height(k) * 17 + sin(a * 2 + q) * 1.2 + q), flute = sin(a * 7 + q * 5); return at(k, a, 0.05 * ledge * (1 - k * 0.4) + 0.02 * flute, u < 0.09 ? 0 : 0.5 + 0.22 * ledge + 0.12 * flute + 0.2 * (u - 0.5)); }, { wrap: true }), ['#8b7b74', '#b49a80', '#d6bf9b', '#efdfba']);
+  stamp(B, sheet(shape(), B.lo ? 7 : big ? 15 : 9, cols, (u, v) => { const a = v * TAU, k = u * min(1, green + 0.3), ledge = sin(height(k) * 17 + sin(a * 2 + q) * 1.2 + q), flute = sin(a * 7 + q * 5); return at(k, a, 0.05 * ledge * (1 - k * 0.4) + 0.02 * flute, u < 0.09 ? 0 : 0.48 + 0.4 * ledge + 0.12 * flute + 0.2 * (u - 0.5)); }, { wrap: true }), SANDSTONE);
   if (green > 1) return;
   stamp(B, sheet(shape(), 6, cols + 4, (u, v) => {
     const a = v * TAU, hem = green + 0.10 * sin(a * 3 + q) + 0.05 * abs(sin(a * (big ? 11 : 6) + q)) - 0.02, k = u < 0.17 ? hem + 0.012 : hem + (1 - hem) * max(0, (u - 0.166) / 0.834) ** 0.9;
@@ -214,20 +218,60 @@ function isle(g, R, H, seed, { rings = 9, seg = 26, sx = 1, green = 0.5, power =
 }
 const ISLE = ['#dcb981', '#f8e0ab', '#fbe9bf', '#6fbf62', '#a4dc72'];
 const pebble = once('pebble', (g) => sheet(g, 4, 9, (u, v) => { const a = -v * TAU, e = u * PI * 0.62, k = 1 + 0.12 * sin(a * 2 + 1) + 0.08 * sin(a * 3 + e * 2); return [cos(a) * sin(e) * 25 * k, cos(e) * 17 * k + 5, sin(a) * sin(e) * 20 * k, 1 - u]; }, { wrap: true }));
-/** Smooth beach rock; small ones use a much simpler shape. */
-const boulder = (B, s, seed = 0, cols = ['#94867c', '#dbc8aa']) => {
-  if (B._scale() * s < 1) return stamp(B, pebble, cols.length > 1 ? [cols[0], cols[1]] : cols);
-  const lo = B.lo; B.lo = true; B.blob(cols, 20 * s, 0, 7 * s, 0, 1.25, 0.8, 1, { seed, rough: 0.34 }); B.lo = lo;
-};
-
+/**
+ * Weathered sandstone block: a few broad faces, two ledges along its bedding, a crack, and sand drifted against its foot.
+ * About 56 wide and 34 high at scale 1; stones smaller than that use a plain pebble.
+ */
+const boulder = (B, s, v = 0, cols) => { const block = () => rockOf(B, s, v, cols); B.near(block, block); };
+function rockOf(B, s, v, cols = SANDSTONE) {
+  const S = B._scale() * s, fine = S > 1.15 && !B.lo;
+  if (S < 0.7) return stamp(B, pebble, [cols[0], cols[cols.length - 1]]);
+  B.at(0, 0, 0, 0, s, () => {
+    stamp(B, once(`rock${v}${fine}`, (g) => {
+      const r = mulberry(800 + v), faces = [[0.12 - r() * 0.24, 1, r() * 0.24 - 0.12, 0.74 + r() * 0.12]], h1 = r() * 0.12, h2 = r() * 0.1, crack = (r() * 24) | 0;
+      for (let k = 0; k < 6; k++) { const a = k * 1.047 + r() * 0.7; faces.push([cos(a), 0.12 + r() * 0.4, sin(a), 0.8 + r() * 0.24]); }
+      for (const f of faces) { const L = hypot(f[0], f[1], f[2]); f[0] /= L; f[1] /= L; f[2] /= L; }
+      // from the top down: [angle, how far it stands out, colour]; each bed ends in a dark groove and the next starts with a sunlit lip
+      const rows = fine ? [[0, 1, 0.92], [0.4, 1, 0.9], [0.72, 1.01, 0.8], [0.9 + h1, 1, 0.58], [0.95 + h1, 0.95, 0.12], [0.985 + h1, 1.06, 1], [1.07 + h1, 1.07, 0.76], [1.21 + h2, 1.03, 0.5], [1.255 + h2, 0.97, 0.08], [1.29 + h2, 1.07, 0.88], [1.4 + h2, 1.08, 0.58], [1.58, 1.04, 0.24], [1.75, 1.02, 0]]
+        : [[0, 1, 0.92], [0.6, 1, 0.85], [0.95 + h1, 0.99, 0.5], [1 + h1, 0.95, 0.12], [1.05 + h1, 1.07, 0.95], [1.3, 1.06, 0.55], [1.6, 1.02, 0.1]];
+      sheet(g, rows.length - 1, fine ? 24 : 14, (u, q) => {
+        const a = -q * TAU, [e0, out, t] = rows[Math.round(u * (rows.length - 1))], e = e0 + (e0 > 0.5 && e0 < 1.5 ? 0.07 * sin(a + v) + 0.03 * sin(a * 3 + v) : 0), x = cos(a) * sin(e), y = cos(e), z = sin(a) * sin(e);
+        let sum = 0; for (const [nx, ny, nz, h] of faces) sum += (max(0, x * nx + y * ny + z * nz) / h) ** 14; // rounded meeting of the faces
+        const R = max(sum, 0.002) ** (-1 / 14), split = fine && e0 > 0.6 && e0 < 1.2 && Math.round(q * 24) === crack, k = R * (split ? out * 0.93 : out);
+        return [x * k * 29, max(-5, y * R * 36), z * k * 24, max(0, t - (split ? 0.45 : 0))];
+      }, { wrap: true });
+    }), cols);
+    if (B.lo || B.M.elements[13] < -3) return; // standing in water: no sand round it
+    stamp(B, once('drift' + v, (g) => sheet(g, 3, 18, (u, q) => { const a = -q * TAU, k = 1 + 0.12 * sin(a * 2 + v) + 0.07 * sin(a * 5 + v * 3), R = (0.86 + u * (0.42 + 0.3 * max(0, sin(a + v)))) * k; return [cos(a) * R * 30, [7, 4, 1.2, 0.1][Math.round(u * 3)], sin(a) * R * 25, u]; }, { wrap: true })), ['#e3c58d', '#f3d9a2', '#f8e2ae']);
+    if (S < 1.4) return;
+    for (const [a, d, k] of [[0.5, 38, 0.24], [0.9, 45, 0.15], [2.9, 40, 0.19]]) B.at(cos(a + v) * d, 0, sin(a + v) * d * 0.86, a * 3, k, () => stamp(B, pebble, [cols[0], cols[2]]));
+    for (const a of [1.7, 2.1]) B.tuft(['#9fae62', '#dfe39a'], 0.75, cos(a + v) * 34, 0, sin(a + v) * 29, { cell: LEAF.reed, h: 1.4, n: 2 });
+  });
+}
 
 // ------------------------------------------------------------------ reef life
-/** Staghorn coral: forks three times, each branch a little thinner and paler. */
-const staghorn = (B, v, cols) => stamp(B, once('stag' + v, (g) => {
-  const r = mulberry(300 + v);
+/** The coral of the big reef heads: curved round branches that swell where they fork, pale rounded tips, polyp dots and a foot that spreads over the rock. */
+const staghornBig = (B, v, cols) => stamp(B, once('stagBig' + v, (g) => {
+  const r = mulberry(440 + v);
+  const grow = (x, y, z, a, e, L, R, n) => {
+    const path = [], K = n > 1 ? 5 : 3;
+    for (let k = 0, f = e; k <= K; k++) {
+      const u = k / K; path.push([x, y, z, R * (1 - 0.3 * u + (n ? 0.16 : 0.05) * u ** 4), (3 - n + u) / 4 * 0.8 + (n ? 0 : 0.2 * u)]);
+      if (k < K) { f += (1.42 - f) * 0.2; x += cos(a) * cos(f) * L / K; y += sin(f) * L / K; z += sin(a) * cos(f) * L / K; } // every branch curls up towards the light
+    }
+    tube(g, path, n > 1 ? 11 : n ? 8 : 6, { round: true });
+    if (n === 1) for (let k = 1; k < 3; k++) { const [px, py, pz, q] = path[k], b = k * 2.4 + a; lump(g, q * 0.24, px + cos(b) * q * 0.94, py, pz + sin(b) * q * 0.94); }
+    if (n) for (let k = 0, m = n === 3 ? 3 : 2; k < m; k++) grow(x, y - R * 0.2, z, a + (k / m) * TAU + 0.5 + r() * 0.7, 0.62 + r() * 0.32, L * (0.8 + r() * 0.14), R * 0.72, n - 1);
+  };
+  grow(0, 0, 0, 0.4, 1.3, 15, 7, 3); grow(9, 0, 6, 0.9, 0.9, 15, 4.6, 1); grow(-10, 0, 3, 3.1, 0.95, 13, 4.2, 1);
+  sheet(g, 5, 20, (u, q) => { const a = -q * TAU, lobe = 1 + 0.2 * sin(a * 3 + v) + 0.1 * sin(a * 5), R = 6 + 15 * u ** 1.7 * lobe; return [cos(a) * R, 9 * (1 - u) ** 2 - 1.5 - 7 * u * u, sin(a) * R, 0.3 * (1 - u) + 0.05]; }, { wrap: true });
+}), cols);
+/** Staghorn coral: forks three times, each branch a little thinner and paler. Large ones use the detailed version. */
+const staghorn = (B, v, cols) => B._scale() > 2 && !B.lo ? staghornBig(B, v, cols) : stamp(B, once(`stag${v}${B.lo}`, (g) => {
+  const r = mulberry(300 + v), seg = B.lo ? 3 : 5;
   const grow = (x, y, z, a, e, L, R, n) => {
     const x1 = x + cos(a) * cos(e) * L, y1 = y + sin(e) * L, z1 = z + sin(a) * cos(e) * L, t = 1 - n / 3;
-    tube(g, [[x, y, z, R, t * 0.8], [x1, y1, z1, R * 0.74, t * 0.8 + 0.2]], n > 1 ? 6 : 5);
+    tube(g, [[x, y, z, R, t * 0.8], [x1, y1, z1, R * 0.74, t * 0.8 + 0.2]], n > 1 ? seg + 1 : seg);
     if (n) for (let k = 0, m = n === 3 ? 3 : 2; k < m; k++) grow(x1, y1, z1, a + (k / m) * TAU + 0.5 + r() * 0.8, min(1.45, 0.72 + r() * 0.5), L * (0.72 + r() * 0.16), R * 0.74, n - 1);
   };
   for (let k = 0; k < 3; k++) { const a = (k / 3) * TAU + r(); grow(cos(a) * 5, -4, sin(a) * 5, a, 1.05 + r() * 0.25, 17 + r() * 5, 5.2, 3 - (k > 0) - (k > 1)); }
@@ -239,21 +283,28 @@ const seaFan = (B, v, cols) => stamp(B, once('fan' + v, (g) => {
   grow(0, -4, (r() - 0.5) * 0.2, 21, 3.2, 3);
 }), cols);
 /** Tube sponges: open-topped pipes of different heights. */
-const sponge = (B, v, cols) => stamp(B, once('sponge' + v, (g) => {
+const sponge = (B, v, cols) => stamp(B, once(`sponge${v}${B.lo}`, (g) => {
   const r = mulberry(360 + v);
   for (let k = 0; k < 6; k++) {
     const a = k * 2.4, d = k ? 9 + r() * 5 : 0, x = cos(a) * d, z = sin(a) * d, H = (k ? 14 + r() * 20 : 40), R = 4.6 + r() * 2, P = [[0.8, -3, 0], [0.86, 0.35, 0.3], [1, 0.8, 0.7], [1.16, 0.96, 1], [1.1, 1, 1], [0.8, 0.95, 0.5], [0.7, 0.6, 0]];
-    sheet(g, P.length - 1, 9, (u, w) => { const q = P[Math.round(u * (P.length - 1))], h = q[1] < 0 ? q[1] : q[1] * H, s = w * TAU; return [x * (1 + h * 0.012) + cos(s) * R * q[0], h, z * (1 + h * 0.012) + sin(s) * R * q[0], q[2]]; }, { wrap: true });
+    sheet(g, P.length - 1, B.lo ? 5 : 9, (u, w) => { const q = P[Math.round(u * (P.length - 1))], h = q[1] < 0 ? q[1] : q[1] * H, s = w * TAU; return [x * (1 + h * 0.012) + cos(s) * R * q[0], h, z * (1 + h * 0.012) + sin(s) * R * q[0], q[2]]; }, { wrap: true });
   }
 }), cols);
 /** Brain coral: a dome with winding grooves. */
-const brain = (B, cols) => stamp(B, once('brain', (g) => sheet(g, 10, 26, (u, v) => { const a = -v * TAU, e = u * 1.62, q = sin(a * 5 + sin(e * 7) * 2.2) * sin(e * 9 + sin(a * 3) * 1.6), k = 1 + 0.055 * q * min(1, u * 3); return [cos(a) * sin(e) * 20 * k, cos(e) * 15 * k + 1, sin(a) * sin(e) * 20 * k, 0.45 + q * 0.5 - u * 0.12]; }, { wrap: true })), cols);
-/** Table coral: stacked plates with wavy lips on a short foot. */
-const plates = (B, v, cols) => stamp(B, once('plate' + v, (g) => {
-  const r = mulberry(390 + v);
-  tube(g, [[0, -4, 0, 8, 0], [2, 14, 0, 6, 0.1], [0, 30, 2, 5, 0.2]], 8, { tip: false });
-  for (const [y, R, x, z] of [[13, 20, 7, 3], [22, 17, -7, -3], [30, 13, 2, 2]]) { const q = r() * 6; for (const top of [1, 0]) sheet(g, 2, 16, (u, w) => { const a = (top ? -1 : 1) * w * TAU, k = 1 + 0.05 * sin(a * 3 + q); return [x + cos(a) * R * u * k, y + (top ? 3 * (1 - u ** 3) : -4 * (1 - u)) + u * 1.2 * sin(a * 3 + q), z + sin(a) * R * u * k, top ? 0.45 + 0.55 * u : 0.35 + 0.4 * u]; }, { wrap: true }); }
-}), cols);
+const brain = (B, cols) => stamp(B, once('brain' + B.lo, (g) => sheet(g, B.lo ? 4 : 10, B.lo ? 10 : 26, (u, v) => { const a = -v * TAU, e = u * 1.62, q = sin(a * 5 + sin(e * 7) * 2.2) * sin(e * 9 + sin(a * 3) * 1.6), k = 1 + 0.055 * q * min(1, u * 3); return [cos(a) * sin(e) * 20 * k, cos(e) * 15 * k + 1, sin(a) * sin(e) * 20 * k, 0.45 + q * 0.5 - u * 0.12]; }, { wrap: true })), cols);
+/** Table coral: one flared trunk branching into three broad plates that overlap off-centre; pale knobbly rims, ribbed dark undersides. */
+const plates = (B, v, cols) => { const big = B._scale() > 2.4 && !B.lo; stamp(B, once(`plate${v}${big}`, (g) => {
+  const r = mulberry(390 + v), seg = big ? 40 : 18, f = v ? -1 : 1;
+  tube(g, [[0, -4, 0, 12, 0.05], [0, 2, 0, 8, 0.1], [1, 10, 0, 6.6, 0.16], [2, 17, 0, 6.4, 0.2]], big ? 12 : 7, { tip: false });
+  for (const [x, y, z, R] of [[13 * f, 21, 5, 25], [-14 * f, 29, -5, 20], [3 * f, 39, 3, 14]]) {
+    const q = r() * 6, edge = (a) => 1 + 0.07 * sin(a * 3 + q) + 0.05 * sin(a * 5 - q * 2) + 0.022 * abs(sin(a * seg / 4)), rise = (a, u) => u * u * (3 + 1.6 * sin(a * 2 + q));
+    tube(g, [[1, y * 0.42, 0, 5.6, 0.16], [x * 0.55, y - 9, z * 0.55, 5, 0.16], [x * 0.9, y - 2.5, z * 0.9, 8, 0.2]], big ? 10 : 6, { tip: false });
+    // from the middle of the top, over the rim, back to the middle underneath: [share of R, height, colour]
+    const P = big ? [[0.02, 1.6, 0.5], [0.4, 1.8, 0.52], [0.76, 1.7, 0.64], [0.93, 1.5, 0.86], [1, 0.4, 1], [0.985, -1.4, 0.96], [0.9, -2.7, 0.4], [0.55, -4, 0.22], [0.2, -5.6, 0.12]] : [[0.02, 1.6, 0.5], [0.8, 1.6, 0.66], [1, 0, 1], [0.88, -2.4, 0.34], [0.25, -5, 0.14]];
+    sheet(g, P.length - 1, seg, (u, w) => { const a = -w * TAU, j = Math.round(u * (P.length - 1)), [k, h, t] = P[j], under = h < -2, rib = under && Math.round(w * seg) % 2 ? 0.16 : 0; return [x + cos(a) * R * k * edge(a), y + h + rise(a, k) + (rib ? 0.9 : 0), z + sin(a) * R * k * edge(a), t + rib]; }, { wrap: true });
+    if (big) for (let k = 1; k < 15; k++) { const a = k * 2.4 + q, d = 0.23 * sqrt(k) * R; lump(g, 1.5 + (k % 3) * 0.5, x + cos(a) * d, y + 1.6 + rise(a, d / R), z + sin(a) * d); }
+  }
+}), cols); };
 /** Sea anemone: plump foot and a crown of soft tentacles. */
 const anemone = (B, cols) => stamp(B, once('anemone', (g) => { tube(g, [[0, -2, 0, 9, 0], [0, 5, 0, 8, 0.15], [0, 10, 0, 9, 0.3]], 10); for (let k = 0; k < 13; k++) { const a = k * 2.4, d = 2 + (k % 6) * 1.1, L = 9 + (k % 3) * 2; tube(g, [[cos(a) * d, 9, sin(a) * d, 2, 0.4], [cos(a) * (d + 5 + k % 3), 9 + L, sin(a) * (d + 5 + k % 3), 1.8, 1]], 4); } }), cols);
 /** Five-armed sea star, slightly domed. */
@@ -269,14 +320,25 @@ function clam(B) {
   B.sph(['#f39ab4', '#ffc4d2'], 30, 0, 8, 0, 1.15, 0.3, 0.8); B.sph(['#dfe6ff', '#ffffff'], 12, 2, 23, 4);
 }
 /** One corner of the reef: a few species that belong together, big one first. */
-function reefPatch(B, r, big = 1) {
+function reefPatch(B, r, big = 1) { const seed = r() * 1e9, model = () => patchOf(B, mulberry(seed), big); B.near(model, model); }
+function patchOf(B, r, big) {
   const [a, b, c] = [REEF[(r() * 3) | 0], REEF[(r() * 5) | 0], REEF[3 + ((r() * 2) | 0)]], q = r() * TAU, on = (k, d, s, fn) => B.at(cos(q + k) * d, 0, sin(q + k) * d, r() * TAU, s, fn), kind = (r() * 3) | 0;
-  boulder(B, 1.5 * big, (r() * 5) | 0, REEFROCK);
+  boulder(B, 1.1 * big, (r() * 5) | 0);
   if (kind === 0) { on(0, 8, 1.7 * big, () => staghorn(B, (r() * 3) | 0, a)); on(1.8, 40, 1, () => brain(B, c)); }
   else if (kind === 1) { on(0, 6, 1.6 * big, () => plates(B, (r() * 2) | 0, a)); on(2.2, 36, 1.1, () => sponge(B, (r() * 2) | 0, b)); }
   else { on(0, 8, 1.35 * big, () => seaFan(B, (r() * 2) | 0, a)); on(2.4, 34, 1.2, () => staghorn(B, (r() * 3) | 0, c)); }
   if (B.lo) return;
-  on(3.5, 38, 0.9, () => anemone(B, b)); on(4.6, 44, 1.1, () => seaStar(B)); on(5.4, 34, 0.8, () => boulder(B, 0.8, 2, REEFROCK));
+  on(3.5, 38, 0.9, () => anemone(B, b)); on(4.6, 44, 1.1, () => seaStar(B)); on(5.4, 34, 0.8, () => boulder(B, 0.8, 2));
+}
+/** Big coral head standing in the shallows: a family of rocks, the hero coral seated on the tallest, fans and sponges at its foot. kind 0 staghorn, 1 table coral */
+function reefHead(B, r, kind) {
+  const v = (r() * 5) | 0, a = REEF[(r() * 3) | 0], b = REEF[3 + ((r() * 2) | 0)], c = REEF[(r() * 3) | 0];
+  const turn = r() * TAU, head = () => {
+    boulder(B, 1.7, v); B.at(56, 0, 26, 0.7, 1, () => boulder(B, 1.15, v + 1)); B.at(-50, 0, 34, 2.2, 1, () => boulder(B, 0.85, v + 2)); B.at(-34, 0, -40, 4, 1, () => boulder(B, 1.3, v + 3));
+    B.at(0, kind ? 42 : 40, 0, turn, kind ? 1.6 : 1.45, () => (kind ? plates(B, v % 2, a) : staghorn(B, v % 3, a)));
+    B.at(58, 36, 24, 0.5, 0.95, () => seaFan(B, v % 2, b)); B.at(-54, 2, 58, 0, 1.15, () => sponge(B, v % 2, c)); B.at(22, 2, 58, 1, 0.9, () => staghorn(B, v % 3, b)); B.at(-40, 34, -40, 0, 1.1, () => brain(B, b));
+  };
+  B.near(head, head);
 }
 function turtle(B, cols = ['#2f7d5c', '#5fb36d', '#c6e08a']) {
   stamp(B, once('turtle', (g) => sheet(g, 7, 18, (u, v) => { const a = -v * TAU, e = u * 1.75, q = sin(a * 6) * sin(e * 6); return [cos(a) * sin(e) * 17, cos(e) * 11 + 3, sin(a) * sin(e) * 13.5, 0.4 + 0.35 * q - 0.2 * u]; }, { wrap: true })), cols);
@@ -436,7 +498,8 @@ function lighthouse(B) {
 // ------------------------------------------------------------------ jungle ruins
 const MOSS = ['#4f9a52', '#93cf66'];
 /** Friendly stone head, older than anyone remembers. mood 0 smiling, 1 surprised */
-function tiki(B, mood = 0) {
+function tiki(B, mood) { const model = () => headOf(B, mood); B.near(model, model); }
+function headOf(B, mood) {
   const S = STONE, dark = '#6a5a50';
   B.box(S, 72, 16, 62, 0, -4, 0, { b: 4 }); B.box(S, 58, 92, 46, 0, 10, 0, { b: 9 }); B.box(S, 66, 16, 54, 0, 70, 2, { b: 6 });
   for (const s of [-1, 1]) {
@@ -540,7 +603,7 @@ function seaMesh(ctx, look, isles) {
         #include <fog_fragment>
       }`.replace(/vV\(\)/g, '( vW - cameraPosition )') });
   const S = max(b.maxX - b.minX, b.maxY - b.minY) + 11000, m = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-PI / 2), mat);
-  m.position.set((b.minX + b.maxX) / 2, -6.5, (b.minY + b.maxY) / 2); m.renderOrder = -1; // first of the solids: the plain shared sea below is then skipped
+  m.position.set((b.minX + b.maxX) / 2, -6.5, (b.minY + b.maxY) / 2);
   return m;
 }
 
@@ -553,35 +616,83 @@ function sailBoat(B) {
 const fin = (g, pts, th = 1.2) => extrude(g, pts, -th, th, 0.2);
 function dolphin(B) {
   stamp(B, once('dolphin', (g) => {
-    const P = [[-40, 3, 1.6], [-30, 1, 4], [-16, 0, 8], [0, 0, 11], [14, 0, 10.6], [24, 0, 8.4], [30, -1, 5], [35, -2.4, 3.2], [41, -2.8, 2.6]];
-    sheet(g, 8, 12, (u, v) => { const q = P[Math.round(u * 8)], a = -v * TAU; return [q[0], q[1] + cos(a) * q[2], sin(a) * q[2] * 0.9, cos(a) < -0.2 ? 0.95 : 0.25 + 0.2 * cos(a)]; }, { wrap: true });
-    fin(g, [[-9, 9], [7, 9], [-7, 24]]); sheet(g, 1, 2, (u, v) => [-38 - u * 12 + abs(v - 0.5) * -8 * u, 3, (v - 0.5) * (4 + 34 * u), 0.2], { both: true });
-    for (const s of [-1, 1]) sheet(g, 1, 1, (u, v) => [12 - v * 10 - u * 10, -5 - u * 8, s * (8 + u * 15 - v * 2), 0.25], { both: true });
+    const P = [[-42, 3, 2.2], [-30, 1, 4.4], [-16, 0, 8.4], [0, 0, 11.4], [14, 0, 11], [24, 0, 8.6], [30, -1, 5], [35, -2.4, 3.6], [41, -2.8, 2.6], [43, -2.8, 0.4]];
+    sheet(g, 9, 12, (u, v) => { const q = P[Math.round(u * 9)], a = -v * TAU; return [q[0], q[1] + cos(a) * q[2], sin(a) * q[2] * 0.92, cos(a) < -0.2 ? 0.95 : 0.25 + 0.2 * cos(a)]; }, { wrap: true });
+    sheet(g, 4, 6, (u, v) => { const a = v * TAU, c = 17 * (1 - u) ** 0.8 + 1.5; return [-3 - 11 * u ** 1.3 + cos(a) * c / 2, 8 + 15 * u, sin(a) * (2.2 - 1.6 * u), 0.2]; }, { wrap: true }); // back fin
+    for (const s of [-1, 1]) {
+      foil(g, s, 4, (u) => [-42 - 9 * u ** 1.4, 3 + 2 * sin(u * 2.6), u * 19, 12 * (1 - u * u * 0.85), 3.4 * (1 - u * 0.8)], 0.2, 0.45);
+      foil(g, s, 3, (u) => [12 - 11 * u ** 1.3, -5 - 9 * u, 6 + u * 17, 11 * (1 - u * u * 0.8), 3 * (1 - u * 0.7)], 0.2, 0.6);
+    }
   }), ['#4a7fc0', '#7fb0e2', '#f4faff']);
   for (const s of [-1, 1]) B.sph('#24384f', 1.5, 27, 1.5, s * 6.2);
 }
-/** Whale resting at the surface with its tail up. */
+/** Whale cruising at the surface, nose towards +x, y 0 = waterline: long back with a ridge, pale grooved jaw, flippers spread on the water, flukes lifted clear behind. */
 function whale(B) {
-  const P = [[86, 0, 0], [83, 0, 17], [72, 0, 33], [52, 0, 45], [26, 0, 50], [0, 0, 47], [-26, 2, 39], [-50, 8, 29], [-70, 20, 20], [-84, 37, 13], [-92, 54, 9], [-96, 66, 7]]; // spine: x, y, girth
+  const P = [[134, 5, 0.5, 0.5], [131, 5, 9, 13], [122, 6, 18, 25], [106, 7, 26, 36], [84, 8, 32, 43], [56, 9, 36, 47], [26, 9, 36, 46], [-6, 8, 32, 41], [-38, 6, 26, 32], [-68, 5, 20, 23], [-96, 6, 15, 15], [-120, 11, 11.5, 10], [-142, 19, 9, 8], [-160, 27, 7, 7]]; // spine: x, height, girth up, girth sideways
+  const jaw = (x) => 14 * ss(134, 118, x) * ss(-10, 60, x) - 16 * ss(30, -30, x) + 2; // height of the line between blue back and pale jaw
   stamp(B, once('whale', (g) => {
-    sheet(g, 11, 20, (u, v) => { const [x, y, R] = P[Math.round(u * 11)], a = v * TAU; return [x, y + cos(a) * R * 0.86, sin(a) * R * 1.04, cos(a) < -0.05 ? 0.92 : 0.1 + 0.32 * cos(a)]; }, { wrap: true });
-    for (const s of [-1, 1]) { // flukes and flippers
-      sheet(g, 5, 3, (u, v) => { const c = (v - 0.5) * (24 * (1 - u) + 5) + 16 * sin(u * 2.2); return [-97 - c * 0.55, 70 + c * 0.85, s * u * 50, 0.12 + 0.25 * v]; }, { both: true });
-      sheet(g, 4, 3, (u, v) => [26 - u * 30 + (v - 0.5) * 28 * (1 - u * 0.65), -10 - 10 * u + 14 * u * u, s * (44 + u * 46), 0.15 + 0.2 * u], { both: true });
+    const seg = 34;
+    sheet(g, 13, seg, (u, v) => {
+      const [x, y, R, Z] = P[13 - Math.round(u * 13)], a = -v * TAU, h = y + cos(a) * R, ridge = max(0, cos(a)) ** 14 * 4 * ss(60, -20, x), low = h < jaw(x);
+      return [x, h + ridge, sin(a) * Z, low ? (Math.round(v * seg) % 2 && x > 20 && x < 130 ? 0.7 : 0.98) : 0.06 + 0.3 * max(0, cos(a))];
+    }, { wrap: true });
+    sheet(g, 5, 8, (u, v) => { const a = v * TAU, c = 34 * (1 - u) ** 0.9 + 3; return [-46 - 20 * u ** 1.4 + cos(a) * c / 2, 28 + 21 * u, sin(a) * (5 - 3.6 * u), 0.05 + 0.2 * u]; }, { wrap: true }); // back fin
+    for (const s of [-1, 1]) {
+      foil(g, s, 8, (u) => [-160 - 6 * sin(u * PI) - 34 * u ** 1.7, 29 + 13 * sin(u * 2.1) - 6 * u, u * 74 - 1.5, 38 * (1 - u ** 2.4) + 8 * sin(u * PI) + 2, 10 * (1 - u * 0.8)], 0.16, 0.86);
+      foil(g, s, 7, (u) => [58 - 44 * u ** 1.3, 5 + 9 * sin(u * 2.4) - 9 * u, 36 + u * 66, 34 * (1 - u ** 2.6 * 0.86), 9 * (1 - u * 0.75)], 0.2, 0.9);
     }
-  }), ['#3f74b8', '#6aa3dc', '#eef8ff']);
-  for (const s of [-1, 1]) { B.sph('#22364d', 4.4, 62, 7, s * 38); B.sph('#ffffff', 1.5, 64.5, 9.4, s * 40.6); B.sph(ROSE, 5, 53, -1, s * 44, 1, 0.6, 0.4); } for (let k = 0; k < 4; k++) B.sph('#dff0ff', 3, 40 - k * 14, 39 - k * k * 0.6, (k % 2 ? 1 : -1) * 6, 1.4, 0.4, 1);
+  }), ['#3568ae', '#6aa6e0', '#a9cdec', '#f3f8fb']);
+  for (const s of [-1, 1]) {
+    B.sph('#22364d', 5.2, 92, 25, s * 36.6, 1, 1.15, 0.4); B.sph('#ffffff', 1.9, 94.5, 28, s * 37.4); B.sph(ROSE, 6, 78, 17, s * 41.6, 1.2, 0.7, 0.35); // eye and cheek
+    B.sph('#2c5a9a', 2.4, 78, 40, s * 5, 1.6, 0.6, 1); // blowholes
+  }
+  for (const [x, z, k] of [[112, 10, 2.6], [104, -9, 2.2], [119, -2, 2], [96, 15, 1.8]]) B.sph('#d9ecf6', k, x, 8 + 26 * sqrt(max(0, 1 - ((x - 70) / 64) ** 2 * 0.72)), z, 1.3, 0.6, 1.3); // barnacle dots on the head
 }
+/** Froth along the whale's waterline: a wavy collar and a wake of patches behind. */
+function whaleFoam(B) {
+  const side = [[-104, 5], [-84, 15], [-60, 23], [-30, 34], [0, 41], [30, 45], [60, 45], [88, 40], [110, 30], [124, 15], [128, 0]], at = (q) => { const k = min(9.999, abs(q)), i = k | 0, f = k - i, s = Math.sign(q); return [side[i][0] + (side[i + 1][0] - side[i][0]) * f, s * (side[i][1] + (side[i + 1][1] - side[i][1]) * f)]; };
+  stamp(B, sheet(shape(), 1, 72, (u, v) => { const [x, z] = at(v * 20 - 10 || 0.001), w = 7 + 3 * sin(v * 60) + 2 * sin(v * 101); return [x * (1 + u * w / 130), 0.3 * (1 - u), z * (u ? 1 : 0.8) + Math.sign(z) * u * w, 1 - u * 0.3]; }, { both: true }), ['#c8f3ee', '#ffffff']);
+}
+/** Fountain from the blowhole: a soft column that opens into falling arcs. */
+function spout(B) {
+  const W = ['#c4ecf4', '#ffffff'];
+  B.lathe(W, [[7, 0], [4.4, 10], [3.8, 36], [6, 50], [9, 57], [7, 63], [0, 66]], 0, 0, 0, { seg: 10 });
+  for (let k = 0; k < 7; k++) { const a = k * 2.4, d = 7 + (k % 3) * 2; B.sph(W, 8 - (k % 3) * 1.4, cos(a) * d, 60 + (k % 2) * 5, sin(a) * d, 1, 0.85, 1); }
+  for (let k = 0; k < 9; k++) { // each jet breaks up into drops that shrink as they fall
+    const a = k / 9 * TAU, far = [30, 42, 24][k % 3], up = [70, 52, 82][k % 3], q = (u) => [cos(a) * (6 + far * u), 58 + up * u - (up + 34) * u * u, sin(a) * (6 + far * u)];
+    stamp(B, once('jet' + k, (g) => tube(g, [0, 0.16, 0.32, 0.46].map((u) => [...q(u), 4.4 - u * 5, 1 - u * 0.4]), 6)), W);
+    for (const [u, R] of [[0.62, 2.7], [0.78, 2], [0.93, 1.3]]) { const [x, y, z] = q(u); B.sph(W, R, x, y, z, 1, 1.25, 1); }
+  }
+}
+/** Ring of water thrown up where a dolphin leaves or meets the sea. */
+const splash = (B) => { for (let k = 0; k < 7; k++) { const a = k / 7 * TAU, h = 17 + (k * 5) % 3 * 4; stamp(B, once('spray' + k, (g) => tube(g, [[cos(a) * 9, -4, sin(a) * 9, 4.4, 0], [cos(a) * 13, h * 0.6, sin(a) * 13, 3, 0.6], [cos(a) * 21, h, sin(a) * 21, 1.4, 1]], 5)), ['#a8e6e8', '#ffffff']); } };
 function crab(B) {
   const c = ['#d9482f', '#ff8159']; B.sph(c, 7, 0, 6, 0, 1.35, 0.72, 1);
   for (const s of [-1, 1]) { B.cyl(c, 0.9, 0.9, 5, s * 3, 9, 4, { seg: 5 }); B.sph('#fffaf0', 2.1, s * 3, 14.6, 4); B.sph('#2b3a4a', 1.1, s * 3, 14.8, 5.8); B.sph(c, 3.9, s * 13, 9, 6, 1, 0.85, 1.1); B.cone(c, 2, 5, s * 14.5, 11, 8, { seg: 5, rx: 0.5 }); for (let k = 0; k < 3; k++) B.cyl(c, 0.8, 1.1, 8, s * 14, 0, -5 + k * 4, { rz: s * 0.9, seg: 4 }); }
 }
 
+/** Two builders filled with the same places: the full models are drawn up close, the plain ones once their map tile is `far` units away. */
+export function byDistance(full, plain, far) {
+  const tiles = new Map(), out = new THREE.Group();
+  for (const [b, level] of [[full, 0], [plain, 1]]) {
+    const keys = [...b.buckets].filter(([, q]) => q.idx.length).map(([k]) => k);
+    b.build().children.forEach((m, n) => {
+      const [, i, j] = keys[n].split('|'), lod = tiles.get(keys[n]) || new THREE.LOD(); tiles.set(keys[n], lod);
+      lod.position.set((+i + 0.5) * b.chunk, 0, (+j + 0.5) * b.chunk); m.position.copy(lod.position).negate(); (lod.userData.m ||= [])[level] = m;
+    });
+  }
+  for (const lod of tiles.values()) { for (const level of [0, 1]) lod.addLevel(lod.userData.m[level] || new THREE.Object3D(), level * far); out.add(lod); }
+  return out;
+}
+
 export function build(ctx, B, anim, scene, look) {
   const r = mulberry(1962064047), { half, N } = ctx, isles = [], boards = [], pools = [], still = (m) => { scene.add(m); return m; };
   // leaf cards and lamps are light, so they share map tiles twice as wide: half the draw calls
-  const bucket = B.bucket, wide = (q) => Math.floor(q / B.chunk / 2) * B.chunk * 2 + 1;
-  B.bucket = (type, x, z) => (type === 'main' ? bucket.call(B, type, x, z) : bucket.call(B, type, wide(x), wide(z)));
+  const bucket = B.bucket, wide = (q) => Math.floor(q / B.chunk / 2) * B.chunk * 2 + 1, full = new B.constructor({ chunk: 700 }), plain = new B.constructor({ chunk: 700 }); let to = null;
+  const unused = new B.constructor({ chunk: 1e9 }); // the leaves of a plain model: the full one's are drawn at every distance
+  B.bucket = (type, x, z) => (type !== 'main' && to === plain ? unused.bucket(type, x, z) : type !== 'main' ? bucket.call(B, type, wide(x), wide(z)) : to ? to.bucket(type, x, z) : bucket.call(B, type, x, z));
+  /** What fn builds is only drawn from nearby. Across the bay you see what `low` builds instead (often fn again, with B.lo on), or nothing if it is small. */
+  B.near = (fn, low) => { if (to || B.lo) return fn(); to = full; fn(); if (low) { const lo = B.lo; to = plain; B.lo = true; low(); B.lo = lo; } to = null; };
   /** Run fn at lap sample i, d units beyond the road edge (d < 0: left). Local +z looks back at the road, +x runs along it. */
   const put = (i, d, fn, { turn = 0, s = 1, y = 0, clear = 30 } = {}) => {
     const lat = Math.sign(d) * (half + abs(d)), f = ctx.frame(i, lat); if (ctx.near(f.x, f.z).d < half + clear) return; // too close to another stretch of road
@@ -591,7 +702,7 @@ export function build(ctx, B, anim, scene, look) {
   /** Copse of palms with a little ground dressing: tallest in the middle, all leaning seaward. */
   const grove = (i, d, n, spread = 5, tint = 0) => {
     for (let k = 0; k < n; k++) put(i + (k - (n - 1) / 2) * spread + from(-0.8, 0.8), d + Math.sign(d) * ((k % 2) * 46 - 18 + from(-8, 8)), () => palm(B, k === (n >> 1) ? 4 : (k * 2 + i | 0) % 4, (tint + (k === 1)) % 3), { turn: from(0.5, 2.6), s: from(0.86, 1.08), clear: 130 });
-    put(i + from(-2, 2), d * 0.9, () => { dune(B, 1, 3); B.at(20, 0, 6, 1, 0.6, () => boulder(B, 1, n % 5)); });
+    put(i + from(-2, 2), d * 0.9, () => { dune(B, 1, 3); B.near(() => B.at(20, 0, 6, 1, 0.6, () => boulder(B, 1, n % 5))); });
   };
   const isle0 = (x, z, R, H, seed, { sx = 1, ry = 0, cols = ISLE, ...o } = {}, fn) => {
     const u0 = (1 - 5.5 / (H + 12)) ** (1 / (o.power || 1.6)); isles.push({ x, z, far: R * 1.4 * max(1, sx), rad: (w) => { const a = w + ry; return R * u0 * (1 + 0.10 * sin(a * 2 + seed) + 0.07 * sin(a * 3 - seed * 2) + 0.03 * sin(a * 7 + seed)) * hypot(cos(a) * sx, sin(a)); } });
@@ -604,23 +715,23 @@ export function build(ctx, B, anim, scene, look) {
     const seed = i * 0.7, edge = (a) => 1 + 0.12 * sin(a * 2 + seed) + 0.08 * sin(a * 3 + seed * 2);
     stamp(B, sheet(shape(), 3, 26, (u, v) => { const a = -v * TAU, k = R * edge(a) * (0.86 + u * 0.42); return [cos(a) * k * 1.25, [0.9, 2.6, 1.6, 0.1][Math.round(u * 3)], sin(a) * k * 0.86, u]; }, { wrap: true }), ['#c7a56e', '#d9bb84', '#f3d79c']);
     pools.push(B.M.clone(), Array.from({ length: 26 }, (_, k) => { const a = k / 26 * TAU, q = R * edge(a) * 0.95; return [cos(a) * q * 1.25, sin(a) * q * 0.86]; }));
-    for (let k = 0; k < 6; k++) { const a = k * 1.05 + seed, q = R * edge(a) * 1.04; B.at(cos(a) * q * 1.25, 0, sin(a) * q * 0.86, a, from(0.35, 0.7), () => boulder(B, 1, k % 5, REEFROCK)); }
-    B.at(-R * 0.62, 0, -R * 0.5, 0, 1, () => reefPatch(B, r, big)); B.lo = true; B.at(R * 0.9, 0, -R * 0.42, 0, 0.8, () => reefPatch(B, r, big * 0.8)); B.lo = false;
+    B.near(() => { for (let k = 0; k < 6; k++) { const a = k * 1.05 + seed, q = R * edge(a) * 1.04; B.at(cos(a) * q * 1.25, 0, sin(a) * q * 0.86, a, from(0.35, 0.7), () => boulder(B, 1, k % 5)); } });
+    B.at(-R * 0.62, 0, -R * 0.5, 0, 1, () => reefPatch(B, r, big)); B.at(R * 0.9, 0, -R * 0.42, 0, 0.8, () => reefPatch(B, r, big * 0.8));
   });
 
   // ---- promenade: striped huts behind a boardwalk on the sea side, open beach on the lagoon side
   const walk = [27, 99];
-  for (let i = walk[0]; i < walk[1]; i++) put(i, -128, () => B.box(PALE, 13.3, 3, 54, 0, 5, 0, { j: 0.05, b: 0.6 }));
+  for (let i = walk[0]; i < walk[1]; i++) put(i, -128, () => { const plank = () => B.box(PALE, 13.3, 3, 54, 0, 5, 0, { j: 0.05, b: 0.6 }); B.near(plank, plank); });
   for (let i = walk[0]; i < walk[1]; i += 6) {
     put(i, -128, () => { for (const z of [-22, 22]) B.box(WOOD, 88, 5, 4, 40, 1, z, { b: 0.6 }); });
     put(i, -158, () => { B.cyl(CREAM, 2.8, 2.4, 62, 0, 0, 0, { seg: 8 }); B.sph('#ffe9a8', 4.6, 0, 65, 0, 1, 1, 1, { glow: true }); B.cyl(ROPE, 1, 1, 84, 0, 26, 0, { rz: PI / 2, seg: 4 }); for (let k = 1; k < 8; k++) B.sph([CORAL, '#fff3c4', AQUA][k % 3], 2.2, k * 10.5, 62 - 11 * sin(k / 8 * PI), 0, 1, 1, 1, { glow: k % 3 === 1 }); });
   }
-  [[31, CORAL, NAVY, 0], [36, MINT, '#2f8f93', 1], [41, BUTTER, '#d9694e', 2], [70, AQUA, '#d9694e', 1], [75, ROSE, '#2f8f93', 0], [80, '#fff0d0', '#d9694e', 2], [85, MINT, NAVY, 0], [95, CORAL, '#2f8f93', 1]].forEach(([i, wall, roof, v]) => put(i, -212, () => hut(B, wall, roof, v), { s: 1.04 }));
-  put(56, -216, () => kiosk(B, boards), { s: 1.02 }); for (const [i, c] of [[49, CORAL], [51.4, AQUA]]) put(i, -186, () => { B.cyl(PALE, 1.6, 1.6, 18, 0, 0, 0); B.cyl(CREAM, 11, 11, 2, 0, 18, 0); parasol(B, c, 0.9, 0.04); });
+  [[31, CORAL, NAVY, 0], [36, MINT, '#2f8f93', 1], [41, BUTTER, '#d9694e', 2], [70, AQUA, '#d9694e', 1], [75, ROSE, '#2f8f93', 0], [80, '#fff0d0', '#d9694e', 2], [85, MINT, NAVY, 0], [95, CORAL, '#2f8f93', 1]].forEach(([i, wall, roof, v]) => put(i, -212, () => { const model = () => hut(B, wall, roof, v); B.near(model, model); }, { s: 1.04 }));
+  put(56, -216, () => B.near(() => kiosk(B, boards), () => kiosk(B, [])), { s: 1.02 }); for (const [i, c] of [[49, CORAL], [51.4, AQUA]]) put(i, -186, () => { B.cyl(PALE, 1.6, 1.6, 18, 0, 0, 0); B.cyl(CREAM, 11, 11, 2, 0, 18, 0); parasol(B, c, 0.9, 0.04); });
   grove(46, -238, 3, 3); grove(63.5, -240, 2, 4, 1); grove(90, -236, 3, 3, 0); grove(24, -238, 3, 5, 1);
   // the beach
   const shade = (i, d, v, s = 0.82) => put(i, d, () => { shadeTree(B, v, ['#3b9560', '#a5dc74']); dune(B, 1, 2); }, { s, turn: from(0, 6) });
-  const sunbathe = (i, d, c1, c2, kind) => put(i, d, () => { parasol(B, c1); B.at(-26, 0, 10, 0.25, 1, () => (kind ? lounger(B, c2) : towel(B, c2))); B.at(24, 0, 14, -0.12, 1, () => (kind ? lounger(B, c2) : towel(B, c1))); if (kind) B.at(48, 0, 26, 0, 1, () => ball(B, 9, [CORAL, CREAM, AQUA, CREAM, BUTTER, CREAM])); }, { turn: from(-0.4, 0.4) });
+  const sunbathe = (i, d, c1, c2, kind) => put(i, d, () => B.near(() => { parasol(B, c1); B.at(-26, 0, 10, 0.25, 1, () => (kind ? lounger(B, c2) : towel(B, c2))); B.at(24, 0, 14, -0.12, 1, () => (kind ? lounger(B, c2) : towel(B, c1))); if (kind) B.at(48, 0, 26, 0, 1, () => ball(B, 9, [CORAL, CREAM, AQUA, CREAM, BUTTER, CREAM])); }), { turn: from(-0.4, 0.4) });
   sunbathe(31, 120, CORAL, AQUA, 1); sunbathe(36.5, 172, BUTTER, ROSE, 0); sunbathe(41, 128, AQUA, BUTTER, 0); put(53, 196, () => lifeguard(B), { turn: 0.25 }); put(47, 178, () => rowBoat(B, CORAL), { turn: 0.7, y: -2 });
   sunbathe(64, 138, CORAL, CREAM, 1); sunbathe(69, 186, AQUA, CORAL, 0); sunbathe(83, 126, BUTTER, AQUA, 0); put(76, 132, () => boardRack(B, [[CORAL, CREAM], [MINT, NAVY], [BUTTER, CORAL]]));
   put(90, 152, () => { pail(B, CORAL, 0.5); B.at(26, 0, 8, 0, 0.55, () => spade(B, AQUA)); B.at(-34, 0, -6, 0, 0.4, () => pail(B, BUTTER)); });
@@ -630,15 +741,16 @@ export function build(ctx, B, anim, scene, look) {
   put(122, -186, () => { B.at(0, 0, 0, 0, 1.25, () => clam(B)); B.at(76, 0, -14, 0, 1.2, () => reefPatch(B, r, 1.1)); B.at(-78, 0, -8, 0, 1, () => reefPatch(B, r, 0.8)); seaStar(B); }, { turn: -0.5 });
   pool(140, 196, 40, 1); pool(158, -198, 46, 1.15); pool(212, 196, 44, 1.1); pool(236, -194, 40, 0.95); pool(256, 188, 34, 0.8);
   grove(174, 226, 3, 4, 1); grove(146, -232, 2, 4); grove(222, -226, 3, 4); shade(244, 214, 0, 0.9);
-  put(170, -170, () => turtle(B), { turn: 1.2, s: 1.15 }); put(173, -196, () => turtle(B), { turn: 1.5, s: 0.8 }); put(228, 168, () => turtle(B), { turn: -1.9 });
+  put(170, -170, () => B.near(() => turtle(B)), { turn: 1.2, s: 1.15 }); put(173, -196, () => B.near(() => turtle(B)), { turn: 1.5, s: 0.8 }); put(228, 168, () => B.near(() => turtle(B)), { turn: -1.9 });
   rockArch(B, ctx, 192);
-  const reef = (i, d, s) => { const lat = Math.sign(d) * (half + abs(d)), f = ctx.frame(i, lat); if (ctx.near(f.x, f.z).d < half + 330) return; isles.push({ x: f.x, z: f.z, far: 20 * s, rad: () => 20 * s }); B.at(f.x, -9, f.z, r() * TAU, s, () => { reefPatch(B, r, 1.6); }); };
-  B.lo = true; for (const [i, d, s] of [[112, 390, 1.5], [134, -410, 1.7], [150, 420, 1.6], [178, -430, 1.6], [204, 400, 1.5], [214, -400, 1.5], [250, -420, 1.8], [566, -400, 1.6], [606, -420, 1.8], [650, -400, 1.5]]) reef(i, d, s); B.lo = false;
+  /** Coral head in the shallows off the beach. kind 0 staghorn, 1 table coral */
+  const reef = (i, d, s, kind) => { const lat = Math.sign(d) * (half + abs(d)), f = ctx.frame(i, lat); if (ctx.near(f.x, f.z).d < half + 330) return; isles.push({ x: f.x, z: f.z, far: 90 * s, rad: () => 58 * s }); B.at(f.x, -13, f.z, -f.a + (d > 0 ? PI : 0) + from(-0.4, 0.4), s, () => reefHead(B, r, kind)); };
+  for (const [i, d, s, kind] of [[112, 400, 1.35, 0], [134, -420, 1.6, 1], [150, 430, 1.5, 1], [178, -440, 1.5, 0], [204, 410, 1.3, 0], [214, -410, 1.4, 1], [250, -430, 1.6, 0], [566, -410, 1.55, 1], [606, -430, 1.6, 0], [650, -410, 1.4, 1]]) reef(i, d, s, kind);
 
   // ---- harbour
   put(283, -206, () => shed(B, '#fff0d6', '#d9694e'), { turn: 0.1 }); put(291, -214, () => shed(B, AQUA, NAVY, 76)); put(301, -208, () => shed(B, ROSE, '#2f8f93', 82), { turn: -0.08 });
-  put(296, -132, () => { netRack(B); B.at(64, 0, 0, 0.3, 1, () => { crate(B); B.at(2, 16, 0, 0.3, 0.9, () => crate(B)); B.at(25, 0, 4, 0.1, 1, () => crate(B, 1, ['#c9785a', '#f2ab80'])); }); });
-  put(286, -138, () => { lobsterPot(B); B.at(3, 11, 0, 0.1, 1, () => lobsterPot(B)); B.at(40, 0, 6, 0.6, 1, () => lobsterPot(B)); B.at(-34, 0, 4, 0, 1, () => barrel(B)); B.at(-54, 0, -8, 0, 1, () => barrel(B)); });
+  put(296, -132, () => { netRack(B); B.near(() => B.at(64, 0, 0, 0.3, 1, () => { crate(B); B.at(2, 16, 0, 0.3, 0.9, () => crate(B)); B.at(25, 0, 4, 0.1, 1, () => crate(B, 1, ['#c9785a', '#f2ab80'])); })); });
+  put(286, -138, () => B.near(() => { lobsterPot(B); B.at(3, 11, 0, 0.1, 1, () => lobsterPot(B)); B.at(40, 0, 6, 0.6, 1, () => lobsterPot(B)); B.at(-34, 0, 4, 0, 1, () => barrel(B)); B.at(-54, 0, -8, 0, 1, () => barrel(B)); }));
   put(317, -240, () => { jetty(B, 330); B.at(-74, -9, -120, 1.45, 1, () => fishBoat(B, AQUA)); B.at(72, -9, -210, -1.7, 1, () => fishBoat(B, '#fff0d0')); B.at(56, -8, -70, 1.7, 1, () => rowBoat(B, CORAL)); B.at(0, 12, -340, 0.3, 1, () => { crate(B); B.at(30, 0, 6, 1, 1, () => barrel(B)); B.at(-34, 0, 4, 0.4, 1, () => lobsterPot(B)); }); });
   put(312, -150, () => rowBoat(B, NAVY), { turn: 1.1 }); put(327, -160, () => rowBoat(B, BUTTER), { turn: -0.8 });
   { const f = ctx.frame(346, -(half + 640)); isle0(f.x, f.z, 250, 62, 2, { ry: -f.a, sx: 1.2, green: 0.42, power: 2.6 }, () => {
@@ -660,16 +772,16 @@ export function build(ctx, B, anim, scene, look) {
 
   // ---- wreck cove
   { const f = ctx.frame(601, half + 590); isle0(f.x, f.z, 260, 14, 4, { ry: -f.a, sx: 1.15, green: 2, power: 2 }, () => {
-    const M = B.M.clone(); B.at(-10, -10, -6, 0.42, 1, () => { B.M.multiply(new THREE.Matrix4().makeRotationX(0.2)).multiply(new THREE.Matrix4().makeRotationZ(0.05)); wreck(B); }); B.M.copy(M);
+    const M = B.M.clone(); B.at(-10, -10, -6, 0.42, 1, () => { B.M.multiply(new THREE.Matrix4().makeRotationX(0.2)).multiply(new THREE.Matrix4().makeRotationZ(0.05)); B.near(() => wreck(B), () => wreck(B)); }); B.M.copy(M);
     B.at(-40, 8, 130, 0.4, 1.1, () => chest(B)); B.at(60, 8, 140, 0, 1, () => { barrel(B); B.at(34, 9, 10, 0.7, 1, () => { B.M.multiply(new THREE.Matrix4().makeRotationX(PI / 2)); barrel(B); }); }); B.at(-190, 4, 60, 2, 1, () => palm(B, 1, 1)); B.at(-205, 2, 20, 1, 0.9, () => palm(B, 0)); B.at(190, 0, 80, 5, 1, () => palm(B, 2, 2)); B.at(150, 5, 130, 0, 1.2, () => boulder(B, 1.6, 3));
   }); ctx.mark('wreck', f.x, f.z); }
-  put(548, -186, () => turtle(B), { turn: 0.6, s: 1.2 }); put(551, -214, () => turtle(B), { turn: 0.9, s: 0.8 }); put(610, -190, () => { chest(B); B.at(50, 0, 4, 0.3, 1, () => barrel(B)); }, { turn: 0.2, s: 0.95 });
+  put(548, -186, () => B.near(() => turtle(B)), { turn: 0.6, s: 1.2 }); put(551, -214, () => B.near(() => turtle(B)), { turn: 0.9, s: 0.8 }); put(610, -190, () => { chest(B); B.at(50, 0, 4, 0.3, 1, () => barrel(B)); }, { turn: 0.2, s: 0.95 });
   pool(536, 192, 38, 0.95); pool(580, -196, 46, 1.15); pool(640, 190, 38, 0.95); pool(662, -196, 42, 1.05);
-  grove(530, -224, 3); grove(562, -226, 3, 4, 1); shade(596, -214, 0, 0.9); grove(630, -224, 3, 4, 2); shade(668, 210, 1);
+  grove(530, -224, 3); grove(545, -226, 3, 4, 1); shade(625, -206, 0, 0.9); grove(638, -224, 3, 4, 2); shade(668, 210, 1);
 
   // ---- tiki jungle, ending at the lookout
   jungleFloor(ctx, still, 686, 872);
-  const bed = (i, d, s = 1, warm = 0) => put(i, d, () => { banana(B, (i | 0) % 2, JUNGLE); B.at(30, 0, 14, i, 0.95, () => taro(B, (i | 0) % 3)); if (s > 1) B.at(-32, 0, 10, i * 2, 0.8, () => taro(B, (i + 1 | 0) % 3, ['#237a5c', '#4fb768', '#b4e07e'])); else B.tuft(['#1f7f52', '#8fd66a'], 1.7, -28, 0, 8, { cell: LEAF.fern, n: 3 }); B.tuft(['#1f7f52', '#7fcf62'], 1.9, 10, 0, 26, { cell: LEAF.fern, n: 3 }); if (warm) B.at(-8, 0, 34, 0, 0.9, () => blossomBush(B, 1, warm > 1 ? ['#f08a3c', '#ffc27a'] : ['#e8557a', '#ff97a4'])); }, { s, turn: from(-0.5, 0.5) });
+  const bed = (i, d, s = 1, warm = 0) => put(i, d, () => { banana(B, (i | 0) % 2, JUNGLE); B.near(() => { B.at(30, 0, 14, i, 0.95, () => taro(B, (i | 0) % 3)); if (s > 1) B.at(-32, 0, 10, i * 2, 0.8, () => taro(B, (i + 1 | 0) % 3, ['#237a5c', '#4fb768', '#b4e07e'])); }); if (s <= 1) B.tuft(['#1f7f52', '#8fd66a'], 1.7, -28, 0, 8, { cell: LEAF.fern, n: 3 }); B.tuft(['#1f7f52', '#7fcf62'], 1.9, 10, 0, 26, { cell: LEAF.fern, n: 3 }); if (warm) B.at(-8, 0, 34, 0, 0.9, () => blossomBush(B, 1, warm > 1 ? ['#f08a3c', '#ffc27a'] : ['#e8557a', '#ff97a4'])); }, { s, turn: from(-0.5, 0.5) });
   for (const [i, d, s, w] of [[692, 120, 1, 1], [698, 196, 1.2, 0], [712, -126, 1, 0], [716, 170, 1.2, 2], [727, 128, 1, 0], [732, -190, 1.3, 1], [742, 190, 1.3, 0], [750, -132, 1, 0], [762, 134, 1.1, 1], [772, -128, 1, 2], [778, 196, 1.3, 0], [790, 140, 1, 0], [796, -196, 1.2, 0], [806, 178, 1.2, 1], [818, -134, 1, 0], [826, 132, 1.05, 0], [840, 188, 1.2, 2], [852, -176, 1.1, 1], [862, 140, 0.9, 0]]) bed(i, d, s, w);
   for (const s of [-1, 1]) put(706, s * 104, () => tiki(B, s > 0 ? 1 : 0), { turn: s * 0.75, s: 0.98 }); put(757, 206, () => ruin(B), { turn: -0.15 }); put(784, -134, () => tiki(B, 1), { turn: 0.5, s: 0.7 }); put(812, 150, () => { B.at(-26, 0, 0, 0.3, 1, () => column(B, 40, true)); B.at(30, 0, -20, 0, 1, () => column(B, 62)); });
   grove(690, 216, 3, 4, 2); grove(722, 226, 2, 4, 2); grove(768, 238, 3, 5, 2); grove(812, -216, 3, 4, 0); grove(842, 226, 3, 5, 2); grove(868, -214, 2, 5); grove(880, 220, 3, 4, 1);
@@ -678,7 +790,7 @@ export function build(ctx, B, anim, scene, look) {
   put(890, -170, () => { boulder(B, 1.8, 0); B.at(34, 0, 14, 0, 1, () => boulder(B, 1, 2)); dune(B, 1.3, 4); }); put(888, 164, () => blossomBush(B, 1.5));
 
   // ---- the gap: rocky landfalls, sea stacks to thread between, and the residents
-  for (const [i, dir] of [[907, 1], [983, -1]]) landEnd(ctx, B, i, dir);
+  const foam = []; for (const [i, dir] of [[907, 1], [983, -1]]) landEnd(ctx, B, i, dir, foam); gapFoam(foam, look, still);
   { const s1 = ctx.frame(934, -(half + 260)), s2 = ctx.frame(952, half + 300), s3 = ctx.frame(926, half + 420); for (const [f, R, H, q] of [[s1, 74, 150, 2], [s2, 84, 190, 5], [s3, 60, 104, 7]]) isle0(f.x, f.z, R * 1.7, 6, q, { green: 2 }, () => { rock(R, H, q); rock(R * 0.55, H * 0.55, q + 3, R * 1.1, R * 0.4); crown(0, H + 4, 0, R * 0.5); B.at(-R * 0.2, H - 4, 0, q, 0.8, () => palm(B, 1, 1, false)); }); }
 
   // ---- castle beach
@@ -691,7 +803,7 @@ export function build(ctx, B, anim, scene, look) {
   for (let i = 6; i < N; i += 9 + r() * 8) for (const s of [-1, 1]) {
     if (ctx.inZone(i, 'glide', 12) || (i > 680 && i < 880) || r() < 0.3) continue;
     const wet = ctx.inZone(i, 'water', 6);
-    put(i, s * from(wet ? 140 : 66, wet ? 170 : 104), () => { const q = r(); if (q < 0.4) dune(B, from(0.8, 1.2), 3); else if (q < 0.7) { shell(B, [['#ef8f86', '#ffd7c2', '#fff4e6'], ['#c79be0', '#f0dcf8', '#ffffff']][(r() * 2) | 0]); B.at(16, 0, 9, 2, 0.6, () => shell(B, ['#e8b46a', '#ffe6b0', '#fffaf0'])); } else { seaStar(B); B.at(-20, 0, 8, 1, 0.55, () => boulder(B, 0.7, 1)); } }, { turn: r() * TAU });
+    put(i, s * from(wet ? 140 : 66, wet ? 170 : 104), () => B.near(() => { const q = r(); if (q < 0.4) dune(B, from(0.8, 1.2), 3); else if (q < 0.7) { shell(B, [['#ef8f86', '#ffd7c2', '#fff4e6'], ['#c79be0', '#f0dcf8', '#ffffff']][(r() * 2) | 0]); B.at(16, 0, 9, 2, 0.6, () => shell(B, ['#e8b46a', '#ffe6b0', '#fffaf0'])); } else { seaStar(B); B.at(-20, 0, 8, 1, 0.55, () => boulder(B, 0.7, 1)); } }), { turn: r() * TAU });
   }
 
   // ---- out at sea
@@ -700,30 +812,52 @@ export function build(ctx, B, anim, scene, look) {
   for (const [x, z, R, H, seed, n] of islets) { if (ctx.near(x, z).d < half + 330 + R) continue; isle0(x, z, R, H, seed, { rings: 6, seg: 20 }, () => { for (let k = 0; k < n; k++) B.at(R * 0.4 * cos(k * 2.3 + seed), H * 0.62, R * 0.4 * sin(k * 2.3 + seed), k * 2 + seed, from(1, 1.35), () => palm(B, (k + seed) % 5, k % 3, false)); if (R > 145) { rock(R * 0.3, R * 0.62, seed, -R * 0.35, -R * 0.2); crown(-R * 0.35, R * 0.64, -R * 0.2, R * 0.2); } boulder(B, 2.2, seed % 5); }); }
   for (const [x, z, H, q] of [[5600, 1500, 620, 1], [5950, 1900, 460, 4], [1500, 6300, 560, 6], [-700, -3000, 480, 3], [3900, -2600, 560, 5]]) isle0(x, z, H * 0.75, 20, q, { green: 2 }, () => { rock(H * 0.34, H * 0.8, q); rock(H * 0.24, H * 0.5, q + 2, H * 0.36, H * 0.12); });
   volcano(B, anim, scene, isles, -3300, 3000);
+  // where the whale rests, left of the flight line; foam where the sea laps round it
+  const wf = ctx.frame(957, -(half + 130)), whaleAt = { x: wf.x, y: -8, z: wf.z, ry: -wf.a + 0.22, s: 1.05 };
+  B.at(wf.x, -5.4, wf.z, whaleAt.ry, whaleAt.s, () => whaleFoam(B));
   B.lo = false;
 
   signs(boards, still); poolWater(pools, still); scene.add(seaMesh(ctx, look, isles)); wetSand(ctx, still);
-  life(ctx, anim, scene, r);
-  delete B.bucket; // back to the normal tiles for whoever builds next
+  life(ctx, anim, scene, r, whaleAt);
+  scene.add(byDistance(full, plain, 1100));
+  delete B.bucket; delete B.near; // back to the normal tiles for whoever builds next
 }
 
-/** Natural rock arch over the swim: feet on the banks, underside well above the racers. */
+/** Natural rock arch over the swim: layered sandstone, feet buried in fallen blocks, underside well above the racers. */
 function rockArch(B, ctx, i) {
-  const f = ctx.frame(i, 0), W = ctx.half + 92, H = 206;
+  const f = ctx.frame(i, 0), W = ctx.half + 92, H = 206, beds = [-30, 15, 46, 82, 108, 142, 170, 196, 260];
   B.at(f.x, 0, f.z, -f.a, 1, () => {
-    const mid = (u) => { const a = PI * u; return [6 * sin(a * 3), H * sin(a) ** 0.8 - 14, -cos(a) * W * (1 + 0.05 * sin(a * 2 + 1))]; };
+    const spine = (u) => { const a = PI * u; return [6 * sin(a * 3), H * sin(a) ** 0.8 - 14, -cos(a) * W * (1 + 0.05 * sin(a * 2 + 1))]; };
+    /** Rock layer at height y: how far it steps out (-1..1) and its colour. */
+    const bed = (y) => { const k = beds.findIndex((b) => b > y), q = (y - beds[k - 1]) / (beds[k] - beds[k - 1]); const mid = [0.7, 0.5, 0.82][k % 3]; return [ss(0, 0.2, q) * (1 - 0.6 * ss(0.62, 1, q)) * 2 - 1, y < 20 ? 0.12 : 0.08 + (mid - 0.08) * ss(0.02, 0.3, q) + (1 - mid) * ss(0.7, 0.95, q)]; };
     const skin = (u, a, k) => { // point on the arch surface: a = 0 on top, going round the tube
-      const [x, y, z] = mid(u), [, y1, z1] = mid(min(1, u + 0.01)), [, y0, z0] = mid(max(0, u - 0.01)), L = hypot(y1 - y0, z1 - z0) || 1, ny = (z1 - z0) / L, nz = -(y1 - y0) / L, foot = abs(u - 0.5) * 2;
-      const R = (29 + 27 * foot ** 4) * k * (1 + 0.1 * sin(a * 3 + u * 9) + 0.055 * sin(u * 40 + sin(a) * 2) + 0.04 * sin(a * 5 - u * 17)), n = cos(a) * R * (cos(a) < 0 && foot < 0.6 ? 0.75 : 1);
-      return [x + sin(a) * R * 1.4, y + ny * n, z + nz * n];
+      const [x, y, z] = spine(u), [, y1, z1] = spine(min(1, u + 0.01)), [, y0, z0] = spine(max(0, u - 0.01)), foot = abs(u - 0.5) * 2, rise = (z1 - z0) * (1 - ss(0.25, 0.7, foot)), L = hypot(y1 - y0, rise) || 1, ny = rise / L, nz = -(y1 - y0) / L; // the legs are sliced level, so the beds run round them cleanly
+      const R = (29 + 27 * foot ** 4) * k * (1 + 0.1 * sin(a * 3 + u * 9) + 0.05 * sin(a * 5 - u * 17) + 0.04 * sin(a * 2 + u * 31)), n = cos(a) * R * (cos(a) < 0 && foot < 0.6 ? 0.75 : 1);
+      const [out] = bed(y + ny * n + 5 * sin(a * 2 + u * 5)), e = 1 + 0.12 * out;
+      return [x + sin(a) * R * 1.4 * e, y + ny * n * e, z + nz * n * e];
     };
-    stamp(B, sheet(shape(), 40, 16, (u, v) => { const a = v * TAU; return [...skin(u, a, 1), 0.6 + 0.24 * sin(u * 40 + sin(a) * 2) + 0.1 * cos(a)]; }, { wrap: true }), ['#8b7b74', '#b49a80', '#d6bf9b', '#efdfba']);
-    stamp(B, sheet(shape(), 54, 8, (u, v) => { const w = 0.16 + u * 0.68, e = abs(v - 0.5) * 2, half = 1.25 + 0.3 * abs(sin(u * 34)) + 0.2 * sin(u * 13); return [...skin(w, (v - 0.5) * 2 * half * min(1, 0.25 + 9 * u * (1 - u)), e === 1 ? 0.98 : 1.11), e === 1 ? 0 : 1 - e * 0.7]; }), ['#2c8250', '#4fae5c', '#8bd267', '#b2e47a']);
-    for (const [u, s] of [[0.3, 20], [0.42, 26], [0.55, 24], [0.68, 21]]) { const [x, y, z] = mid(u); B.puff(['#23875a', '#86d267'], s, x + 6, y + 30, z, 1.2, 0.6, 1.3); }
-    for (const [u, k] of [[0.36, 0], [0.5, 1], [0.62, 0]]) { const [x, y, z] = mid(u); B.at(x - 26, y + 24, z, k, 0.9, () => blossomBush(B, 0.9)); }
-    for (let k = 0; k < 30; k++) { const u = 0.19 + k * 0.0214, [x, y, z] = skin(u, -1.3, 1.12), h = 24 + (k * 7) % 5 * 7; B.card(['#8fd668', '#3a9a58'], 26, -h, x - 1, y + 7, z, { cell: LEAF.fern, ry: PI / 2, sway: 0.6 }); } // hanging ferns
-    for (const s of [-1, 1]) B.at(-52, 0, s * (W + 4), 0, 1, () => { boulder(B, 1.5, 1, ['#7f7a80', '#cdb894']); B.at(-20, 0, s * 24, 1, 1, () => staghorn(B, 1, REEF[1])); });
-    B.at(-20, 0, W + 62, 0, 1.1, () => palm(B, 1, 1));
+    stamp(B, sheet(shape(), 124, 22, (w, v) => { // more rows in the legs, where the beds cross them
+      const u = w - 0.085 * sin(w * TAU), a = v * TAU, p = skin(u, a, 1); return [...p, bed(p[1] + 5 * sin(a * 2 + u * 5))[1]];
+    }, { wrap: true }), SANDSTONE);
+    // moss: a thick mat with a scalloped hem, thinning out to a point at both ends
+    stamp(B, sheet(shape(), 76, 10, (u, v) => {
+      const w = 0.13 + u * 0.74, e = abs(v - 0.5) * 2, half = (1.2 + 0.42 * abs(sin(u * 31)) ** 0.7 + 0.3 * sin(u * 11 + 1)) * sqrt(sin(PI * min(0.995, max(0.005, u))));
+      return [...skin(w, (v - 0.5) * 2 * half, e === 1 ? 0.96 : e > 0.75 ? 1.12 : 1.15 + 0.03 * sin(u * 60 + v * 9)), e === 1 ? 0 : 1 - e * 0.72];
+    }), ['#2c8250', '#4fae5c', '#8bd267', '#b2e47a']);
+    for (const [u, s] of [[0.3, 20], [0.42, 26], [0.55, 24], [0.68, 21]]) { const [x, y, z] = spine(u); B.puff(['#23875a', '#86d267'], s, x + 6, y + 30, z, 1.2, 0.6, 1.3); }
+    for (const [u, k] of [[0.36, 0], [0.5, 1], [0.62, 0]]) { const [x, y, z] = spine(u); B.at(x - 26, y + 24, z, k, 0.9, () => blossomBush(B, 0.9)); }
+    // vines of all lengths hanging from the hem, on both faces
+    for (let k = 0; k < 26; k++) {
+      const face = k % 2 ? 1 : -1, u = 0.2 + (k >> 1) * 0.05 + (k % 3) * 0.012, [x, y, z] = skin(u, face * 1.3, 1.12), L = min(30 + (k * 37) % 44, abs(z) < ctx.half + 40 ? y - 125 : 99); // clear of the racers' heads
+      if (L < 16) continue;
+      for (const [d, m] of [[0, 1], [5, 0.7]]) palmLeaf(B, ['#2f9150', '#a5de74'], L * m, x + face * 3, y + 5, z + d, face * 0.4 + (face > 0 ? 0 : PI), -1.15, 0.5, 0.36);
+    }
+    for (const s of [-1, 1]) {
+      for (const [x, z, k, v] of [[-84, 4, 1.7, 1], [-50, 58, 1.25, 3], [30, 66, 1.55, 0], [86, 14, 1.35, 4], [58, -36, 0.8, 2]]) B.at(x, 0, s * (W + z), v * 1.3 + s, 1, () => boulder(B, k, v));
+      B.near(() => { for (let k = 0; k < 16; k++) { const [x, y, z] = skin(s > 0 ? 0.985 - (k % 4) * 0.012 : 0.015 + (k % 4) * 0.012, k * 0.41 - 3.1, 1); B.sph(['#e2cdb8', '#fff8ea'], 3 + k % 3, x, y + 2, z, 1, 0.8, 1); } }); // barnacles
+      B.at(-112, 0, s * (W + 40), 1, 1, () => staghorn(B, 1, REEF[1]));
+    }
+    B.at(-20, 0, W + 92, 0, 1.1, () => palm(B, 1, 1));
   });
 }
 /** Green ground for the jungle, laid over the sand and fading out at its edges. */
@@ -751,13 +885,33 @@ function wetSand(ctx, still) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
   still(new THREE.Mesh(g, paint({ vertexColors: true, transparent: true, depthWrite: false }, { rim: 0 }))).renderOrder = -1;
 }
-/** Rounded sandy end where an island stops at the gap, with rocks shouldering the corners. dir: +1 the sea lies ahead, -1 behind */
-function landEnd(ctx, B, i, dir) {
-  const f = ctx.frame(i + dir, 0), L = ctx.half + 14 + 260;
+/** Beach where an island stops at the gap: a row of driven logs holds the road, then the sand slopes into the shallows between rocky corners. dir: +1 the sea lies ahead, -1 behind */
+function landEnd(ctx, B, i, dir, foam) {
+  const f = ctx.frame(i + dir, 0), L = ctx.half + 14 + 260, W = ctx.half + 30;
   B.at(f.x, 0, f.z, -f.a + (dir < 0 ? PI : 0), 1, () => {
-    stamp(B, sheet(shape(), 4, 24, (u, v) => { const z = (0.5 - v) * 2 * (L + 60 * u), k = 1 - 0.25 * (v * 2 - 1) ** 2; return [-16 + (u * 128 + 9 * sin(v * 23) * u) * k, [0.15, -1, -4, -8, -14][Math.round(u * 4)], z, u]; }), ['#f6dca4', '#efd097', '#d9b67e']);
-    for (const s of [-1, 1]) for (const [z, R, H, q] of [[250, 40, 46, 1], [330, 52, 74, 4], [404, 38, 40, 6]]) { seaStack(B, R, H, q + s, { x: 14 + (z % 40), z: s * z, green: 0.62 }); if (z === 330) B.puff(['#23875a', '#86d267'], 26, 14 + z % 40, H + 2, s * z, 1.3, 0.6, 1.2); }
+    const at = (u, z0) => { const v = z0 / L, k = 1 - 0.22 * v * v, wave = 10 * sin(v * 9) + 6 * sin(v * 23 + 1); return [-14 + (u * 140 + wave * u) * k, 0.12 - 14 * u ** 1.25 + 0.5 * sin(u * 40 + v * 6) * u, z0 * (1 + 0.14 * u)]; };
+    stamp(B, sheet(shape(), 14, 44, (u, v) => { const z = (1 - 2 * v) * L, wet = 0.42 + 0.05 * sin(z * 0.06) + 0.03 * sin(z * 0.17); return [...at(u, z), u < wet ? 0.35 * u / wet : 0.62 + 0.38 * min(1, (u - wet) * 3)]; }), ['#fae5b6', '#f3d8a0', '#d9b680', '#cba670']); // dry sand, then a damp band
+    foam.push({ M: B.M.clone(), rows: Array.from({ length: 45 }, (_, k) => { const z = (1 - k / 22) * L, [x, , w] = at(0.5, z); return [x, w, x + 78, w * 1.03]; }) });
+    B.near(() => { for (let k = 0, n = Math.round(W * 2 / 12.6); k <= n; k++) B.cyl(k % 3 ? WOOD : ['#96694b', '#cb9a6c'], 6.8, 6.2, 17 + (k * 7) % 3, 5 + sin(k * 3) * 0.8, -14.6, (k / n * 2 - 1) * W, { seg: 9 }); }, () => B.box(WOOD, 12, 16, W * 2, 5, -14.6, 0));
+    for (const s of [-1, 1]) {
+      for (const [z, h] of [[W + 12, 34], [W + 52, 28], [W + 90, 24]]) { B.cyl(WOOD, 5, 4.4, h + 10, 8, -10, s * z, { seg: 8 }); B.sph(CREAM, 4.6, 8, h, s * z, 1, 0.6, 1); }
+      for (const [a, h0, b, h1] of [[W + 12, 30, W + 52, 24], [W + 52, 24, W + 90, 20]]) for (let k = 0; k < 4; k++) { const y = (u) => h0 + (h1 - h0) * u - 26 * u * (1 - u), u0 = k / 4, u1 = u0 + 0.25, dz = (b - a) / 4, dy = y(u1) - y(u0); B.cyl(ROPE, 1.1, 1.1, hypot(dz, dy), 8, y(u0), s * (a + (b - a) * u0), { rx: s * Math.atan2(dz, dy), seg: 5 }); }
+      for (const [x, z, k, v] of [[14, W + 34, 0.9, 1], [34, W + 72, 1.3, 3], [44, W + 6, 0.6, 2], [62, W - 44, 0.45, 0]]) B.at(x, -1, s * z, v + s, 1, () => boulder(B, k, v));
+      B.near(() => { for (const [x, z, k] of [[40, 96, 0], [30, 40, 1], [52, 18, 2]]) B.at(x, -2.4, s * z + 8, z, 1, () => (k === 1 ? seaStar(B) : k ? shell(B, ['#ef8f86', '#ffd7c2', '#fff4e6']) : B.at(0, 0, 0, 0, 0.35, () => boulder(B, 1, 1)))); });
+      for (const z of [W + 24, W + 62, W + 112]) B.at(2, 0, s * z, z, 1, () => dune(B, 1.1, 3));
+      for (const [z, R, H, q] of [[250, 40, 46, 1], [330, 52, 74, 4], [404, 38, 40, 6]]) { seaStack(B, R, H, q + s, { x: 14 + (z % 40), z: s * z, green: 0.62 }); if (z === 330) B.puff(['#23875a', '#86d267'], 26, 14 + z % 40, H + 2, s * z, 1.3, 0.6, 1.2); }
+    }
   });
+}
+/** Wavelets rolling up the beaches at the gap. foam: [{M frame, rows: [[x, z on the sand, x, z out at sea], ...]}] */
+function gapFoam(foam, look, still) {
+  const pos = [], uv = [], idx = [], v = new THREE.Vector3();
+  for (const { M, rows } of foam) rows.forEach(([x0, z0, x1, z1], k) => {
+    const b = pos.length / 3; for (const [x, y, z, u] of [[x0, -5.6, z0, 0], [x1, -6.2, z1, 1]]) { v.set(x, y, z).applyMatrix4(M); pos.push(v.x, v.y, v.z); uv.push(u, z0); }
+    if (k) idx.push(b - 2, b - 1, b, b - 1, b + 1, b);
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const m = still(new THREE.Mesh(g, shoreMaterial(look.water.foam))); m.material.side = THREE.DoubleSide;
 }
 /** The jungle's landmark: green stacks with a waterfall dropping into a pool, held in the crook of the road. */
 function waterfallHill(ctx, B, anim, scene, { isle0, rock, crown, palm }) {
@@ -767,7 +921,7 @@ function waterfallHill(ctx, B, anim, scene, { isle0, rock, crown, palm }) {
     for (const [x, y, z, R] of [[-120, 256, -50, 62], [112, 228, -60, 56], [0, 290, -140, 58], [-218, 122, 44, 34], [208, 100, 40, 32], [-46, 180, -10, 22], [52, 176, -12, 20], [-150, 170, 40, 26], [150, 150, 30, 24]]) crown(x, y, z, R);
     for (const [x, z, y, v] of [[-168, 118, 26, 1], [-120, 162, 22, 4], [150, 132, 24, 3], [204, 110, 22, 0], [96, 196, 18, 1], [-240, 120, 18, 2]]) B.at(x, y, z, v * 1.7, 1.05, () => palm(B, v, v % 3));
     for (const [x, z, v] of [[-92, 104, 0], [98, 100, 1], [-128, 176, 1], [134, 180, 0]]) B.at(x, 28, z, v, 1.2, () => banana(B, v)); B.at(-104, 26, 146, 0, 1.4, () => blossomBush(B, 1)); B.at(116, 26, 150, 0, 1.3, () => blossomBush(B, 1, ['#f08a3c', '#ffc27a']));
-    for (let k = 0; k < 11; k++) { const a = -0.2 + k / 10 * 3.5; B.at(cos(a) * 74, 26, 70 + sin(a) * 50, k, 0.95, () => boulder(B, 1, k % 5, ['#7f7a80', '#cdb894'])); }
+    for (let k = 0; k < 11; k++) { const a = -0.2 + k / 10 * 3.5; B.at(cos(a) * 74, 26, 70 + sin(a) * 50, k, 0.95, () => boulder(B, 1, k % 5)); }
   });
   // falling sheet over the lip, then the pool, both with the shared flowing water
   const path = [[172, -40], [180, 0], [174, 18], [150, 25], [90, 30], [36, 34], [31, 40]], W = 27, pos = [], uv = [], idx = []; let run = 0;
@@ -814,19 +968,27 @@ const gullBody = (B) => { B.sph(['#e8edf4', '#ffffff'], 6, 0, 0, 0, 1.7, 0.85, 0
 /** Wing hinged at the shoulder, reaching out along +z; pale grey above, dark at the tip. */
 const gullWing = (B) => stamp(B, once('gullWing', (g) => sheet(g, 5, 2, (u, v) => { const c = (v - 0.5) * 11 * (1 - u * 0.72); return [1 - c - 7 * u * u, 1.5 + 3 * sin(u * PI) - 0.4 * abs(c), 2 + u * 27, u > 0.78 ? 1 : u * 0.4]; }, { both: true })), ['#ffffff', '#c9d5e2', '#5a6c80']);
 /** Everything that moves by itself. */
-function life(ctx, anim, scene, r) {
-  const add = (shapeFn, items, motion) => { const s = swarm(proto((b) => { b.lo = true; shapeFn(b); }), items, motion); anim.push(s.update); scene.add(s.mesh); };
+function life(ctx, anim, scene, r, w) {
+  /** far: how close the camera has to be before these are drawn at all */
+  const add = (shapeFn, items, motion, far = 0) => {
+    const s = swarm(proto((b) => { b.lo = true; shapeFn(b); }), items, motion); anim.push(s.update); if (!far) { scene.add(s.mesh); return; }
+    for (const m of s.mesh.isInstancedMesh ? [s.mesh] : [...s.mesh.children]) { const lod = new THREE.LOD(); lod.position.copy(m.boundingSphere.center); m.position.copy(lod.position).negate(); lod.addLevel(m, 0); lod.addLevel(new THREE.Object3D(), far); scene.add(lod); }
+  };
   const at = (i, lat) => ctx.frame(i, lat), W = ctx.half;
   const boats = [[60, -900], [118, -1150], [165, 760], [205, -1000], [300, 900], [560, -1000], [625, -1250], [850, 900], [1060, -900]].map(([i, l], k) => { const f = at(i, l); return { x: f.x, y: -10, z: f.z, ry: r() * TAU, ph: k * 1.3, s: 1.25 + r() * 0.5 }; });
   add(sailBoat, boats, (it, t, o) => { o.y = -11 + sin(t * 1.2 + it.ph) * 1.8; o.rz = sin(t * 0.9 + it.ph) * 0.035; o.rx = 0.07 + sin(t * 1.1 + it.ph) * 0.04; o.x = it.x + cos(it.ry) * 60 * sin(t * 0.06 + it.ph); o.z = it.z - sin(it.ry) * 60 * sin(t * 0.06 + it.ph); });
-  const pod = [];
-  for (const [i, l, n] of [[80, -760, 2], [190, -720, 3], [235, -820, 2], [350, 700, 2], [590, -760, 3], [940, 40, 3], [958, -120, 2]]) for (let k = 0; k < n; k++) { const f = at(i + k * 5, l + k * 40); pod.push({ x: f.x, y: 0, z: f.z, dir: f.a, ph: i * 0.7 + k * 0.45, P: 6.5, s: 1.15 + (k === 1) * 0.25 }); }
-  add(dolphin, pod, (it, t, o) => { const u = ((t + it.ph) % it.P) / it.P / 0.32; if (u > 1) { o.y = -90; return; } const h = 84 * it.s, run = 200 * it.s; o.x = it.x + cos(it.dir) * (u - 0.5) * run; o.z = it.z + sin(it.dir) * (u - 0.5) * run; o.y = 4 * h * u * (1 - u) - 22; o.ry = -it.dir; o.rz = Math.atan2(4 * h * (1 - 2 * u), run); });
-  const f = at(946, -(W + 40)), w = { x: f.x, y: -8, z: f.z, ry: -f.a + 0.5, s: 1.3 };
-  add(whale, [w], (it, t, o) => { o.y = -8 + sin(t * 0.7) * 4; o.rz = sin(t * 0.7 + 0.6) * 0.025; });
-  add((b) => b.sph(['#cfeef6', '#ffffff'], 7), Array.from({ length: 14 }, (_, k) => ({ ...w, ph: k / 14, k })), (it, t, o) => { const c = (t * 0.32) % 1, u = (it.ph * 0.5 + c * 1.6) % 1, on = c < 0.62; const a = it.k * 2.4, q = u * 26, lx = 40, X = cos(w.ry) * lx, Z = -sin(w.ry) * lx; o.x = it.x + X * w.s + cos(a) * q; o.z = it.z + Z * w.s + sin(a) * q; o.y = 40 + (120 * u - 95 * u * u) * 1.1; o.s = on ? 0.5 + u * 0.9 : 0.001; o.ry = 0; });
+  // Dolphins: each pod swims one way, one after the other. The glide has a pod of its own on the left, well clear of the rings.
+  const P = 4.4, UP = 0.36, pods = [[90, -760, 3], [205, -760, 3], [350, 700, 3], [590, -760, 3], [956, -(W + 290), 4]];
+  const leap = (it, t) => (((t + it.ph) % P) / P) / UP; // 0..1 in the air, more: under water
+  for (const [i, l, n] of pods) {
+    const f = at(i, l), pod = Array.from({ length: n }, (_, k) => { const d = -k * 34, z = (k % 2) * 46; return { x: f.x + cos(f.a) * d - sin(f.a) * z, y: 0, z: f.z + sin(f.a) * d + cos(f.a) * z, dir: f.a, ph: i * 0.7 - k * 0.62, s: 1.15 + (k === 1) * 0.25 }; });
+    add(dolphin, pod, (it, t, o) => { const u = leap(it, t); if (u > 1) { o.y = -90; return; } const h = 84 * it.s, run = 200 * it.s; o.x = it.x + cos(it.dir) * (u - 0.5) * run; o.z = it.z + sin(it.dir) * (u - 0.5) * run; o.y = 4 * h * u * (1 - u) - 22; o.ry = -it.dir; o.rz = Math.atan2(4 * h * (1 - 2 * u), run); }, 2300);
+    add(splash, pod.flatMap((it) => [{ ...it, end: 0.07 }, { ...it, end: 0.93 }]), (it, t, o) => { const e = (leap(it, t) - it.end) / 0.4 + 0.12, d = (it.end - 0.5) * 200 * it.s; o.x = it.x + cos(it.dir) * d; o.z = it.z + sin(it.dir) * d; o.y = -8; o.s = e > 0 && e < 1 ? it.s : 0.001; o.sx = o.sz = 0.6 + e * 0.9; o.sy = sin(e * PI); }, 1800);
+  }
+  add(whale, [w], (it, t, o) => { o.y = -8 + sin(t * 0.7) * 2.5; o.rz = sin(t * 0.7 + 0.6) * 0.02; }, 2600);
+  add(spout, [w], (it, t, o) => { const c = t % 5.2, k = ss(0, 0.5, c) * (1 - ss(2.6, 3.3, c)); o.x = it.x + cos(it.ry) * 78 * it.s; o.z = it.z - sin(it.ry) * 78 * it.s; o.y = 34 * it.s - 8; o.s = k > 0.01 ? it.s : 0.001; o.sy = k * (1 + 0.04 * sin(t * 9)); o.sx = o.sz = 0.55 + 0.45 * k; }, 2000);
   const crabs = [[34, 88], [66, 94], [150, -168], [208, 172], [309, -96], [342, 112], [470, 92], [572, 176], [618, -172], [1016, 96], [1042, -96], [1070, 100]].map(([i, d], k) => { const q = at(i, Math.sign(d) * (W + abs(d))); return { x: q.x, y: 0, z: q.z, a: q.a, ry: -q.a + (d > 0 ? PI : 0), ph: k * 1.9, s: 0.9 }; });
-  add(crab, crabs, (it, t, o) => { const m = sin(t * 0.6 + it.ph), walk = Math.sign(m) * ss(0.2, 0.8, abs(m)) * 26; o.x = it.x + cos(it.a) * walk; o.z = it.z + sin(it.a) * walk; o.y = abs(sin(t * 9 + it.ph)) * 1.2 * (abs(m) > 0.2 && abs(m) < 0.8 ? 1 : 0); o.rz = sin(t * 9 + it.ph) * 0.05; });
+  add(crab, crabs, (it, t, o) => { const m = sin(t * 0.6 + it.ph), walk = Math.sign(m) * ss(0.2, 0.8, abs(m)) * 26; o.x = it.x + cos(it.a) * walk; o.z = it.z + sin(it.a) * walk; o.y = abs(sin(t * 9 + it.ph)) * 1.2 * (abs(m) > 0.2 && abs(m) < 0.8 ? 1 : 0); o.rz = sin(t * 9 + it.ph) * 0.05; }, 1100);
   // gulls: wide slow circles, a few wing beats and then a glide
   const flock = [];
   for (const [i, l, R, y, n] of [[322, -(W + 380), 230, 175, 4], [601, W + 560, 270, 190, 4], [40, -(W + 330), 240, 180, 3], [946, -(W + 480), 260, 230, 3], [190, 700, 260, 180, 3]]) { const q = at(i, l); for (let k = 0; k < n; k++) flock.push({ x: q.x, y: y + k * 9, z: q.z, R: R * (0.75 + r() * 0.5), ph: k * 1.7 + r(), w: 0.13 + r() * 0.05, s: 1.15 + r() * 0.3 }); }
