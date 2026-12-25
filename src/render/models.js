@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CHARACTERS, KARTS, SKINS, byId } from '../shared/data.js';
-import { bakedGroup, paintMaterial, fadingCopy, INK_FAR } from './toon.js';
+import { bakedGroup, paintMaterial, fadingCopy, skinnedTwin, INK_FAR, INK_MAT } from './toon.js';
 import { ENV } from './scenery/shade.js';
 import { SUN_DIR } from './scenery/atmosphere.js';
 import { makeDriver, poseArm, HEAD_C, SKIN0 } from './chars.js';
@@ -119,8 +119,66 @@ export function handTarget(side, s, wheelOff, out = _t) {
   );
 }
 
-/** buildKart(characterId, kartId, skinId) -> Group with userData.head and userData.body. */
-export function buildKart(characterId, kartId, skinId) {
+/** Most parts of a kart are hidden most of the time (glider, swim ring, far versions): those need no matrices, and catch up by themselves when shown. */
+function whenSeen(force) { if (this.visible) THREE.Object3D.prototype.updateMatrixWorld.call(this, force); }
+
+const rigCache = new Map();
+/**
+ * Draw all the stiff parts under `top` as two skinned meshes, one lit and one outline. Every part keeps following its own group, which now serves
+ * as its bone; a part is hidden by scaling that to 0. Returns the skeleton: it owns a texture on the graphics card (see freeKart).
+ */
+function rig(top, skip, key, mat) {
+  const parts = [], ids = new Map(), bones = [];
+  top.traverse((o) => {
+    if (!o.isMesh || skip.has(o)) return;
+    const bone = o.material === strutMat ? o : o.parent; // the glider's lines are bare meshes that move themselves
+    if (!ids.has(bone)) { ids.set(bone, bones.length); bones.push(bone); }
+    parts.push([o, ids.get(bone)]);
+  });
+  if (!rigCache.has(key)) rigCache.set(key, [false, true].map((ink) => {
+    const g = mergeGeometries(parts.filter(([o]) => !!o.userData.isInk === ink).map(([o, bone]) => {
+      const g = o.geometry.clone(), n = g.attributes.position.count, bytes = (v) => { const a = new Uint8Array(n * 4); for (let i = 0; i < n; i++) a.set(v, i * 4); return a; };
+      if (ink) g.deleteAttribute('uv');
+      else {
+        if (o.material === strutMat) { // one flat colour, unlit
+          const c = strutMat.color, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(col, i * 3);
+          g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('surf', new THREE.BufferAttribute(bytes([0, 0, 255, 0]), 4, true));
+        }
+        if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+      }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(bytes([bone, 0, 0, 0]), 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(bytes([255, 0, 0, 0]), 4, true));
+      return g;
+    }), false);
+    g.boundingSphere = new THREE.Sphere(new V3(0, 24, 0), 75); // roomy enough for every pose
+    return g;
+  }));
+  for (const [o] of parts) if (o.material === strutMat) o.layers.disableAll(); else o.removeFromParent();
+  const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+  rigCache.get(key).forEach((g, ink) => {
+    const m = new THREE.SkinnedMesh(g, skinnedTwin(ink ? INK_MAT : mat));
+    m.bind(skeleton, new THREE.Matrix4()); m.boundingSphere = g.boundingSphere.clone();
+    if (ink) m.userData.isInk = true; else m.receiveShadow = true;
+    top.add(m);
+  });
+  return skeleton;
+}
+/** Both arms in one lit mesh and one outline mesh; each arm goes on bending its own half. Returns what to call after posing them. */
+function joinArms(drv) {
+  const lit = mergeGeometries(drv.arms.map((a) => a.geo), false), line = new THREE.BufferGeometry(), size = lit.attributes.position.array.length / 2;
+  const meshes = drv.arms.map((a) => a.group.children.filter((o) => o.isMesh)), [skin, ink] = meshes[0];
+  for (const k of ['position', 'normal']) drv.arms.forEach((a, i) => a.geo.setAttribute(k, new THREE.BufferAttribute(lit.attributes[k].array.subarray(i * size, (i + 1) * size), 3)));
+  for (const k of ['position', 'normal', 'ink']) line.setAttribute(k, lit.attributes[k]);
+  line.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(meshes.flatMap((m) => [...m[1].geometry.attributes.color.array])), 3)); line.setIndex(lit.index);
+  for (const o of meshes.flat()) o.removeFromParent();
+  const a = new THREE.Mesh(lit, skin.material), b = new THREE.Mesh(line, ink.material);
+  a.receiveShadow = true; b.userData.isInk = true; a.frustumCulled = b.frustumCulled = false;
+  drv.group.add(a, b);
+  return () => { lit.attributes.position.needsUpdate = lit.attributes.normal.needsUpdate = true; };
+}
+
+/** buildKart(characterId, kartId, skinId) -> Group with userData.head and userData.body. rigged: few draw calls, for races (hand it back with freeKart). */
+export function buildKart(characterId, kartId, skinId, rigged = false) {
   if (!KART_SPEC[kartId] && skinId === undefined) { skinId = kartId; kartId = 'buggy'; } // old (character, skin) form
   const ch = byId(CHARACTERS, characterId);
   const kart = byId(KARTS, kartId);
@@ -228,17 +286,28 @@ export function buildKart(characterId, kartId, skinId) {
   shadow.renderOrder = 1;
   root.add(shadow);
 
+  let skeletons = [], armsMoved = null;
+  if (rigged) {
+    const arms = new Set(drv.arms.flatMap((a) => a.group.children.filter((o) => o.isMesh)));
+    skeletons = [rig(near, arms, ['near', ch.id, kart.id, skin.id].join(), paintMaterial(skin)), rig(water, arms, 'water' + kart.id, paintMaterial(SKIN0)), rig(glider, arms, 'glider', paintMaterial(SKIN0))];
+    drv.lids.visible = true; // blinks by scale
+    armsMoved = joinArms(drv);
+  }
   const outlines = [];
   root.traverse((o) => { if (o.userData.isInk) outlines.push(o); });
   const phase = (characterId.length * 1.7 + kart.id.length * 0.9) % 6.28;
   root.userData = {
     body, near, head: drv.head, driver: drv, wheels, steeringWheel, flames, water, prop, fins, glider, panels, struts, shield, dizzy,
     shadow, spec, ch, kart, skin, phase, wheelOff, wt: 0, at: 0, st: 0, headY: 0, lastS: 99,
-    outlines, blink: phase % 3,
+    outlines, blink: phase % 3, rigged, skeletons, armsMoved,
   };
   poseKart(root, { speed: 0 }, 0, 0);
+  root.traverse((o) => { if (!o.isSkinnedMesh) o.updateMatrixWorld = whenSeen; }); // skinned meshes have their own way of doing it
   return root;
 }
+
+/** Give back what only this kart holds on the graphics card. */
+export function freeKart(model) { for (const s of model.userData.skeletons) s.dispose(); }
 
 const _a = new V3(), _b = new V3(), _q = new THREE.Quaternion(), _up = new V3(0, 1, 0);
 function aimStrut(m, from, to) {
@@ -253,15 +322,17 @@ const _f = new V3(), _g = new V3();
 const farCache = new Map();
 /** Snaps corners to a grid of `cell` units and drops the triangles that shrink to nothing; every corner keeps its own shading. */
 function thin(g, cell) {
-  const P = g.attributes.position, n = P.count, ids = new Map(), at = new Int32Array(n), I = g.index, T = I ? I.count : n, use = new Map(), idx = [];
-  const q = (v) => Math.round(v / cell) + 512;
-  for (let i = 0; i < n; i++) { const k = (q(P.getX(i)) * 1024 + q(P.getY(i))) * 1024 + q(P.getZ(i)); if (!ids.has(k)) ids.set(k, i); at[i] = ids.get(k); }
-  const slot = (i) => { if (!use.has(i)) use.set(i, use.size); return use.get(i); };
-  for (let t = 0; t < T; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => (I ? I.getX(t + k) : t + k)); if (at[a] !== at[b] && at[b] !== at[c] && at[c] !== at[a]) idx.push(slot(a), slot(b), slot(c)); }
-  const out = new THREE.BufferGeometry(), from = [...use.keys()];
+  const P = g.attributes.position.array, n = P.length / 3, ids = new Map(), at = new Int32Array(n), I = g.index?.array, T = I ? I.length : n, use = new Int32Array(n).fill(-1), from = [], idx = [];
+  const q = (v) => Math.round(v / cell) + 512, slot = (i) => { if (use[i] < 0) { use[i] = from.length; from.push(i); } return use[i]; };
+  for (let i = 0; i < n; i++) { const k = (q(P[i * 3]) * 1024 + q(P[i * 3 + 1])) * 1024 + q(P[i * 3 + 2]), first = ids.get(k); if (first === undefined) ids.set(k, i); at[i] = first ?? i; }
+  for (let t = 0; t < T; t += 3) {
+    const a = I ? I[t] : t, b = I ? I[t + 1] : t + 1, c = I ? I[t + 2] : t + 2;
+    if (at[a] !== at[b] && at[b] !== at[c] && at[c] !== at[a]) idx.push(slot(a), slot(b), slot(c));
+  }
+  const out = new THREE.BufferGeometry();
   for (const [name, A] of Object.entries(g.attributes)) {
-    const s = A.itemSize, d = new A.array.constructor(from.length * s);
-    from.forEach((i, o) => { const j = name === 'position' ? at[i] : i; for (let k = 0; k < s; k++) d[o * s + k] = A.array[j * s + k]; });
+    const s = A.itemSize, src = A.array, d = new src.constructor(from.length * s), pos = name === 'position';
+    for (let o = 0; o < from.length; o++) { const j = (pos ? at[from[o]] : from[o]) * s; for (let k = 0; k < s; k++) d[o * s + k] = src[j + k]; }
     out.setAttribute(name, new THREE.BufferAttribute(d, s, A.normalized));
   }
   return out.setIndex(idx);
@@ -295,8 +366,8 @@ function farMesh(u, boat) {
   return mesh;
 }
 
-/** Forget the far versions of last race's karts; there are hundreds of combinations. */
-export function clearFar() { farCache.clear(); }
+/** Forget the merged shapes of last race's karts; there are hundreds of combinations. */
+export function clearFar() { farCache.clear(); rigCache.clear(); }
 
 /** Past the distance where outlines have thinned to nothing, a kart becomes one mesh: one for land and air, one for water (between the two it keeps its parts, as the wheels fold away). */
 export function setDetail(model, dist) {
@@ -354,8 +425,8 @@ export function poseKart(model, k, dt, time) {
     if (w.front) w.pivot.rotation.y = -steer * 0.45;
     w.pivot.position.set(w.x, lerp(w.radius, 3.4, wt), w.side * w.z * lerp(1, 0.5, wt));
     w.pivot.rotation.x = w.side * wt * 1.3;
-    w.pivot.scale.setScalar(lerp(1, 0.55, wt));
-    w.pivot.visible = wt < 0.96;
+    w.pivot.visible = u.rigged || wt < 0.96;
+    w.pivot.scale.setScalar(wt < 0.96 ? lerp(1, 0.55, wt) : 0);
   }
 
   // body bounce, lean, drift tilt, spin-out
@@ -389,12 +460,14 @@ export function poseKart(model, k, dt, time) {
   // a quick blink every few seconds (eyes squeeze shut in a spin)
   u.blink -= dt;
   if (u.blink < -0.12) u.blink = 2.2 + ((ph * 7.3 + time * 1.7) % 2.6);
-  d.lids.visible = u.blink < 0 || k.spin > 0;
+  const shut = u.blink < 0 || k.spin > 0;
+  if (u.rigged) d.lids.scale.setScalar(shut ? 1 : 0); else d.lids.visible = shut;
   const s = steer * 0.9;
   u.steeringWheel.rotation.z = -s;
-  if (!(u.far > 1) && Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
+  if (model.visible && !(u.far > 1) && Math.abs(s - u.lastS) > (u.far ? 0.03 : 0.003)) {
     u.lastS = s;
     for (const arm of d.arms) poseArm(arm, handTarget(arm.side, s, u.wheelOff));
+    u.armsMoved?.();
   }
   const gust = clamp(sp / 260, 0, 1);
   if (d.tail) {

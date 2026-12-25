@@ -85,7 +85,7 @@ function show(id) {
   document.body.classList.toggle('racing', id === 'race');
   document.body.classList.toggle('deep', !['title', 'menu', 'race'].includes(id));
   if (id === 'menu') renderCard();
-  if (id === 'racer') renderRacer();
+  if (id === 'racer') { $('#roster').fill(); renderRacer(); }
   if (id === 'course') renderCourse();
   if (id === 'lobby') renderLobby();
   if (id === 'join') openJoin();
@@ -161,9 +161,10 @@ const view = new RaceView($('#world'));
 if (import.meta.env.DEV) window.__dc = { S, view }; // dev-server only: lets test scripts reach the race
 view.resize();
 let attract = null;
-function startAttract() {
+function startAttract(trackId) {
   if (attract) { view.attract = true; return; }
-  const track = getTrack(TRACKS[Math.floor(Math.random() * TRACKS.length)].id);
+  // the course that is already built, or else the one most likely to be raced next: that race then starts without building it again
+  const track = trackId ? getTrack(trackId) : view.track || getTrack(tutorialDone() || AUTOPILOT ? (isGp() && course.cup[0]) || course.trackId : 'meadow');
   view.attract = true;
   view.load(track);
   const karts = [];
@@ -178,7 +179,17 @@ function startAttract() {
   }
   attract = { track, karts, acc: 0, t: 0, follow: 0, nextSwitch: 9 };
 }
-function stopAttract() { attract = null; view.attract = false; }
+function stopAttract() { attract = null; view.attract = false; clearTimeout(nextUpTimer); }
+/** In the lobby there is time to spare: put the course that comes next behind it, so the race can start at once. */
+let nextUpTimer = 0;
+function nextUp(trackId) {
+  clearTimeout(nextUpTimer);
+  if (!attract || view.track?.def.id === trackId) return;
+  nextUpTimer = setTimeout(() => { // a moment later, in case the host is still choosing
+    if (!attract || S.screen !== 'lobby' || S.lobby?.trackId !== trackId) return;
+    attract = null; startAttract(trackId);
+  }, 700);
+}
 let attractWait = 0;
 function stepAttract(dt, time) {
   const A = attract;
@@ -294,12 +305,16 @@ function buildRoster() {
     b.className = 'slot'; b.dataset.nav = ''; b.dataset.id = ch.id;
     b.style.setProperty('--c', ch.face || ch.accent || '#ece5ff');
     b.setAttribute('aria-label', `${ch.name} the ${ch.species}`);
-    b.innerHTML = `<img alt="" src="${portrait(ch.id)}"><span class="slot-name">${ch.name}</span>`;
+    b.innerHTML = `<img alt=""><span class="slot-name">${ch.name}</span>`;
     b.onclick = () => { profile.character = ch.id; save(); sfx.pick(); renderRacer(); };
     b.addEventListener('pointerenter', () => { if (!isTouch) previewChar(ch.id); });
     b.addEventListener('pointerleave', () => { if (!isTouch) previewChar(profile.character); });
     roster.appendChild(b);
   }
+  // the portraits are drawn one at a time once the first course is up, or when the garage opens before that
+  const left = $$('.slot', roster), draw = () => { const b = left.shift(); if (b) b.querySelector('img').src = portrait(b.dataset.id); };
+  roster.fill = () => { while (left.length) draw(); };
+  (async () => { while (!view.ready || S.screen === 'race') await new Promise((r) => setTimeout(r, 200)); kartShot(profile.character, profile.kart, profile.skin); while (left.length) { await new Promise((r) => setTimeout(r, 60)); if (S.screen !== 'race') draw(); else await new Promise((r) => setTimeout(r, 1000)); } })();
   const karts = $('#karts');
   for (const kt of KARTS) {
     const b = document.createElement('button');
@@ -736,6 +751,7 @@ function renderLobby() {
   if (!L) return;
   const isHost = L.hostId === S.myId;
   const def = byId(TRACKS, L.trackId);
+  nextUp(L.trackId);
   $('#lobby-title').textContent = isHost ? 'Your room' : 'Lobby';
   $('#code-card').style.display = S.code ? '' : 'none';
   $('#big-code').innerHTML = [...(S.code || '····')].map((c, i) => `<i style="animation-delay:${i * 60}ms">${esc(c)}</i>`).join('');
@@ -991,7 +1007,13 @@ function updateHud(R, now) {
     R.hud.lapN = lap;
   }
   const ms = c.phase === 'race' ? c.raceMs + (now - c.lastSnapAt) : c.raceMs;
-  $('#hud-time').textContent = fmtTime(R.finishMs ?? (c.phase === 'countdown' ? 0 : ms));
+  // the clock shows hundredths: 15 changes a second look just as fast, and spare the page a new layout every frame
+  const done = R.finishMs != null || c.phase !== 'race';
+  if (done !== R.hud.clockDone || now - (R.hud.clockAt || 0) >= 66) {
+    const text = fmtTime(R.finishMs ?? (c.phase === 'countdown' ? 0 : ms));
+    if (text !== R.hud.clock) $('#hud-time').textContent = R.hud.clock = text;
+    R.hud.clockAt = now; R.hud.clockDone = done;
+  }
   $('#hud-shield').classList.toggle('on', !!hud.shield);
   if (hud.rolling && !R.hud.rollStart) R.hud.rollStart = now;
   if (!hud.rolling) R.hud.rollStart = 0;
@@ -1415,7 +1437,7 @@ function pollPads() {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const realDt = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, realDt);
+  const realDt = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, realDt), raceDt = Math.min(0.25, realDt); // the race itself makes up for a hitch, as the host does
   last = now;
   const time = now / 1000;
   pollPads();
@@ -1426,7 +1448,7 @@ function frame(now) {
   let inp = {};
   if (!R.paused) {
     inp = readInput(dt);
-    R.client.update(dt, inp);
+    R.client.update(raceDt, inp);
     R.steer = R.client.steerInput; // the wheels show the assist too
     S.coach?.update(dt, { input: inp, me: R.client.me, hud: R.client.hud, phase: R.client.phase });
     view.keepPace(realDt);
@@ -1435,7 +1457,7 @@ function frame(now) {
   const karts = R.client.kartsForRender();
   const me = karts.find((k) => k.isMe);
   if (me) me.steerInput = R.steer;
-  view.render(R.paused ? 0 : dt, time, karts, me, R.client.hazards, R.client.inactiveBoxes);
+  view.render(R.paused ? 0 : raceDt, time, karts, me, R.client.hazardsForRender(), R.client.inactiveBoxes);
   if (me && !R.paused) raceSound(R, dt, karts, me, inp);
   updateHud(R, now);
   if (me) rushWarning(R, karts, me, now);
@@ -1452,7 +1474,6 @@ window.addEventListener('resize', () => {
 // ---------------------------------------------------------------- boot
 buildRoster();
 buildCourses();
-renderCard();
 window.__cam = CAM;
 window.__darwincars = S; // for automated tests
 window.__ui = { setBanner, callout, showResults, confetti, sound };

@@ -725,7 +725,7 @@ function piste(ctx, pt, weave) {
   const pos = [], uv = [], idx = [], n = 64, m = 10;
   for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const u = 0.04 + (i / n) * 0.88, [x, z] = pt(u, 120 + (j / m - 0.5) * 380); pos.push(x, ctx.heightAt(x, z) + 3.2, z); uv.push(j / m, i / n); if (i < n && j < m) { const a = i * (m + 1) + j; idx.push(a, a + m + 1, a + 1, a + 1, a + m + 1, a + m + 2); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, paint({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide }, { grain: 0, rim: 0 })); mesh.receiveShadow = true; return mesh;
+  const mesh = new THREE.Mesh(g, paint({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }, { grain: 0, rim: 0 })); mesh.receiveShadow = true; return mesh;
 }
 
 /** Frozen lake with a skating rink by the south shore, a cocoa hut and an ice fisher. */

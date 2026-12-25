@@ -95,3 +95,48 @@ test('rivals are drawn where the host has them now, and never inside my kart', (
   const off = Math.max(...drawn.filter(([t]) => path[t]).map(([t, x, y]) => Math.hypot(x - path[t][0], y - path[t][1])));
   assert.ok(off < 20, `drawn ${off} from where the host puts it`);
 });
+
+/** Inputs waiting for the host after driving with these frame times; the host plays one per tick. */
+function waiting(frames) {
+  const grid = [racer('me', 0)], sent = new Map();
+  const c = new RaceClient({ myId: 'me', track, laps: 3, cc: 100, grid, send: (o) => { for (const e of o.i) sent.set(e[0], e); } });
+  c.onSnapshot({ ph: 'race', cd: 0, rt: 0, h: [], b: [], ev: [], tick: 1, k: [['me', ...packKart(makeKart(grid[0])), null, 0, 0, 1, 0, 0, 0, 0]] }, 0);
+  for (const dt of frames) c.update(dt, { steer: 0, gas: true, brake: false, drift: false, item: false });
+  c.flush();
+  return { sent: sent.size, played: c.seq };
+}
+
+test('a slow but steady phone sends every input', () => {
+  for (const fps of [30, 15, 12]) {
+    const r = waiting(Array(fps * 2).fill(1 / fps));
+    assert.ok(r.played - r.sent <= 2, `${fps} fps: ${r.played - r.sent} of ${r.played} inputs never sent`);
+  }
+});
+
+test('one long hitch does not leave the host behind for the rest of the race', () => {
+  const r = waiting([...Array(60).fill(1 / 60), 0.2, ...Array(60).fill(1 / 60)]);
+  assert.ok(r.played - r.sent >= 7, `only ${r.played - r.sent} inputs skipped`);
+});
+
+test('rivals take off from a ramp without dropping back to the road', () => {
+  const course = TRACKS.map(buildTrack).find((t) => t.zones.some((z) => z.kind === 'glide')), zone = course.zones.find((z) => z.kind === 'glide');
+  const at = (i) => { const [x, y] = course.pts[i], [u, v] = course.pts[i + 1]; return { x, y, angle: Math.atan2(v - y, u - x), idx: i }; };
+  const grid = ['me', 'cpu'].map((id) => ({ ...racer(id, 0), ...at(zone.from - 14) }));
+  const c = new RaceClient({ myId: 'me', track: course, laps: 3, cc: 100, grid, send() {} }), host = grid.map((g) => makeKart(g));
+  for (const k of host) { k.vx = Math.cos(k.angle) * 260; k.vy = Math.sin(k.angle) * 260; } // at racing speed
+  const late = [];
+  let flew = false;
+  for (let tick = 1; tick < 240; tick++) {
+    for (const k of host) { stepKart(k, { steer: 0, gas: true }, TICK, course); trackEffects(k, course); }
+    if (tick % 3 === 0) late.push({ ph: 'race', cd: 0, rt: 0, h: [], b: [], ev: [], tick, k: host.map((k) => [k.id, ...packKart(k), null, 0, 0, 1, 0, c.seq, 0, 0]) });
+    if (late.length > 3) c.onSnapshot(late.shift(), 0); // news from the host is 9 ticks old
+    c.update(TICK, { steer: 0, gas: true, brake: false, drift: false, item: false });
+    const r = c.kartsForRender().find((k) => k.id === 'cpu');
+    if (!r) continue;
+    const i = course.nearest(r.x, r.y, zone.from).idx;
+    if (i <= zone.from || i >= zone.to - 12) continue; // before the lip, or about to land
+    flew = true;
+    assert.equal(r.mode, 'air', `on the road at ${i}, past the lip at ${zone.from}`);
+  }
+  assert.ok(flew);
+});

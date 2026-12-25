@@ -192,7 +192,12 @@ export function glideZone(ctx, look, B, anim, shared) {
   grp.userData.heightAt = (x, z) => {
     const { i, d } = ctx.near(x, z);
     if (d > half) return 0;
-    for (const r of ramps) if (i >= r.a && i <= r.from) return r.hAt(i);
+    for (const r of ramps) if (i >= r.a && i <= r.from) {
+      const p = ctx.frame(i, 0), q = ctx.frame(i + 1, 0), L = Math.hypot(q.x - p.x, q.z - p.z);
+      const u = Math.max(r.a, Math.min(r.from, i + ((x - p.x) * (q.x - p.x) + (z - p.z) * (q.z - p.z)) / (L * L)));
+      const j = Math.min(r.from - 1, Math.floor(u));
+      return r.hAt(j) + (r.hAt(j + 1) - r.hAt(j)) * (u - j);
+    }
     return 0;
   };
   B.rnd = keep;

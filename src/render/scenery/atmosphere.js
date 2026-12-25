@@ -3,23 +3,27 @@
 // Everything behind the course: painted sky, sun, cloud banks and layered silhouettes on the horizon.
 // The whole group travels with the camera (with a little parallax), so it can never clip or be driven into.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ENV, noiseTexture } from './shade.js';
 import { mulberry } from './kit.js';
 
-const BEHIND = { transparent: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthTest: false, depthWrite: false }; // the canvas itself stays opaque
+const BEHIND = { transparent: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, depthWrite: false }; // the canvas itself stays opaque
+// The backdrop lies on the far plane and is drawn after everything solid, so nothing is painted that ends up hidden.
+const FAR = 'gl_Position.z = gl_Position.w * 0.999999;';
+const atFar = (m) => { m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + FAR); }; m.customProgramCacheKey = () => 'dc:far'; return m; };
 export const SUN_DIR = new THREE.Vector3(0.55, 0.62, -0.42).normalize();
 
 function makeSky(look) {
   const s = look.sky;
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
+    side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       top: { value: new THREE.Color(s.top) }, mid: { value: new THREE.Color(s.mid) }, bot: { value: new THREE.Color(s.bot) },
       glow: { value: new THREE.Color(s.glow) }, cloud: { value: new THREE.Color(s.wisp || '#ffffff') }, uTime: ENV.uTime, uNoise: { value: noiseTexture() },
       sunDir: { value: new THREE.Vector3(...(s.sunDir || [0.55, 0.36, -0.42])).normalize() }, sunCol: { value: new THREE.Color(s.sunCol || '#fffbe8') },
       wisps: { value: s.wisps ?? 0.6 }, sunSize: { value: s.sunSize ?? 1 }, stars: { value: s.stars ? 1 : 0 }, aurora: { value: s.aurora ? 1 : 0 }, moon: { value: s.moon ? 1 : 0 },
     },
-    vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); ' + FAR + ' }',
     fragmentShader: `
       uniform vec3 top, mid, bot, glow, cloud, sunDir, sunCol; uniform float uTime, wisps, sunSize, stars, aurora, moon; uniform sampler2D uNoise; varying vec3 d;
       float hash(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
@@ -53,7 +57,7 @@ function makeSky(look) {
       }`,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(7600, 32, 20), mat);
-  m.renderOrder = -30; m.frustumCulled = false;
+  m.renderOrder = 970; m.frustumCulled = false;
   return m;
 }
 
@@ -106,7 +110,7 @@ function cloudMaterial({ lit = '#ffffff', under = '#c9c2ee', haze = '#ffffff', h
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, ...opts,
     uniforms: { map: { value: cloudTexture() }, lit: { value: new THREE.Color(lit) }, under: { value: new THREE.Color(under) }, haze: { value: new THREE.Color(haze) }, hazeK: { value: hazeK }, op: { value: opacity } },
-    vertexShader: 'attribute float far; varying vec2 vUv; varying float vF; void main(){ vUv = uv; vF = far; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    vertexShader: 'attribute float far; varying vec2 vUv; varying float vF; void main(){ vUv = uv; vF = far; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); ' + FAR + ' }',
     fragmentShader: `uniform sampler2D map; uniform vec3 lit, under, haze; uniform float hazeK, op; varying vec2 vUv; varying float vF;
       void main(){ vec4 t = texture2D(map, vUv); vec3 c = mix(under, lit, smoothstep(0.12, 0.95, t.r)); c = mix(c, haze, clamp(hazeK + vF * 0.5, 0.0, 1.0)); gl_FragColor = vec4(c, t.a * op);
       #include <colorspace_fragment>
@@ -126,7 +130,7 @@ function cumulusRing(def, hazeCol) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('far', new THREE.Float32BufferAttribute(far, 1)); g.setIndex(idx);
   const m = new THREE.Mesh(g, cloudMaterial({ ...def, haze: def.haze || hazeCol }, BEHIND));
-  m.renderOrder = -28; m.frustumCulled = false;
+  m.renderOrder = 972; m.frustumCulled = false;
   return m;
 }
 
@@ -145,7 +149,7 @@ function horizonLayer(L, fogCol, order) {
     L.paint(cv.getContext('2d'), w, h, mulberry(L.seed || 3));
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
     const H = L.height || 1400, g = new THREE.CylinderGeometry(R, R, H, 96, 1, true).translate(0, H / 2 + (L.y0 || 0), 0);
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, ...BEHIND }));
+    const m = new THREE.Mesh(g, atFar(new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, ...BEHIND })));
     m.renderOrder = order; m.frustumCulled = false; return m;
   }
   const seg = L.seg || 420, T = Math.PI * 2, pos = [], col = [], idx = [], ct = new THREE.Color(L.top), cb = new THREE.Color(L.bot || fogCol);
@@ -157,7 +161,7 @@ function horizonLayer(L, fogCol, order) {
     if (i < seg) { const b = i * 3; idx.push(b, b + 1, b + 3, b + 1, b + 4, b + 3, b + 1, b + 2, b + 4, b + 2, b + 5, b + 4); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false, depthTest: false, fog: false }));
+  const m = new THREE.Mesh(g, atFar(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false, fog: false })));
   m.renderOrder = order; m.frustumCulled = false; return m;
 }
 
@@ -167,7 +171,10 @@ export function makeAtmosphere(look, cx, cz) {
   group.add(sky, ring);
   if (look.clouds !== false) { const c = cumulusRing(look.clouds || {}, look.sky.bot); ring.add(c); ring.userData.clouds = c; }
   const hz = new THREE.Group(); group.add(hz);
-  (look.horizon || []).forEach((L, i) => hz.add(horizonLayer(L, look.fog[0], -20 + i)));
+  const layers = (look.horizon || []).map((L, i) => horizonLayer(L, look.fog[0], 980 + i));
+  if (layers.length > 1 && look.horizon.every((L) => !L.paint)) { // plain silhouettes: one mesh, far to near
+    const all = layers[0]; all.geometry = mergeGeometries(layers.map((m) => m.geometry)); hz.add(all);
+  } else if (layers.length) hz.add(...layers);
   return {
     group,
     update(t) { ring.rotation.y = t * 0.0016; },

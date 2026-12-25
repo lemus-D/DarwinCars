@@ -35,6 +35,7 @@ The look: a hand-made toy world. Rounded, soft, warm sunlight, coloured shade, a
 - Chase views: 350k triangles drawn or fewer in most places, never above 420k; 230 draw calls or fewer.
 - Whole course: 900k triangles of merged geometry or fewer. Course build under about twice what `main` took.
 - Static things go through `Builder` (merged per map chunk). Repeated moving things go through `swarm` (instanced). No per-prop meshes.
+- Scenery is frozen in place once built. An object that moves by its own position, rotation or scale needs `userData.moves = true`.
 - Use `B.lo = true` for things more than about 250 units from the road.
 
 ## Toolkit

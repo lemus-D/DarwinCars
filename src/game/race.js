@@ -3,18 +3,21 @@
 // carried forward from the newest snapshot to that same moment, so when two karts touch
 // on screen they really do touch, and bumps are felt right away instead of a round trip later.
 import { TICK, makeKart, stepKart, assistSteer, unpackKart, trackEffects, collide, jumpHeight, PACK_LEN } from '../shared/physics.js';
+import { glideHeight } from '../shared/track.js';
 
 const MAX_AHEAD = 30; // ticks a remote kart is carried on without news from the host
 const MAX_TURN = 4; // rad/s, the fastest turn a remote kart is assumed to keep up
+const PULL = 18; // how fast a correction closes, per second
+const HOLD = 3; // after a hitch, only about this many of the newest inputs go to the host
 const SNAP_DIST = 120; // corrections bigger than this jump instead of easing
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const SEND_EVERY = 2; // ticks per input packet (30/s)
 /** Something drawn at `from` has been corrected to `k`: remember the gap, so it closes smoothly instead of jumping. */
 function ease(o, from, k) {
   const dx = from.x - k.x, dy = from.y - k.y;
-  if (Math.hypot(dx, dy) > SNAP_DIST) { o.err = still(); o.step = still(); return; } // big correction: jump
+  if (Math.hypot(dx, dy) > SNAP_DIST) { o.err = still(); o.errV = still(); o.step = still(); return; } // big correction: jump
   const e = o.err;
-  o.err = { x: e.x + dx, y: e.y + dy, z: e.z + from.z - k.z, a: e.a + wrap(from.a - k.angle) };
+  o.err = { x: e.x + dx, y: e.y + dy, z: e.z + ((from.mode === 'air') === (k.mode === 'air') ? from.z - k.z : 0), a: e.a + wrap(from.a - k.angle) };
 }
 const still = () => ({ x: 0, y: 0, z: 0, a: 0 });
 
@@ -22,6 +25,7 @@ export class RaceClient {
   constructor({ myId, track, laps, cc, grid, send }) {
     this.myId = myId;
     this.track = track;
+    this.glides = track.zones.some((z) => z.kind === 'glide');
     this.laps = laps;
     this.send = send;
     this.players = new Map(grid.map((p) => [p.id, p]));
@@ -32,8 +36,9 @@ export class RaceClient {
     this.recent = [];
     this.newInputs = 0;
     this.err = { x: 0, y: 0, z: 0, a: 0 }; // visual smoothing after corrections
+    this.errV = still(); // how fast that gap is closing
     this.step = { x: 0, y: 0, z: 0, a: 0 }; // how far the last tick moved this kart, to draw between ticks
-    this.others = new Map(); // every kart this phone doesn't drive: { k, row, turn, climb, ahead, err, step }
+    this.others = new Map(); // every kart this phone doesn't drive: { k, row, turn, ahead, err, errV, step }
     this.snapTick = 0;
     this.phase = 'countdown';
     this.countdown = 4;
@@ -41,8 +46,10 @@ export class RaceClient {
     this.lastSnapAt = 0;
     this.hud = { rank: 1, place: 0, item: null, rolling: false, triple: 0, finished: false, shield: false };
     this.hazards = [];
+    this.flying = new Map(); // moving hazards: { x, y, z, vx, vy, vz, age, ex, ey, ez, rest }
     this.inactiveBoxes = new Set();
     this.acc = 0;
+    this.usual = 4; // ticks in a typical frame on this phone: a slow one, until we know better
     this.steerInput = 0; // what the kart is really steering, assist included
     this.assist = 0; // steering assist strength, set by main.js from the class and the player's setting
     this.ready = false;
@@ -55,7 +62,7 @@ export class RaceClient {
     this.countdown = s.cd;
     this.raceMs = s.rt;
     this.lastSnapAt = now;
-    this.hazards = s.h;
+    this.trackHazards(s.h, s.tick - this.snapTick);
     this.inactiveBoxes = new Set(s.b);
     this.events.push(...s.ev);
 
@@ -78,8 +85,8 @@ export class RaceClient {
       if (!this.players.has(id)) continue;
       const old = this.others.get(id);
       // crossing the line hands my kart from prediction to playback: ease across the gap
-      const was = old || (id === this.myId && this.ready ? { k: this.me, err: this.err, step: this.step } : null);
-      if (was) before.set(id, { x: was.k.x, y: was.k.y, z: was.k.z, a: was.k.angle });
+      const was = old || (id === this.myId && this.ready ? { k: this.me, err: this.err, errV: this.errV, step: this.step } : null);
+      if (was) before.set(id, { x: was.k.x, y: was.k.y, z: was.k.z, a: was.k.angle, mode: was.k.mode });
       others.set(id, this.remote(id, row, old, ticks, was));
     }
     this.others = others;
@@ -88,15 +95,40 @@ export class RaceClient {
     if (mine) this.ready = true;
   }
 
-  /** A kart driven elsewhere, as the host last saw it, with how it was turning and climbing. */
+  /** Zaps, bees, bombs and clouds keep flying between snapshots. Oil stays put. */
+  trackHazards(list, ticks) {
+    const next = new Map(), secs = ticks * TICK;
+    for (const h of list) {
+      const [id, kind, x, y, z] = h;
+      if (kind === 'oil') continue;
+      const o = this.flying.get(id), n = { x, y, z, vx: 0, vy: 0, vz: 0, age: 0, ex: 0, ey: 0, ez: 0, rest: false };
+      if (o && secs > 0) {
+        n.vx = (x - o.x) / secs; n.vy = (y - o.y) / secs; n.vz = (z - o.z) / secs;
+        n.rest = x === o.x && y === o.y; // a thrown bomb has come down
+        const d = this.hazardAt(o); // where it was drawn: close the gap smoothly
+        n.ex = d[0] - x; n.ey = d[1] - y; n.ez = d[2] - z;
+      }
+      next.set(id, n);
+    }
+    this.flying = next;
+    this.hazards = list;
+  }
+
+  hazardAt(o) { const t = Math.min(o.age, 0.15); return [o.x + o.vx * t + o.ex, o.y + o.vy * t + o.ey, Math.max(0, o.z + o.vz * t + o.ez)]; }
+
+  /** Hazards where they are this very frame, in the snapshot's format plus whether they have come to rest. */
+  hazardsForRender() {
+    return this.hazards.map((h) => { const o = this.flying.get(h[0]); return o ? [h[0], h[1], ...this.hazardAt(o), o.rest] : h; });
+  }
+
+  /** A kart driven elsewhere, as the host last saw it, with how it was turning. */
   remote(id, row, old, ticks, was) {
     const k = old ? old.k0 : makeKart({ ...this.players.get(id), cc: this.cc, isBot: false, x: 0, y: 0, angle: 0 });
     const last = { angle: k.angle, z: k.z, mode: k.mode };
     unpackKart(k, row.state);
     const secs = old && ticks > 0 ? ticks * TICK : 0;
     const turn = secs ? Math.max(-MAX_TURN, Math.min(MAX_TURN, wrap(k.angle - last.angle) / secs)) : 0;
-    const climb = secs && k.mode === 'air' && last.mode === 'air' ? (k.z - last.z) / secs : 0;
-    return { k0: k, k: { ...k }, row, turn, climb, ahead: 0, err: was ? { ...was.err } : still(), step: was ? was.step : still() };
+    return { k0: k, k: { ...k }, row, turn, ahead: 0, err: was ? { ...was.err } : still(), errV: was ? { ...was.errV } : still(), step: was ? was.step : still() };
   }
 
   /** Carry a remote kart on for one tick: same speed, same turn. */
@@ -107,12 +139,20 @@ export class RaceClient {
     k.vx = vx * c - k.vy * s; k.vy = vx * s + k.vy * c;
     k.x += k.vx * TICK; k.y += k.vy * TICK;
     for (const f of ['hop', 'spring', 'trick', 'spin']) if (k[f] > 0) k[f] = Math.max(0, k[f] - TICK);
-    k.z = k.mode === 'air' ? Math.max(0, k.z + o.climb * TICK) : jumpHeight(k);
+    // over a ramp or a gap a kart flies the course's own arc, so it takes off and lands on the same tick as on the host
+    const T = this.track;
+    if (this.glides) {
+      k.idx = T.nearest(k.x, k.y, k.idx).idx;
+      const zone = T.zoneAt(k.idx), over = zone?.kind === 'glide';
+      if (over && (k.mode === 'air' || k.idx - zone.from <= 8)) { k.mode = 'air'; k.z = glideHeight(zone, T.zoneTf(k.x, k.y, k.idx, zone)); return; }
+      if (k.mode === 'air') { k.mode = 'road'; k.z = 0; return; }
+    }
+    k.z = jumpHeight(k);
   }
 
   reconcile(mine) {
     const k = this.me;
-    const before = { x: k.x, y: k.y, z: k.z, a: k.angle };
+    const before = { x: k.x, y: k.y, z: k.z, a: k.angle, mode: k.mode };
     unpackKart(k, mine.state);
     k.lap = Math.floor(k.prog / this.track.N) + 1;
     if (this.hud.finished) { this.pending = []; return; }
@@ -140,12 +180,15 @@ export class RaceClient {
   /** input: { steer, gas, brake, drift, item } sampled from controls */
   update(dt, input) {
     if (!this.assist || this.phase !== 'race') this.steerInput = input.steer;
-    const t = Math.min(dt, 0.1);
+    const t = Math.min(dt, 0.25);
     this.acc += t;
+    // a slow but steady phone needs all its inputs; only a frame much longer than its usual ones is a hitch
+    const hold = Math.max(HOLD, Math.ceil(this.usual) + 1) * TICK;
+    this.usual += (t / TICK - this.usual) * 0.1;
     while (this.acc >= TICK) {
       this.acc -= TICK;
-      const was = [...this.others.values()].map((o) => [o, o.k.x, o.k.y, o.k.z, o.k.angle]);
-      const moved = () => { for (const [o, x, y, z, a] of was) o.step = { x: o.k.x - x, y: o.k.y - y, z: o.k.z - z, a: wrap(o.k.angle - a) }; };
+      const was = [...this.others.values()].map((o) => [o, o.k.x, o.k.y, o.k.z, o.k.angle, o.k.mode]);
+      const moved = () => { for (const [o, x, y, z, a, m] of was) o.step = { x: o.k.x - x, y: o.k.y - y, z: (m === 'air') === (o.k.mode === 'air') ? o.k.z - z : 0, a: wrap(o.k.angle - a) }; };
       if (this.phase !== 'race' || this.hud.finished || !this.ready) {
         for (const o of this.others.values()) this.carry(o);
         moved();
@@ -155,18 +198,24 @@ export class RaceClient {
       const p = { seq: ++this.seq, ...input };
       // rounded the way it is sent, so the host and this phone simulate the same steering
       if (this.assist) this.steerInput = p.steer = Math.round(assistSteer(this.me, this.track, p.steer, this.assist, p.drift) * 100) / 100;
-      this.pending.push(p);
-      this.recent.push([p.seq, Math.round(p.steer * 100) / 100, (p.gas ? 1 : 0) | (p.brake ? 2 : 0) | (p.drift ? 4 : 0) | (p.item ? 8 : 0)]);
-      if (this.recent.length > 6) this.recent.shift();
-      const k = this.me, x = k.x, y = k.y, z = k.z, a = k.angle;
+      if (this.acc < hold) { // the host plays inputs one per tick, so a whole hitch of them would lag behind for the rest of the race
+        this.pending.push(p);
+        this.recent.push([p.seq, Math.round(p.steer * 100) / 100, (p.gas ? 1 : 0) | (p.brake ? 2 : 0) | (p.drift ? 4 : 0) | (p.item ? 8 : 0)]);
+        if (this.recent.length > 6) this.recent.shift();
+      }
+      const k = this.me, x = k.x, y = k.y, z = k.z, a = k.angle, m = k.mode;
       this.tick(p);
       moved();
-      this.step = { x: k.x - x, y: k.y - y, z: k.z - z, a: wrap(k.angle - a) };
+      this.step = { x: k.x - x, y: k.y - y, z: (m === 'air') === (k.mode === 'air') ? k.z - z : 0, a: wrap(k.angle - a) };
       if (++this.newInputs >= SEND_EVERY) this.flush();
       if (this.pending.length > 120) this.pending.shift();
     }
-    const f = Math.exp(-10 * dt);
-    for (const { err } of [this, ...this.others.values()]) { err.x *= f; err.y *= f; err.z *= f; err.a *= f; }
+    const f = Math.exp(-PULL * dt);
+    if (this.phase === 'race') for (const o of this.flying.values()) { o.age += t; o.ex *= f; o.ey *= f; o.ez *= f; }
+    // corrections glide away on a critically damped spring, so nothing starts or stops with a kick
+    for (const { err, errV: v } of [this, ...this.others.values()]) for (const c of ['x', 'y', 'z', 'a']) {
+      const j = (v[c] + PULL * err[c]) * dt; v[c] = (v[c] - PULL * j) * f; err[c] = (err[c] + j) * f;
+    }
   }
 
   flush() {

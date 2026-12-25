@@ -2062,6 +2062,7 @@ function ferrisWheel(T, x, z, yaw, R = 128, hy = 158) {
     o.y = hy + Math.cos(a) * R + 6;
     o.rz = Math.sin(t * 1.3 + it.ph) * 0.05;
   });
+  spin.userData.moves = true;
   anim.push(s.update, (t) => {
     spin.rotation.z = t * 0.1;
   });
@@ -3088,6 +3089,7 @@ function harbour(T, look) {
     }),
   );
   beam.position.set(4180, 167, 1340);
+  beam.userData.moves = true;
   beam.renderOrder = 3;
   scene.add(beam);
   anim.push((t) => {

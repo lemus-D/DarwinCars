@@ -105,7 +105,7 @@ window.blockers = (lo = 5, hi = 118) => {
   world.scene.updateMatrixWorld(true);
   world.scene.traverse((o) => { if (o.isLOD) o.levels[0].object.visible = true; }); // look at far-off pieces too, not only those near the last camera
   world.scene.traverse((o) => {
-    if (!o.isMesh || !o.visible || o.renderOrder <= -10 || karts.includes(o)) return;
+    if (!o.isMesh || !o.visible || o.renderOrder >= 970 || karts.includes(o)) return;
     for (let q = o; q; q = q.parent) if (q.userData.passable) return;
     const P = o.geometry.attributes.position, n = o.isInstancedMesh ? o.count : 1, I = o.geometry.index;
     if (P.count > 200000) return;

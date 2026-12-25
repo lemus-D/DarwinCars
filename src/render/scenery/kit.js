@@ -25,6 +25,7 @@ export function softGrad() {
   return _grad;
 }
 export const mainMat = () => (mainMat.m ||= paint({ vertexColors: true }, { grain: 0.13 }));
+export const swarmMat = () => (swarmMat.m ||= paint({ vertexColors: true }, { grain: 0.13 })); // the same for instances: a material used both ways has its shader looked up again at every switch
 // alphaToCoverage smooths the leaf edges; the blend settings keep the canvas itself opaque, or the page would shine through them
 export const leafMat = () => (leafMat.m ||= paint({ vertexColors: true, map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor }, { leaf: true, grain: 0, rim: 0.6 }));
 export const glowMat = () => (glowMat.m ||= new THREE.MeshBasicMaterial({ vertexColors: true }));
@@ -383,7 +384,7 @@ const _qq = new THREE.Quaternion(), _ee = new THREE.Euler(0, 0, 0, 'YXZ'), _pp =
  * Geometry carries vertex colours; item.color tints per instance. rooted: the items only stir on the spot, so nothing needs
  * working out for them while they are off screen.
  */
-export function swarm(geom, items, motion, { material = mainMat(), rooted = false } = {}) {
+export function swarm(geom, items, motion, { material = swarmMat(), rooted = false } = {}) {
   if (!geom.boundingSphere) geom.computeBoundingSphere();
   const reach = geom.boundingSphere.radius + geom.boundingSphere.center.length();
   const pose = (it, t) => {
