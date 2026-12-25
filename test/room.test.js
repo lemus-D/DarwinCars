@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, PROTOCOL } from '../src/shared/room.js';
-import { sillyName, BOT_NAME_MAX } from '../src/shared/names.js';
+import { sillyName, tagText, BOT_NAME_MAX, TAG_MAX } from '../src/shared/names.js';
 import { TICK } from '../src/shared/physics.js';
 import * as physics from '../src/shared/physics.js';
 const stepKartOnce = (room, k) => physics.stepKart(k, { steer: 0, gas: true, brake: false, drift: false }, TICK, room.race.track);
@@ -442,5 +442,17 @@ test('silly names fit, survive the room’s name filter and do not repeat', () =
       assert.ok(!taken.includes(n), n);
       taken.push(n);
     }
+  }
+});
+
+test('tags show short names in full and long ones as initials, and no two CPU racers share one', () => {
+  assert.equal(tagText('Doris Snorkel'), 'Doris Snorkel');
+  assert.equal(tagText('Moistopher Soupwrangler'), 'MS');
+  assert.equal(tagText('Three Ducks In A Coat'), 'TDIAC');
+  assert.equal(tagText('x'.repeat(TAG_MAX + 5)).length, TAG_MAX);
+  for (let lobby = 0; lobby < 300; lobby++) {
+    const taken = [];
+    for (let i = 0; i < 7; i++) taken.push(sillyName(taken));
+    assert.equal(new Set(taken.map(tagText)).size, 7, taken.join(', '));
   }
 });
