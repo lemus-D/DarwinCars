@@ -4,6 +4,7 @@
 // agreement and makes the usual cheats (teleporting, speed hacks, fake laps or
 // finishes, spawning items you don't have) impossible for guests.
 import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './data.js';
+import { sillyName, BOT_NAME_MAX } from './names.js';
 import { buildTrack, glideHeight } from './track.js';
 import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, trackEffects, collide } from './physics.js';
 
@@ -107,7 +108,9 @@ export class Room {
       case 'add-bot': {
         if (!isHost || !this.idle() || this.players.size >= MAX_PLAYERS) return;
         const id = 'b' + this.nextId++;
-        const bot = { id, clientId: null, isBot: true, name: 'Bot', character: pick(CHARACTERS).id, kart: pick(KARTS).id, skin: pick(SKINS).id };
+        // only deal a name when none came with it: the playtest simulator replays a seeded Math.random
+        const name = m.name ? 'CPU' : sillyName([...this.players.values()].map((p) => p.name));
+        const bot = { id, clientId: null, isBot: true, name, character: pick(CHARACTERS).id, kart: pick(KARTS).id, skin: pick(SKINS).id };
         this.applyProfile(bot, m);
         this.players.set(id, bot);
         return this.sendLobby();
@@ -181,7 +184,7 @@ export class Room {
   }
 
   applyProfile(p, m) {
-    if (m.name !== undefined) p.name = clean(m.name, 14) || p.name;
+    if (m.name !== undefined) p.name = clean(m.name, p.isBot ? BOT_NAME_MAX : 14) || p.name;
     if (validId(CHARACTERS, m.character)) p.character = m.character;
     if (validId(KARTS, m.kart)) p.kart = m.kart;
     else if (!KARTS.some((x) => x.id === p.kart)) p.kart = KARTS[0].id;

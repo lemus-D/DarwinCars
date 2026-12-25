@@ -297,9 +297,9 @@ export class RaceView {
     const list = [...this.karts.values()].filter((m) => m.userData.tag).map((m) => ({ m, d: m.position.distanceTo(cam.position) })).sort((a, b) => a.d - b.d);
     for (const { m, d } of list) {
       const tag = m.userData.tag, k = m.userData.k, s = Math.max(1, (d * tall * 190) / (sharp * 52)); // at least 95 pixels wide
-      tag.scale.set(52 * s, 13.6 * s, 1);
+      tag.scale.set(52 * s, tag.userData.h * s, 1);
       _p.copy(m.position); _p.y += tag.position.y; _p.project(cam);
-      const w = (26 * s) / (d * tall * cam.aspect), h = (6.8 * s) / (d * tall);
+      const w = (26 * s) / (d * tall * cam.aspect), h = (tag.userData.h * s) / 2 / (d * tall);
       const near = m.userData.shown && d > 230 && Math.hypot(k.x - me.x, k.y - me.y) > 140;
       const clear = near && d < 640 && _p.z < 1 && !shown.some((o) => Math.abs(o.x - _p.x) < o.w + w && Math.abs(o.y - _p.y) < o.h + h);
       if (clear) shown.push({ x: _p.x, y: _p.y, w, h });
@@ -544,11 +544,20 @@ function rearWheel(k, side, back = 18) {
   return new THREE.Vector3(k.x - fx * back - fy * side * 16, 3 + (k.z || 0), k.y - fy * back + fx * side * 16);
 }
 
+/** A long name goes on two lines, split at the space that leaves them most even. */
+function tagLines(name) {
+  if (name.length <= 14) return [name];
+  const cuts = [...name.matchAll(/ /g)].map((m) => m.index);
+  if (!cuts.length) return [name.slice(0, 13) + '\u2026'];
+  const at = cuts.reduce((a, b) => (Math.abs(b - name.length / 2) < Math.abs(a - name.length / 2) ? b : a));
+  return [name.slice(0, at), name.slice(at + 1)];
+}
+
 function nameTag(name) {
-  const tex = canvasTexture(320, 84, (ctx, w, h) => {
-    const text = name.length > 14 ? name.slice(0, 13) + '\u2026' : name;
+  const lines = tagLines(name), H = 84 + (lines.length - 1) * 38;
+  const tex = canvasTexture(320, H, (ctx, w, h) => {
     ctx.font = "700 36px 'Fredoka', 'Nunito', system-ui, sans-serif";
-    const tw = Math.min(w - 36, ctx.measureText(text).width + 52), x = (w - tw) / 2, y = 10, th = h - 22, r = th / 2;
+    const tw = Math.min(w - 36, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 52), x = (w - tw) / 2, y = 10, th = h - 22, r = Math.min(th / 2, 38);
     ctx.beginPath();
     ctx.moveTo(x + r, y); ctx.arcTo(x + tw, y, x + tw, y + th, r); ctx.arcTo(x + tw, y + th, x, y + th, r);
     ctx.arcTo(x, y + th, x, y, r); ctx.arcTo(x, y, x + tw, y, r); ctx.closePath();
@@ -557,11 +566,12 @@ function nameTag(name) {
     ctx.shadowColor = 'transparent';
     ctx.lineWidth = 5; ctx.strokeStyle = '#ff8fc7'; ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#4a2d5c'; ctx.fillText(text, w / 2, y + th / 2 + 2, tw - 30);
+    ctx.fillStyle = '#4a2d5c'; lines.forEach((l, i) => ctx.fillText(l, w / 2, y + th / 2 + 2 + (i - (lines.length - 1) / 2) * 38, tw - 30));
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
-  s.scale.set(52, 13.6, 1);
-  s.position.y = 84;
+  const tall = s.userData.h = (52 * H) / 320;
+  s.scale.set(52, tall, 1);
+  s.position.y = 77 + tall / 2; // a second line grows upwards, off the racer's head
   s.renderOrder = 10;
   return s;
 }

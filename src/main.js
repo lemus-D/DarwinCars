@@ -1,5 +1,5 @@
 import './style.css';
-import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, BOT_NAMES, CLASSES, DEFAULT_CC, classById, byId } from './shared/data.js';
+import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './shared/data.js';
 import { buildTrack } from './shared/track.js';
 import { PROTOCOL, GP_POINTS, GP_MIN, GP_MAX } from './shared/room.js';
 import { TICK, kartStats, makeKart, stepKart, botInput, botTraffic, trackEffects, collide } from './shared/physics.js';
@@ -648,7 +648,7 @@ function attach(conn) {
 function leave() {
   const { conn, host } = S;
   if (S.tutorial) markTutorialDone(); // quitting counts as skipping
-  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, botNames: null, tutorial: false });
+  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, tutorial: false });
   if (conn) { conn.onclose = null; conn.close(); }
   host?.stop();
   endRace();
@@ -656,12 +656,8 @@ function leave() {
 }
 $('#btn-leave').onclick = () => { sfx.back(); leave(); };
 
-function addBot() {
-  // the lobby list lags a beat behind, so remember the names handed out this session too
-  const used = new Set([...(S.lobby?.players || []).map((p) => p.name), ...(S.botNames ||= new Set())]);
-  const name = BOT_NAMES.find((n) => !used.has(n)) || 'CPU';
-  S.botNames.add(name);
-  S.conn.send({ t: 'add-bot', name, character: pick(CHARACTERS), kart: pick(KARTS), skin: pick(SKINS) });
+function addBot() { // the room picks the name
+  S.conn.send({ t: 'add-bot', character: pick(CHARACTERS), kart: pick(KARTS), skin: pick(SKINS) });
 }
 
 function onMessage(m) {

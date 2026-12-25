@@ -145,6 +145,4 @@ export const CLASSES = [
 export const DEFAULT_CC = 100;
 export const classById = (id) => CLASSES.find((c) => c.id === id) || CLASSES.find((c) => c.id === DEFAULT_CC);
 
-export const BOT_NAMES = ['Zoomer', 'Skid', 'Nitro', 'Wobble', 'Turbo Tim', 'Drifty', 'Bumper', 'Sprout', 'Biscuit'];
-
 export const byId = (list, id) => list.find((x) => x.id === id) || list[0];
