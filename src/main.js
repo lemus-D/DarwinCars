@@ -556,7 +556,7 @@ for (const [id, d] of [['#cc-minus', -1], ['#cc-plus', 1]]) $(id).onclick = () =
   if (n.id !== course.cc) { course.cc = n.id; save(); sfx.move(); renderCourse(); }
 };
 $('#course-ok').onclick = () => {
-  sound.unlock(); sfx.ok();
+  sound.unlock(); sfx.ok(); sound.prime(isGp() ? course.cup[0] : course.trackId);
   if (S.courseMode === 'solo') startSession('solo');
   else if (S.courseMode === 'host') startSession('host');
   else {
@@ -687,7 +687,7 @@ function onMessage(m) {
       } else if (S.screen === 'lobby') renderLobby();
       if (prev && S.screen === 'lobby') {
         const before = new Set(prev.players.map((p) => p.id));
-        for (const p of m.players) if (!before.has(p.id) && !p.isBot && p.id !== S.myId) { toast(`${p.name} joined`); sfx.ok(); }
+        for (const p of m.players) if (!before.has(p.id) && !p.isBot && p.id !== S.myId) { toast(`${p.name} joined`); sound.fx('join'); }
       }
       updateResultsButtons();
       break;
@@ -776,26 +776,27 @@ function startRace(m) {
   const track = getTrack(m.trackId);
   view.load(track, m.grid.map((p) => ({ ...p, isMe: p.id === S.myId })));
   const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
-  S.race = { client, track, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
+  S.race = { client, track, trackId: m.trackId, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
   applySettings(false); // sets this race's steering assist
   S.results = null; clearTimeout(resTabTimer);
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
   setBanner('');
-  confetti.clear(); sound.setPitch(1);
+  confetti.clear();
   $$('#callouts .callout').forEach((c) => c.remove());
   $('#lap-of').textContent = '/' + m.laps;
   $('#steer-hint').style.display = '';
   show('race');
   view.resize();
   buildMinimap(track);
-  sound.engineStart();
-  sound.music(m.trackId);
+  // my kart first, so its engine is ready first
+  const mine = m.grid.find((p) => p.id === S.myId);
+  sound.grid(m.trackId, [mine, ...m.grid]);
   if (m.gp) toast(`Grand Prix · race ${m.gp.round + 1} of ${m.gp.rounds} · ${byId(TRACKS, m.trackId).name}`, 3200);
   document.body.classList.toggle('tutoring', !!S.tutorial);
   S.coach = S.tutorial ? new Coach($('#coach'), {
     touch: isTouch, steerMode, steerModes: STEER_MODES.map((m) => [m, STEER_NAMES[m]]), onSteer: (m) => { sfx.ok(); setSteerMode(m); },
-    onStep: () => { sfx.pick(); buzz(false); }, onEnd: endTutorial,
+    onStep: () => { sound.fx('step'); buzz(false); }, onEnd: endTutorial,
   }) : null;
   goFullscreen();
   lockOrientation(true);
@@ -803,7 +804,6 @@ function startRace(m) {
 
 function endRace() {
   confetti.clear();
-  sound.setPitch(1);
   if (!S.race) return;
   S.race = null;
   S.results = null;
@@ -811,7 +811,7 @@ function endRace() {
   document.body.classList.remove('tutoring');
   lockOrientation(false);
   clearTimeout(resTabTimer);
-  sound.engineStop();
+  sound.driveStop();
   sound.music('menu');
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
@@ -864,39 +864,84 @@ function callout(text, color = 'pink') {
   setTimeout(() => el.remove(), 1500);
 }
 
+// Every event of the race: sparks, callouts, and a sound. Things that happen to others are heard from where they happen.
 function handleEvents(R) {
+  const me = R.client.me;
   for (const e of R.client.takeEvents()) {
     const mine = e.id === S.myId;
     view.itemFx(e);
+    const who = R.client.players.get(e.id)?.character, k = mine ? null : R.client.others.get(e.id)?.k;
+    const at = mine ? null : sound.hear(me, e.x ?? k?.x, e.y ?? k?.y);
+    const play = (name, vol = 1) => sound.fx(name, { at, vol });
+    const say = (mood, delay = 0) => sound.say(who, mood, { at, delay, vol: mine ? 1 : 0.8 });
     if (e.e === 'hit') {
       if (e.kind !== 'bomb') view.burst(e.x, e.y, e.kind === 'zap' ? 0x8fd3ff : e.kind === 'rush' ? 0xffe36e : 0xb9a2ff);
-      if (mine) { sound.hit(); buzz(true); if (e.air) callout('Shot down!', 'peach'); }
-    } else if (e.e === 'boom') { view.boom(e.x, e.y, e.z); sound.boom(); }
-    else if (e.e === 'hop' && mine) sound.hop();
-    else if (e.e === 'trick' && mine) { sound.trick(); callout('Trick!', 'lemon'); }
-    else if (e.e === 'ring') { if (mine) { sound.ring(); const k = R.client.me; view.ringBurst(k.x, k.y, k.z); } }
-    else if (e.e === 'draft' && mine) { sound.boost(); callout('Slipstream!', 'sky'); }
-    else if (e.e === 'bomb' && mine) sound.lob();
-    else if (e.e === 'rush' && mine) { sound.rush(); callout('Sugar Rush!', 'pink'); }
-    else if (e.e === 'spring' && mine) { sound.spring(); callout('Boing!', 'mint'); } else if (e.e === 'boost' && mine) sound.boost();
-    else if (e.e === 'roll' && mine) sound.roll();
-    else if (e.e === 'zap' && mine) sound.zap();
-    else if (e.e === 'bump' && (e.a === S.myId || e.b === S.myId)) { sound.bump(); buzz(false); }
-    else if (e.e === 'barged' && mine) { sound.bump(); buzz(true); callout('Barged!', 'peach'); }
-    else if (e.e === 'shield' && mine) { sound.shield(); callout('Shield up!', 'sky'); }
-    else if (e.e === 'block' && mine) { sound.block(); callout('Blocked!', 'mint'); buzz(false); }
-    else if (e.e === 'bee' && mine) { sound.bee(); callout('Buzzy Bee away!', 'lemon'); }
-    else if (e.e === 'magnet' && mine) { sound.magnet(); callout('Magnet!', 'pink'); }
-    else if (e.e === 'cloud' && mine) { sound.cloud(); callout('Rain cloud on you!', 'lilac'); }
-    else if (e.e === 'splash' && mine) { sound.splash(); callout('Splash!', 'sky'); }
-    else if (e.e === 'glide' && mine) { sound.glide(); callout('Glide!', 'lilac'); }
+      if (e.kind === 'zap') play('zapHit');
+      play('spin'); say('ow', 0.12);
+      if (mine) { sound.mix?.dip(0.5, 0.5); buzz(true); if (e.air) callout('Shot down!', 'peach'); }
+    } else if (e.e === 'boom') {
+      view.boom(e.x, e.y, e.z); sound.fx('boom', { at: sound.hear(me, e.x, e.y) });
+    } else if (e.e === 'hop' && mine) play('hop');
+    else if (e.e === 'trick' && mine) { play('trick'); say('yay', 0.1); callout('Trick!', 'lemon'); }
+    else if (e.e === 'ring') { if (mine) { play('ring'); view.ringBurst(me.x, me.y, me.z); } }
+    else if (e.e === 'draft' && mine) { play('draft'); callout('Slipstream!', 'sky'); }
+    else if (e.e === 'bomb') play('lob');
+    else if (e.e === 'rush') { play('rush'); say('yay', 0.35); if (mine) callout('Sugar Rush!', 'pink'); }
+    else if (e.e === 'spring') { play('spring'); if (mine) { say('yay', 0.2); callout('Boing!', 'mint'); } }
+    else if (e.e === 'boost') { // an item, or a boost pad / landing a trick
+      const item = mine && ['turbo', 'triple'].includes(R.hud.had);
+      if (mine) play(item ? 'boost' : 'pad'); else sound.fx('pad', { at, vol: 0.5, gap: 0.8 }); // the pack boosts all the time
+      if (item && Math.random() < 0.5) say('yay', 0.15);
+    } else if (e.e === 'roll' && mine) play('box');
+    else if (e.e === 'zap') play('zapFire');
+    else if (e.e === 'bump') {
+      if (e.a === S.myId || e.b === S.myId) { sound.fx('bump', { gap: 0.2 }); buzz(false); }
+      else { const o = R.client.others.get(e.a)?.k; sound.fx('bump', { at: sound.hear(me, o?.x, o?.y), vol: 0.6, gap: 0.6 }); }
+    } else if (e.e === 'barged') { play('barged'); say('ow', 0.1); if (mine) { buzz(true); callout('Barged!', 'peach'); } }
+    else if (e.e === 'shield') { play('shieldUp'); if (mine) callout('Shield up!', 'sky'); }
+    else if (e.e === 'block') { play('shieldPop'); if (mine) { say('yay', 0.2); callout('Blocked!', 'mint'); buzz(false); } }
+    else if (e.e === 'bee') { play('bee'); if (mine) callout('Buzzy Bee away!', 'lemon'); }
+    else if (e.e === 'magnet') { play('magnet'); if (mine) callout('Magnet!', 'pink'); }
+    else if (e.e === 'cloud') { play('cloud'); if (mine) { say('ow', 0.4); callout('Rain cloud on you!', 'lilac'); } }
+    else if (e.e === 'splash') { play('splash'); if (mine) callout('Splash!', 'sky'); }
+    else if (e.e === 'glide') { play('glide'); if (mine) callout('Glide!', 'lilac'); }
     else if (e.e === 'finish') {
       if (mine) {
-        R.finishMs = e.time; sound.finish(); setBanner('Finish!', 'finish', 3500, `${e.place}${ordinal(e.place)} place`);
+        R.finishMs = e.time; sound.finish(e.place); setBanner('Finish!', 'finish', 3500, `${e.place}${ordinal(e.place)} place`);
         if (e.place === 1) confetti.burst(110, 0.5, 0.3);
+        if (e.place <= 3) sound.say(who, 'yay', { delay: 0.5 });
       } else toast(`${R.client.players.get(e.id)?.name || 'Someone'} finished ${e.place}${ordinal(e.place)}`);
     }
   }
+}
+
+// Sounds and music that follow how I drive rather than single events: engine, drift sparks, landings, how hot the race is.
+function raceSound(R, dt, karts, me, inp) {
+  const c = R.client, top = 360 * (R.speedMul || 1), was = R.heard || {}, racing = c.phase === 'race' && !c.hud.finished;
+  const rivals = karts.filter((k) => !k.isMe).map((k) => {
+    const dx = k.x - me.x, dy = k.y - me.y, dist = Math.hypot(dx, dy) || 1;
+    const vx = Math.cos(k.angle) * k.speed - Math.cos(me.angle) * me.speed, vy = Math.sin(k.angle) * k.speed - Math.sin(me.angle) * me.speed;
+    return { id: k.id, kart: k.kart, dist, pan: Math.max(-1, Math.min(1, (-dx * Math.sin(me.angle) + dy * Math.cos(me.angle)) / Math.max(100, dist))), closing: -(vx * dx + vy * dy) / dist, speed: Math.abs(k.speed) / top, boost: k.boost, rush: k.rush, drifting: k.drifting };
+  }).sort((a, b) => a.dist - b.dist);
+  sound.driveFrame(dt, {
+    speed: Math.abs(me.speed) / top, gas: inp.gas, brake: inp.brake, steer: me.steerInput || 0, drifting: me.drifting, charge: me.driftCharge, boost: me.boost, offroad: me.offroad,
+    mode: me.mode, z: me.z, rush: me.rush, spin: me.spin, draft: me.draft, final: !!R.hud.final, finished: c.hud.finished, phase: c.phase, rivals,
+  });
+  if (racing) {
+    const tier = me.drifting ? (me.driftCharge > 1.3 ? 2 : me.driftCharge > 0.7 ? 1 : 0) : 0;
+    if (tier > (was.tier || 0)) sound.fx(tier === 2 ? 'driftOrange' : 'driftBlue');
+    if (was.tier && !me.drifting && me.boost > (was.boost || 0)) sound.fx(was.tier === 2 ? 'miniOrange' : 'miniBlue');
+    const air = me.mode === 'air', hop = c.me.hop > 0 || c.me.spring > 0;
+    if (was.air && !air) sound.fx('land');
+    if (was.mode === 'water' && me.mode === 'road') sound.fx('splashOut');
+    if (was.hop && !hop && !air) sound.fx('hopLand');
+    Object.assign(was, { tier, boost: me.boost, air, hop, mode: me.mode });
+    R.heard = was;
+  }
+  // the band plays harder near the front, in a scrap, or on a boost
+  // (not while everyone is still bunched up after the start, so the song has somewhere to go)
+  const near = c.raceMs > 9000 && (rivals[0]?.dist < 140 || (c.hud.rank <= 2 && rivals[0]?.dist < 400));
+  sound.mood({ heat: racing && (near || me.boost > 0.3 || !!R.hud.final), rush: racing && me.rush > 0, mode: racing ? me.mode : 'road' });
 }
 
 // A Sugar Rush kart coming up behind you: warn once per kart, so you can steer out of its way
@@ -911,7 +956,7 @@ function rushWarning(R, karts, me, now) {
     R.rushWarned[k.id] = now + 4000;
     const side = -dx * fy + dy * fx; // + = coming up on your right
     callout(`Sugar Rush behind! ${side > 0 ? '→' : '←'}`, 'lemon');
-    sound.rush(); buzz(false);
+    sound.fx('rushWarn'); buzz(false);
   }
 }
 
@@ -933,6 +978,8 @@ function updateHud(R, now) {
     el.innerHTML = `${pos}<sup>${ordinal(pos)}</sup>`;
     el.style.setProperty('--c', PLACE_COLORS[pos - 1] || '#ffffff');
     el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    // gaining or losing a place, once the grid has sorted itself out
+    if (R.hud.pos && !hud.finished && c.raceMs > 4000 && now - (R.hud.posAt || 0) > 900) { sound.fx(pos < R.hud.pos ? 'up' : 'down'); R.hud.posAt = now; }
     R.hud.pos = pos;
   }
   const lap = Math.min(R.laps, Math.max(1, c.me.lap));
@@ -942,8 +989,8 @@ function updateHud(R, now) {
     const final = lap === R.laps && R.laps > 1;
     $('#hud-status').classList.toggle('final', final);
     if (R.hud.lapN && lap > R.hud.lapN && !hud.finished) {
-      if (final) { setBanner('Final lap!', 'final', 1900, 'Give it everything'); sound.finalLap(); sound.setPitch(1.14); }
-      else { setBanner(`Lap ${lap}`, 'lap', 1300, `of ${R.laps}`); sound.lap(); }
+      if (final) { setBanner('Final lap!', 'final', 1900, 'Give it everything'); sound.finalLap(R.trackId); R.hud.final = true; }
+      else { setBanner(`Lap ${lap}`, 'lap', 1300, `of ${R.laps}`); sound.fx('lap'); }
     }
     R.hud.lapN = lap;
   }
@@ -955,10 +1002,11 @@ function updateHud(R, now) {
   const slot = itemHtml(hud, now, R.hud.rollStart);
   if (R.hud.slot !== slot) {
     R.hud.slot = slot;
+    if (hud.rolling) sound.fx('rollTick');
     for (const el of [$('#item-icon'), $('#t-item-icon')]) { el.innerHTML = slot; el.classList.toggle('rolling', !!hud.rolling); }
     const box = $('#item-box');
     if (!hud.rolling && hud.item && R.hud.had !== hud.item) {
-      sound.pickup();
+      sound.fx('rollStop');
       // the pick lands: the box thumps and flashes
       box.classList.remove('landed'); void box.offsetWidth; box.classList.add('landed');
     }
@@ -969,14 +1017,15 @@ function updateHud(R, now) {
 
   if (c.phase === 'countdown') {
     const n = Math.ceil(c.countdown);
-    if (n !== R.lastCount && n <= 3 && n > 0) { R.lastCount = n; setBanner(String(n), `count n${n}`, 950); sound.beep(440 + (3 - n) * 40, 0.16); }
+    if (n !== R.lastCount && n <= 3 && n > 0) { R.lastCount = n; setBanner(String(n), `count n${n}`, 950); sound.play('count', 3 - n); if (n === 1) sound.fx('riser'); }
   } else if (c.phase === 'race' && R.lastCount) {
-    R.lastCount = 0; setBanner('Go!', 'count go', 850); sound.go();
+    R.lastCount = 0; setBanner('Go!', 'count go', 850);
   }
+  if (c.phase === 'race' && !R.grooving) { R.grooving = true; sound.go(R.trackId); }
   if (R.bannerUntil && now > R.bannerUntil) setBanner('');
   if (!R.bannerUntil) {
     const wrong = c.phase === 'race' && !hud.finished && c.me.wrongWay;
-    if (wrong !== !!R.wrong) { R.wrong = wrong; setBanner(wrong ? 'Wrong way' : '', 'warn'); if (wrong) sound.wrong(); }
+    if (wrong !== !!R.wrong) { R.wrong = wrong; setBanner(wrong ? 'Wrong way' : '', 'warn'); if (wrong) sound.fx('wrong'); }
   }
 }
 
@@ -1086,15 +1135,14 @@ function showResults(standings, gp = null) {
   $('#pause').classList.add('hidden');
   $('#results').classList.remove('hidden');
   updateResultsButtons();
-  sound.engineStop();
-  sound.setPitch(1);
+  sound.driveStop();
   sound.music('results');
   setBanner('');
   focusFirst();
   // the winner gets confetti; everyone else gets a light shower
   setTimeout(() => {
-    if (mine?.place === 1) { confetti.burst(150, 0.3, 0.45); confetti.burst(150, 0.7, 0.45); confetti.rain(70, 4); sound.cheer(); }
-    else confetti.rain(36, 3);
+    if (mine?.place === 1) { confetti.burst(150, 0.3, 0.45); confetti.burst(150, 0.7, 0.45); confetti.rain(70, 4); sound.fx('win'); sound.fx('cheer'); }
+    else { confetti.rain(36, 3); if (mine && mine.place > 3) sound.fx('lose'); }
   }, 350);
 }
 function updateResultsButtons() {
@@ -1124,11 +1172,11 @@ function setPaused(on) {
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
     ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
     : 'Online races keep going while you’re paused.';
-  sound.duck(on);
-  if (on) { sound.engineStop(); focusFirst(); } else sound.engineStart();
+  sound.pause(on);
+  if (on) focusFirst();
 }
 $('#btn-pause').onclick = () => setPaused(true);
-$('#btn-resume').onclick = () => { sfx.ok(); setPaused(false); };
+$('#btn-resume').onclick = () => setPaused(false);
 $('#btn-quit').onclick = () => { sfx.back(); leave(); };
 // ---------------------------------------------------------------- settings (pause > Settings)
 const SETTINGS_KEY = 'darwincars.settings';
@@ -1184,7 +1232,7 @@ function showSettings(on) {
   $('#btn-settings-done').onclick = () => { sfx.back(); showSettings(false); };
   applySettings(false);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sound.wake(); else if (S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
 // Three ways to steer on a phone, picked in the tutorial or the pause menu:
@@ -1332,7 +1380,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (focused) activate(); return; }
   if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
-    if (S.race?.paused) { if (!$('#pause-settings').classList.contains('hidden')) { sfx.back(); showSettings(false); return; } sfx.ok(); setPaused(false); return; }
+    if (S.race?.paused) { if (!$('#pause-settings').classList.contains('hidden')) { sfx.back(); showSettings(false); return; } setPaused(false); return; }
     if (S.screen !== 'race') { sfx.back(); goBack(); }
   }
 });
@@ -1379,8 +1427,9 @@ function frame(now) {
   if (S.screen === 'racer') turntable.frame(dt, time);
   const R = S.race;
   if (!R || S.screen !== 'race') return;
+  let inp = {};
   if (!R.paused) {
-    const inp = readInput(dt);
+    inp = readInput(dt);
     R.client.update(dt, inp);
     R.steer = R.client.steerInput; // the wheels show the assist too
     S.coach?.update(dt, { input: inp, me: R.client.me, hud: R.client.hud, phase: R.client.phase });
@@ -1391,7 +1440,7 @@ function frame(now) {
   const me = karts.find((k) => k.isMe);
   if (me) me.steerInput = R.steer;
   view.render(R.paused ? 0 : dt, time, karts, me, R.client.hazards, R.client.inactiveBoxes);
-  if (me && !R.paused) sound.engine(Math.abs(me.speed) / (360 * (R.speedMul || 1)), me.boost > 0);
+  if (me && !R.paused) raceSound(R, dt, karts, me, inp);
   updateHud(R, now);
   if (me) rushWarning(R, karts, me, now);
   drawMinimap(karts);
@@ -1419,3 +1468,4 @@ if (invite.length === 4) {
   $('#join-ok').click();
 } else show('title');
 requestAnimationFrame(frame);
+setTimeout(() => sound.warm(), 400); // compute the sounds once the first picture is up

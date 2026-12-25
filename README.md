@@ -13,7 +13,8 @@ src/
   render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera, menu turntable
     scenery/         shared toolkit (shading, foliage, terrain, sky) and one file per course in themes/; see docs/ART-GUIDE.md
   net/net.js         room codes, host / join connections (PeerJS / WebRTC)
-  ui/                sound effects, music, item icons, tutorial (coach.js)
+  ui/                item icons, tutorial (coach.js), sound.js: the game's door to all audio
+    audio/           synthesized band, songs, effects, engines; see docs/AUDIO-GUIDE.md
   public/            icons and web-app manifest
 worker/            Cloudflare Worker that hands out relay (TURN) credentials
 server/peer-server.js  optional self-hosted matchmaking server (offline LAN parties, tests)
@@ -115,7 +116,11 @@ Weight never changes top speed (that comes from the kart). Light racers accelera
 heavy racers shove lighter karts aside in bumps and barely budge.
 
 Content: 10 racers in three weight classes, 4 kart bodies, 10 paints, 6 courses (Sunny Meadow, Dusty Canyon, Frosty Peaks,
-Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 11 items, boost pads, slipstream boosts, and per-course synthesized music.
+Neon City, Coral Lagoon, Cloudtop Gardens) with river (boat) and glide sections, 11 items, boost pads and slipstream boosts.
+
+Music and sound are computed in the browser (no audio files): each course has its own arranged song, plus one for the menu and one for the
+results. The band adds layers when you're in a scrap, near the front or boosting, thins out while you glide, and comes back faster and a
+semitone higher for the final lap. To write or change songs and effects, see [docs/AUDIO-GUIDE.md](docs/AUDIO-GUIDE.md).
 
 Grand Prix: on the course screen pick **Grand Prix**, then tap two or more courses in the order you want to race them
 (solo or online). Points carry over between races (15, 12, 10, 8, 6, 4, 2, 1 by place; no finish, no points), the cup leader

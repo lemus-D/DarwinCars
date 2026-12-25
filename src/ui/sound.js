@@ -1,305 +1,226 @@
-// Small synthesized sound effects and music (no audio files). Soft sine/triangle voices for the menus
-// and stings, a little grit only for the race itself. Music is a tiny step sequencer: each course has
-// its own key, tempo, chords and a seeded melody, so every track sounds different.
-const NOTE = { C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, G5: 784, A5: 880, C6: 1047, E6: 1319 };
+// The game's one door to audio: music that follows the race, sound effects and engines.
+// Everything is computed in the browser (no audio files); docs/AUDIO-GUIDE.md explains the parts.
+import { SONGS } from './audio/songs/index.js';
+import { compile } from './audio/score.js';
+import { Player } from './audio/player.js';
+import { Mixer } from './audio/mixer.js';
+import { Bank } from './audio/bank.js';
+import { FX } from './audio/fx.js';
+import { VOICES } from './audio/voices.js';
+import { Drive } from './audio/drive.js';
+
+const SFX_LEVEL = 0.6, MUSIC_LEVEL = 0.5; // at 100% in the settings
+const FINAL_LAP = { tempo: 1.08, transpose: 1, fanfare: 1.5 }; // the fanfare's build lasts exactly this long
+const HEAT_HOLD = 6; // seconds the extra layers stay after the action
+const AHEAD = 0.35; // music is scheduled this far ahead, so a slow frame doesn't trip the beat
+const MENU_FX = ['move', 'ok', 'back', 'pick'];
+const HEAR = 900; // how far other racers' sounds carry
+
+const fxKeys = (set, names = Object.keys(set)) => names.flatMap((n) => Array.from({ length: set[n].n || 1 }, (_, v) => `fx:${n}:${v}`));
+const compiled = {};
+const songOf = (id) => (compiled[id] ||= compile(SONGS[id], id));
+
+// Tuned effects are written in C major; under a minor song they fit its relative major
+const major = (song) => (song.key + (/major|lydian|mixo/.test(song.def.scale || 'major') ? 0 : /dorian/.test(song.def.scale) ? 10 : 3)) % 12;
+const fanfareKey = (id) => ((songOf(id).key + 6) % 12) - 6; // semitones from C
 
 export class Sound {
   constructor() {
-    this.ctx = null; this.on = true; this.eng = null; this.pitch = 1;
-    this.musicOn = true; this.musicVol = 1; this.sfxVol = 1; this.want = null; this.song = null; this.ducked = false;
+    this.ctx = null; this.mix = null; this.bank = new Bank();
+    this.musicVol = 1; this.sfxVol = 1;
+    this.want = null; this.player = null; this.ticket = 0;
+    this.drive = null; this.driveOn = null; this.paused = false;
+    this.key = 0; this.lastAt = {}; this.lastVar = {}; this.live = 0;
+    this.heatUntil = 0; this.zone = 'road';
   }
+
+  /** Start computing sounds before anyone has tapped anything, menus first. */
+  warm() {
+    this.bank.load(fxKeys(FX, MENU_FX));
+    this.bank.load(songOf('menu').keys);
+    this.bank.load(fxKeys(FX));
+  }
+  /** This song will be needed soon. */
+  prime(id) { if (SONGS[id]) { this.next = id; this.bank.load(songOf(id).keys); } }
+
+  /** Browsers only allow sound after a tap or key press; call this from one. */
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { this.wake(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    this.ctx = new AC();
-    this.master = this.ctx.createGain();
-    this.master.gain.value = this.sfxLevel();
-    this.master.connect(this.ctx.destination);
-    // one second of white noise, reused for splashes and whooshes
-    const n = this.ctx.sampleRate;
-    this.noiseBuf = this.ctx.createBuffer(1, n, n);
-    const d = this.noiseBuf.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-    this.musicBus = this.ctx.createGain();
-    this.musicBus.gain.value = this.musicLevel();
-    this.musicBus.connect(this.ctx.destination); // own path, so the sounds volume leaves music alone
-    if (this.want) this.music(this.want, true);
+    try { this.ctx = new AC(); this.mix = new Mixer(this.ctx); } catch (e) { console.warn('No sound:', e); this.ctx = null; return; }
+    this.bank.ctx = this.ctx;
+    this.setVolumes(this.musicVol, this.sfxVol);
+    this.wake();
+    setInterval(() => this.pump(), 40);
+    if (this.want) { const id = this.want; this.want = null; this.music(id); }
+    if (this.driveOn) this.startDrive();
   }
-  sfxLevel() { return this.on ? 0.5 * this.sfxVol : 0; }
-  toggle() { this.on = !this.on; if (this.master) this.master.gain.value = this.sfxLevel(); return this.on; }
+  wake() { this.wokenAt = performance.now(); if (this.ctx && this.ctx.state !== 'running') this.ctx.resume?.().catch(() => {}); } // 'suspended', or 'interrupted' by a phone call
   /** Volumes from 0 to 1. */
   setVolumes(music, sfx) {
-    this.musicVol = music; this.sfxVol = sfx; this.musicOn = music > 0;
-    if (this.master) this.master.gain.setTargetAtTime(this.sfxLevel(), this.ctx.currentTime, 0.05);
-    this.applyMusicLevel();
+    this.musicVol = music; this.sfxVol = sfx;
+    if (!this.mix) return;
+    this.mix.to(this.mix.musicVol.gain, MUSIC_LEVEL * music, 0.1);
+    this.mix.to(this.mix.sfxVol.gain, SFX_LEVEL * sfx, 0.1);
   }
 
-  // one voice: soft attack, exponential tail
-  tone(freq, dur, type = 'triangle', vol = 0.2, slide = 0, delay = 0) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime + delay;
-    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.03);
-  }
-  // filtered noise, optionally sweeping
-  noise(dur, from, to, vol = 0.15, q = 1.2, delay = 0) {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime + delay;
-    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    s.buffer = this.noiseBuf; f.type = 'bandpass'; f.Q.value = q;
-    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + dur * 0.25); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t + dur + 0.02);
-  }
-  seq(notes, step = 0.09, type = 'triangle', vol = 0.18, dur = 0.22) {
-    notes.forEach((n, i) => this.tone(typeof n === 'string' ? NOTE[n] : n, dur, type, vol, 0, i * step));
-  }
-
-  // ---- menus: soft plucks and bloops
-  move() { this.tone(660, 0.07, 'sine', 0.09, 120); }
-  ok() { this.tone(NOTE.E5, 0.12, 'triangle', 0.14); this.tone(NOTE.B4 * 2, 0.18, 'sine', 0.12, 0, 0.06); }
-  back() { this.tone(520, 0.12, 'sine', 0.1, -170); }
-  pick() { this.tone(NOTE.G5, 0.1, 'sine', 0.12); this.tone(NOTE.C6, 0.16, 'sine', 0.1, 0, 0.05); }
-  beep(f, d) { this.tone(f, d, 'sine', 0.2); this.tone(f * 2, d * 0.6, 'triangle', 0.06); }
-  go() { this.seq([NOTE.G5, NOTE.C6], 0.07, 'triangle', 0.2, 0.3); }
-
-  // ---- items
-  pickup() { this.tone(NOTE.E5, 0.1, 'sine', 0.14); this.tone(NOTE.A5, 0.16, 'sine', 0.14, 0, 0.07); }
-  roll() { for (let i = 0; i < 7; i++) this.tone(480 + i * 70, 0.06, 'sine', 0.08, 0, i * 0.12); }
-  boost() { this.tone(220, 0.45, 'sawtooth', 0.08, 520); this.noise(0.4, 600, 2400, 0.08, 0.8); }
-  zap() { this.tone(1300, 0.28, 'triangle', 0.13, -950); this.tone(1900, 0.1, 'sine', 0.06, -1200); }
-  hit() { this.tone(330, 0.5, 'triangle', 0.2, -240); this.tone(165, 0.3, 'sine', 0.14, -60, 0.05); }
-  bump() { this.tone(150, 0.09, 'sine', 0.16, -40); }
-  shield() { this.tone(NOTE.C5, 0.22, 'sine', 0.14, 400); this.tone(NOTE.G5, 0.3, 'sine', 0.1, 300, 0.08); }
-  block() { this.tone(NOTE.E6, 0.18, 'sine', 0.16); this.tone(NOTE.C6, 0.3, 'triangle', 0.12, 0, 0.04); }
-  bee() { // a tiny buzzing flutter
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const o = this.ctx.createOscillator(), l = this.ctx.createOscillator(), lg = this.ctx.createGain(), g = this.ctx.createGain();
-    o.type = 'sawtooth'; o.frequency.value = 230; l.frequency.value = 38; lg.gain.value = 40;
-    l.connect(lg); lg.connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.05); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-    o.connect(g); g.connect(this.master); o.start(t); l.start(t); o.stop(t + 0.75); l.stop(t + 0.75);
-  }
-  magnet() { for (let i = 0; i < 4; i++) this.tone(300 + i * 90, 0.12, 'sine', 0.12, 80, i * 0.07); }
-  cloud() { this.seq([NOTE.G4, NOTE.E4, NOTE.D4, 233], 0.14, 'sine', 0.14, 0.3); }
-  splash() { this.noise(0.45, 900, 3200, 0.2, 0.9); this.tone(420, 0.2, 'sine', 0.1, 260); }
-  glide() { this.noise(0.8, 500, 3000, 0.1, 0.7); this.tone(NOTE.C5, 0.5, 'sine', 0.08, 500); }
-
-  // ---- moves
-  hop() { this.tone(300, 0.09, 'sine', 0.08, 220); }
-  trick() { this.tone(NOTE.C5, 0.1, 'triangle', 0.12, 300); this.tone(NOTE.G5, 0.16, 'sine', 0.1, 400, 0.07); this.noise(0.3, 1200, 3600, 0.05, 0.8); }
-  ring() { this.seq([NOTE.E5, NOTE.A5, NOTE.E6], 0.05, 'sine', 0.12, 0.18); }
-  lob() { this.tone(240, 0.3, 'triangle', 0.1, 260); }
-  boom() {
-    this.noise(0.7, 900, 90, 0.35, 0.6);
-    this.tone(120, 0.5, 'sine', 0.3, -80);
-    this.tone(70, 0.6, 'triangle', 0.18, -30, 0.03);
-  }
-  rush() { this.seq([NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6, NOTE.E6], 0.05, 'triangle', 0.14, 0.2); this.noise(0.6, 800, 4000, 0.06, 0.7); }
-  spring() { // boing
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const o = this.ctx.createOscillator(), l = this.ctx.createOscillator(), lg = this.ctx.createGain(), g = this.ctx.createGain();
-    o.type = 'triangle'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(520, t + 0.35);
-    l.frequency.value = 18; lg.gain.value = 50; l.connect(lg); lg.connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.16, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-    o.connect(g); g.connect(this.master); o.start(t); l.start(t); o.stop(t + 0.55); l.stop(t + 0.55);
-  }
-
-  // ---- laps and finish
-  lap() { this.seq([NOTE.C5, NOTE.E5, NOTE.G5], 0.08, 'triangle', 0.18, 0.2); this.tone(NOTE.C6, 0.3, 'sine', 0.08, 0, 0.26); }
-  finalLap() { // a little fanfare, then a shimmer
-    this.seq([NOTE.G4, NOTE.C5, NOTE.E5, NOTE.G5], 0.09, 'triangle', 0.2, 0.22);
-    this.seq([NOTE.E5, NOTE.G5, NOTE.C6, NOTE.E6], 0.065, 'sine', 0.1, 0.2);
-    this.tone(NOTE.C6, 0.6, 'triangle', 0.16, 0, 0.42); this.tone(NOTE.E6, 0.6, 'sine', 0.08, 0, 0.42);
-  }
-  finish() {
-    this.seq([NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6], 0.12, 'triangle', 0.2, 0.28);
-    this.tone(NOTE.E6, 0.7, 'sine', 0.1, 0, 0.5);
-  }
-  cheer() { this.seq([NOTE.C5, NOTE.E5, NOTE.G5, NOTE.E5, NOTE.G5, NOTE.C6], 0.1, 'triangle', 0.16, 0.25); }
-  wrong() { this.tone(310, 0.16, 'triangle', 0.12); this.tone(247, 0.22, 'triangle', 0.12, 0, 0.13); }
-
-  // ---- engine: a mellow hum; `pitch` rises on the final lap
-  engineStart() {
-    if (!this.ctx || this.eng) return;
-    const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    o.type = 'sawtooth'; o.frequency.value = 60; f.type = 'lowpass'; f.frequency.value = 340; g.gain.value = 0.04;
-    o.connect(f); f.connect(g); g.connect(this.master); o.start();
-    this.eng = { o, g };
-  }
-  setPitch(p) { this.pitch = p; if (this.song) this.song.tempo = 1 + (p - 1) * 0.8; }
-  engine(level, boosting) {
-    if (!this.eng) return;
-    const t = this.ctx.currentTime;
-    this.eng.o.frequency.setTargetAtTime((55 + level * 110 + (boosting ? 40 : 0)) * this.pitch, t, 0.05);
-    this.eng.g.gain.setTargetAtTime(0.025 + level * 0.035, t, 0.1);
-  }
-  engineStop() { if (this.eng) { this.eng.o.stop(); this.eng = null; } }
-}
-
-// ------------------------------------------------------------------ music
-const MODES = {
-  major: [0, 2, 4, 5, 7, 9, 11],
-  minor: [0, 2, 3, 5, 7, 8, 10],
-  dorian: [0, 2, 3, 5, 7, 9, 10],
-  mixo: [0, 2, 4, 5, 7, 9, 10],
-};
-// prog: scale degrees (0 = I) one per bar. bass: 16-step pattern, numbers are chord tones
-// (0 root, 1 third, 2 fifth, 3 octave), null = rest. drums: 0 none .. 3 busy.
-const SONGS = {
-  menu: { bpm: 104, root: 60, mode: 'major', prog: [0, 5, 3, 4], lead: 'triangle', bassW: 'triangle', drums: 1, arp: true, density: 0.5, seed: 3 },
-  results: { bpm: 112, root: 65, mode: 'major', prog: [0, 3, 4, 0], lead: 'triangle', bassW: 'triangle', drums: 1, arp: true, density: 0.55, seed: 11 },
-  meadow: { bpm: 138, root: 67, mode: 'major', prog: [0, 4, 5, 3], lead: 'square', bassW: 'triangle', drums: 2, arp: false, density: 0.7, seed: 21 },
-  canyon: { bpm: 142, root: 57, mode: 'dorian', prog: [0, 6, 5, 6], lead: 'sawtooth', bassW: 'sawtooth', drums: 3, arp: false, density: 0.65, seed: 34, swing: 0.1 },
-  frosty: { bpm: 128, root: 64, mode: 'major', prog: [0, 2, 5, 4], lead: 'sine', bassW: 'triangle', drums: 2, arp: true, density: 0.6, seed: 47, bells: true },
-  neon: { bpm: 146, root: 53, mode: 'minor', prog: [0, 5, 2, 6], lead: 'square', bassW: 'sawtooth', drums: 3, arp: true, density: 0.7, seed: 58 },
-  lagoon: { bpm: 122, root: 62, mode: 'mixo', prog: [0, 6, 3, 0], lead: 'triangle', bassW: 'triangle', drums: 2, arp: false, density: 0.6, seed: 69, swing: 0.16 },
-  sky: { bpm: 120, root: 58, mode: 'major', prog: [3, 4, 2, 5], lead: 'triangle', bassW: 'sine', drums: 2, arp: true, density: 0.55, seed: 80 },
-};
-const BASS = {
-  1: [0, null, null, null, null, null, null, null, 2, null, null, null, null, null, null, null],
-  2: [0, null, null, 0, null, null, 2, null, 0, null, null, 0, null, 3, 2, null],
-  3: [0, null, 0, 3, null, 0, 2, null, 0, null, 0, 3, null, 2, 1, null],
-};
-const midi = (m) => 440 * Math.pow(2, (m - 69) / 12);
-
-function rng(seed) {
-  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-
-/** An 8-bar melody (128 sixteenth steps): A A' A B, phrases built on the chord of each bar. */
-function compose(song) {
-  const r = rng(song.seed), sc = MODES[song.mode];
-  const chordTones = (deg) => [0, 2, 4].map((k) => deg + k); // in scale steps
-  const phrase = (bars, cadence) => {
-    const out = [];
-    let cur = chordTones(song.prog[0])[0] + 7;
-    bars.forEach((bar, bi) => {
-      const deg = song.prog[bar % song.prog.length];
-      for (let s = 0; s < 16; s += 2) {
-        const strong = s % 8 === 0;
-        const last = cadence && bi === bars.length - 1;
-        if (last && s >= 8) { out.push(s === 8 ? { st: deg + 7, len: 8 } : null); continue; } // hold the last note
-        if (!strong && r() > song.density) { out.push(null); continue; }
-        if (strong) {
-          const ct = chordTones(deg).map((x) => x + 7);
-          cur = ct.reduce((a, b) => (Math.abs(b - cur) < Math.abs(a - cur) ? b : a));
-          if (r() < 0.3) cur = ct[Math.floor(r() * 3)];
-        } else cur += [-2, -1, -1, 1, 1, 2][Math.floor(r() * 6)];
-        cur = Math.max(4, Math.min(13, cur));
-        out.push({ st: cur, len: r() < 0.25 ? 4 : 2 });
-      }
-    });
-    return out;
-  };
-  const A = phrase([0, 1], false), B = phrase([2, 3], false), A2 = A.slice(0, 8).concat(phrase([1], false)), C = phrase([2, 3], true);
-  const steps = new Array(128).fill(null);
-  [A, B, A2, C].forEach((ph, p) => ph.forEach((n, i) => { if (n) steps[p * 32 + i * 2] = n; }));
-  const toMidi = (st) => song.root + 12 * Math.floor(st / 7) + sc[((st % 7) + 7) % 7];
-  return steps.map((n) => (n ? { m: toMidi(n.st), len: n.len } : null));
-}
-
-Object.assign(Sound.prototype, {
-  musicLevel() { return !this.musicOn ? 0 : 0.5 * this.musicVol * (this.ducked ? 0.12 : 0.34); }, // 0.5: what the master bus used to apply
-  setMusicOn(on) { this.musicOn = on; this.applyMusicLevel(); },
-  duck(on) { this.ducked = on; this.applyMusicLevel(); },
-  applyMusicLevel() { if (this.musicBus) this.musicBus.gain.setTargetAtTime(this.musicLevel(), this.ctx.currentTime, 0.15); },
-
-  /** Start (or switch to) a song: 'menu', 'results', or a course id. null stops the music. */
-  music(name, force = false) {
+  // ---------------------------------------------------------------- music
+  /** Start (or switch to) a song: 'menu', 'results' or a course id; null stops the music. */
+  async music(name) {
     const id = name && (SONGS[name] ? name : 'meadow');
-    if (!force && this.want === id && this.song) return;
+    if (id === this.want) return;
     this.want = id;
-    this.ducked = false;
-    if (!this.ctx) return;
-    this.applyMusicLevel();
-    if (this.song) { clearInterval(this.song.timer); this.song = null; }
-    if (!id) return;
-    const def = SONGS[id];
-    const song = { def, mel: compose(def), step: 0, next: this.ctx.currentTime + 0.12, tempo: 1 + (this.pitch - 1) * 0.8 };
-    song.timer = setInterval(() => this.pump(), 25);
-    this.song = song;
-  },
-
+    const ticket = ++this.ticket;
+    if (!this.ctx) return; // unlock() picks it up
+    if (!id) { this.player?.stop(0.3); this.player = null; return; }
+    const song = songOf(id);
+    if (!this.bank.has(song.keys)) { this.player?.stop(1); this.player = null; } // don't let the old song linger while this one is made
+    await this.bank.load(song.keys);
+    if (ticket !== this.ticket) return; // something else was asked for meanwhile
+    this.begin(song, this.finalOn && id === this.next ? { bar: song.finalBar, ...FINAL_LAP, layers: { final: 1, heat: 1 } } : {});
+  }
+  begin(song, opts = {}) {
+    this.player?.stop(opts.cut ?? 0.25);
+    this.key = major(song) + (opts.transpose || 0);
+    this.setZone('road');
+    this.heatUntil = 0;
+    this.player = new Player(this.ctx, this.bank, song, { out: this.mix.music, reverb: this.mix.musicReverb }, opts);
+    this.pump();
+    // only keep the notes of songs that can come next
+    this.bank.prune([song.id, this.next, this.driveOn && 'results'].filter(Boolean).flatMap((id) => songOf(id).keys));
+  }
   pump() {
-    const S = this.song;
-    if (!S || !this.ctx || this.ctx.state !== 'running') { if (S && this.ctx) S.next = this.ctx.currentTime + 0.05; return; }
-    if (S.next < this.ctx.currentTime - 0.3) S.next = this.ctx.currentTime + 0.02; // tab was asleep
-    while (S.next < this.ctx.currentTime + 0.14) {
-      const dur = 60 / S.def.bpm / 4 / S.tempo;
-      const swing = (S.step % 2) && S.def.swing ? dur * S.def.swing : 0;
-      this.playStep(S, S.step, S.next + swing, dur);
-      S.next += dur;
-      S.step = (S.step + 1) % 128;
+    const c = this.ctx, p = this.player;
+    if (!p || c.state !== 'running' || !this.musicVol) return;
+    p.catchUp(c.currentTime);
+    p.schedule(c.currentTime + (document.hidden ? 1.6 : AHEAD)); // timers slow down in a hidden tab
+  }
+  /** What the race feels like right now. heat: is there action around me? rush: Sugar Rush. mode: 'road' | 'water' | 'air'. */
+  mood({ heat, rush, mode }) {
+    const p = this.player;
+    if (!p) return;
+    const now = this.ctx.currentTime;
+    if (heat) this.heatUntil = now + HEAT_HOLD;
+    const hot = now < this.heatUntil;
+    p.setLayer('heat', hot ? 1 : 0, hot ? 0.5 : 2.5);
+    p.setLayer('rush', rush ? 1 : 0, 0.3);
+    if (mode !== this.zone) {
+      if (this.zone === 'air' && mode === 'road') { this.hit('impact', 0.5); this.hit('crash', 0.3); } // the bass drops back in as you touch down
+      this.setZone(mode);
     }
-  },
+  }
+  /** Gliding thins the music out to air, the lagoon muffles it a little, pausing puts it behind a door. */
+  setZone(mode) {
+    this.zone = mode;
+    if (!this.mix) return;
+    const { hp, lp, door } = this.mix;
+    this.mix.to(hp.frequency, mode === 'air' && !this.paused ? 330 : 10, mode === 'air' ? 0.5 : 0.06);
+    this.mix.to(lp.frequency, this.paused ? 480 : mode === 'water' ? 2600 : 20000, 0.35);
+    this.mix.to(door.gain, this.paused ? 0.6 : 1, 0.2);
+  }
+  hit(drum, vol) { // a drum straight into the music
+    const b = this.bank.get('drum:' + drum);
+    if (!b) return;
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    s.buffer = b.audio; g.gain.value = vol; s.connect(g); g.connect(this.mix.music); s.start();
+  }
 
-  playStep(S, step, t, dur) {
-    const d = S.def, s16 = step % 16, bar = Math.floor(step / 16);
-    const sc = MODES[d.mode];
-    const deg = d.prog[bar % d.prog.length];
-    const chord = [0, 2, 4, 7].map((k) => { const st = deg + k; return d.root + 12 * Math.floor(st / 7) + sc[st % 7]; });
-    // pad: a soft chord each bar
-    if (s16 === 0) for (const m of chord.slice(0, 3)) this.voice(midi(m - 12), dur * 15, 'triangle', 0.028, t, 900);
-    // bass
-    const bp = BASS[Math.max(1, d.drums)][s16];
-    if (bp !== null && bp !== undefined) this.voice(midi(chord[bp] - 24), dur * 1.8, d.bassW, d.bassW === 'sawtooth' ? 0.07 : 0.12, t, d.bassW === 'sawtooth' ? 700 : 2000);
-    // arpeggio
-    if (d.arp && s16 % 2 === 0) {
-      const m = chord[(s16 / 2) % 4] + 12;
-      this.voice(midi(m), dur * 1.5, d.bells ? 'sine' : 'triangle', d.bells ? 0.04 : 0.025, t, 4000);
-    }
-    // melody
-    const n = S.mel[step];
-    if (n) {
-      const soft = d.lead === 'square' || d.lead === 'sawtooth';
-      this.voice(midi(n.m), dur * n.len * 0.95, d.lead, soft ? 0.045 : 0.08, t, soft ? 2400 : 6000);
-      if (d.bells) this.voice(midi(n.m + 12), dur * 3, 'sine', 0.025, t, 8000);
-    }
-    // drums
-    if (d.drums >= 1 && (s16 === 0 || s16 === 8 || (d.drums >= 2 && (s16 === 4 || s16 === 12)) || (d.drums >= 3 && s16 === 14))) this.kick(t, d.drums >= 2 ? 0.32 : 0.2);
-    if (d.drums >= 2 && (s16 === 4 || s16 === 12)) this.snare(t);
-    if (d.drums >= 1 && s16 % 4 === 2) this.hat(t, 0.05);
-    else if (d.drums >= 3 && s16 % 2 === 1) this.hat(t, 0.022);
-    // a little fill into the next phrase
-    if (d.drums >= 2 && bar % 4 === 3 && s16 >= 13) this.snare(t, 0.06);
-  },
+  // ---------------------------------------------------------------- race
+  /** On the grid: the menu music makes way for engines and the crowd; the course's song waits for "Go!". */
+  grid(trackId, racers) { // racers: { kart, character }, mine first
+    this.next = trackId; this.finalOn = false; this.paused = false;
+    this.want = null; this.ticket++;
+    this.player?.stop(0.5); this.player = null;
+    this.key = major(songOf(trackId));
+    this.setZone('road');
+    this.bank.load(songOf(trackId).keys);
+    const karts = [...new Set(racers.map((r) => r.kart))];
+    this.driveOn = { kart: karts[0], trackId };
+    this.bank.load(Drive.keys(karts, trackId));
+    this.bank.load(fxKeys(VOICES, Object.keys(VOICES).filter((n) => racers.some((r) => n.startsWith(r.character + '_')))));
+    this.bank.load([`fx:finalLap:${fanfareKey(trackId)}`]);
+    this.bank.load(songOf('results').keys);
+    this.startDrive();
+  }
+  startDrive() {
+    if (!this.ctx) return;
+    this.drive ||= new Drive(this.ctx, this.bank, this.mix.karts);
+    this.drive.start(this.driveOn);
+  }
+  /** Lights out: the song starts on this very beat. */
+  go(trackId) { this.fx('go'); this.fx('cheer', { vol: 0.4 }); this.music(trackId); }
+  /** Last lap: a fanfare, then the song comes back faster and a semitone up. */
+  finalLap(trackId) {
+    if (this.finalOn) return;
+    this.finalOn = true;
+    // retuned by rewriting it, not by playing it faster, so its last hit still lands on time
+    this.play('finalLap', fanfareKey(trackId));
+    const song = songOf(trackId), { tempo, transpose, fanfare } = FINAL_LAP;
+    if (!this.player || this.want !== trackId) return;
+    const at = this.ctx.currentTime + fanfare;
+    this.begin(song, { cut: 0.15, at, bar: song.finalBar, tempo, transpose, layers: { final: 1, heat: 1 } });
+    this.heatUntil = at + HEAT_HOLD;
+  }
+  /** Every frame of a race: see Drive.update() for the state. */
+  driveFrame(dt, state) { if (this.drive && this.ctx.state === 'running' && this.sfxVol) this.drive.update(dt, state); }
+  driveStop() { this.driveOn = null; this.paused = false; this.drive?.stop(); this.setZone('road'); } // also when quitting from the pause menu
+  pause(on) {
+    this.paused = on;
+    this.setZone(this.zone);
+    this.drive?.pause(on);
+    this.fx(on ? 'pause' : 'resume');
+  }
+  finish(place) {
+    this.fx('finish'); this.mix?.dip(0.6, 1.8, 1.2);
+    this.fx('cheer', { vol: place === 1 ? 1 : place <= 3 ? 0.7 : 0.4, delay: 0.25 });
+  }
 
-  voice(freq, len, type, vol, t, cutoff = 4000) {
-    const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    o.type = type; o.frequency.value = freq;
-    f.type = 'lowpass'; f.frequency.value = cutoff;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.01);
-    g.gain.setTargetAtTime(vol * 0.6, t + 0.02, len * 0.3);
-    g.gain.exponentialRampToValueAtTime(0.0005, t + len + 0.05);
-    o.connect(f); f.connect(g); g.connect(this.musicBus);
-    o.start(t); o.stop(t + len + 0.08);
-  },
-  kick(t, vol) {
-    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-    o.connect(g); g.connect(this.musicBus); o.start(t); o.stop(t + 0.22);
-  },
-  snare(t, vol = 0.1) {
-    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 0.7;
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-    s.connect(f); f.connect(g); g.connect(this.musicBus); s.start(t, Math.random() * 0.5); s.stop(t + 0.16);
-  },
-  hat(t, vol) {
-    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    s.buffer = this.noiseBuf; f.type = 'highpass'; f.frequency.value = 7000;
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
-    s.connect(f); f.connect(g); g.connect(this.musicBus); s.start(t, Math.random() * 0.5); s.stop(t + 0.05);
-  },
-});
+  // ---------------------------------------------------------------- one-shot sounds
+  /** Play an effect or voice. at: { pan, vol, lp } from hear(); delay in seconds; rate changes speed and pitch; gap: skip it if it played less than this long ago. */
+  fx(name, { vol = 1, at = null, delay = 0, rate = 1, gap = 0.05 } = {}) {
+    const F = FX[name] || VOICES[name], c = this.ctx;
+    if (!F || !c || c.state === 'closed' || !this.sfxVol || (at && at.vol < 0.03)) return;
+    const now = c.currentTime;
+    if (now + delay - (this.lastAt[name] ?? -9) < gap || (this.live > 24 && (F.vol ?? 1) * vol < 0.5)) return; // no pile-ups
+    const n = F.n || 1;
+    let v = Math.floor(Math.random() * n);
+    if (n > 1 && v === this.lastVar[name]) v = (v + 1) % n;
+    this.play(name, v, { vol, at, delay, rate });
+  }
+  play(name, v, { vol = 1, at = null, delay = 0, rate = 1 } = {}) {
+    const F = FX[name] || VOICES[name], c = this.ctx, b = c && F && this.bank.get(`fx:${name}:${v}`);
+    if (!b || !this.sfxVol) return;
+    // while the browser holds sound back, effects would pile up and all go off together; only the tap that wakes it may click
+    if (c.state !== 'running' && performance.now() - (this.wokenAt || 0) > 300) return;
+    const t = c.currentTime + delay, s = c.createBufferSource(), g = c.createGain();
+    this.lastAt[name] = t; this.lastVar[name] = v;
+    const semis = (F.tuned && !F.shift ? ((this.key + 5) % 12) - 5 : 0) + (F.vary || 0) * (Math.random() * 2 - 1); // tuned sounds follow the song's key
+    s.buffer = b.audio; s.playbackRate.value = rate * 2 ** (semis / 12);
+    g.gain.value = (F.vol ?? 1) * vol * (at ? at.vol : 1);
+    s.connect(g);
+    let n = g;
+    if (at?.lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = at.lp; n.connect(f); n = f; }
+    if (at && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = at.pan; n.connect(p); n = p; }
+    n.connect(this.mix.sfx);
+    if (F.rev) { const r = c.createGain(); r.gain.value = F.rev; n.connect(r); r.connect(this.mix.sfxReverb); }
+    this.live++; s.onended = () => { this.live--; n.disconnect(); };
+    s.start(t);
+  }
+  /** How something at x, y sounds from my kart: fainter, duller and further to one side with distance. */
+  hear(me, x, y) {
+    if (!me || x === undefined) return { vol: 0, pan: 0 };
+    const dx = x - me.x, dy = y - me.y, d = Math.hypot(dx, dy);
+    if (d > HEAR) return { vol: 0, pan: 0 };
+    const side = (-dx * Math.sin(me.angle) + dy * Math.cos(me.angle)) / Math.max(120, d);
+    return { vol: 0.75 * (1 - d / HEAR) ** 1.6, pan: Math.max(-0.85, Math.min(0.85, side)), lp: 1200 + 12000 * (1 - d / HEAR) ** 2 };
+  }
+  /** What a racer says about it: 'yay' or 'ow'. */
+  say(character, mood, opts) { this.fx(`${character}_${mood}`, opts); }
+
+  // ---- menus
+  move() { this.fx('move'); }
+  ok() { this.fx('ok'); }
+  back() { this.fx('back'); }
+  pick() { this.fx('pick'); }
+}
