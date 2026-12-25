@@ -4,7 +4,7 @@ import fsx from 'node:fs';
 // Math.random, so a session is just { config, input log } and can be replayed exactly.
 import { Room, PROTOCOL } from '../../src/shared/room.js';
 import { TICK } from '../../src/shared/physics.js';
-import { CHARACTERS, KARTS, SKINS, BOT_NAMES, TRACKS, classById } from '../../src/shared/data.js';
+import { CHARACTERS, KARTS, SKINS, TRACKS, classById } from '../../src/shared/data.js';
 import { mulberry32 } from '../../src/shared/track.js';
 
 export const SPACING = 14;
@@ -68,7 +68,7 @@ export function simulate(cfg, log, { record = false } = {}) {
   const rnd = mulberry32((cfg.seed >>> 0) ^ 0x9e3779b9);
   const pickR = (l) => l[Math.floor(rnd() * l.length)];
   for (let i = 0; i < (cfg.bots ?? 5); i++) {
-    room.onMessage(ME, JSON.stringify({ t: 'add-bot', name: BOT_NAMES[i % BOT_NAMES.length], character: pickR(CHARACTERS).id, kart: pickR(KARTS).id, skin: pickR(SKINS).id }));
+    room.onMessage(ME, JSON.stringify({ t: 'add-bot', name: `CPU ${i + 1}`, character: pickR(CHARACTERS).id, kart: pickR(KARTS).id, skin: pickR(SKINS).id }));
   }
   room.onMessage(ME, JSON.stringify({ t: 'config', trackId: cfg.track, laps: cfg.laps, cc: cfg.cc }));
   room.onMessage(ME, JSON.stringify({ t: 'start' }));

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, PROTOCOL } from '../src/shared/room.js';
+import { sillyName, BOT_NAME_MAX } from '../src/shared/names.js';
 import { TICK } from '../src/shared/physics.js';
 import * as physics from '../src/shared/physics.js';
 const stepKartOnce = (room, k) => physics.stepKart(k, { steer: 0, gas: true, brake: false, drift: false }, TICK, room.race.track);
@@ -414,4 +415,32 @@ test('a taken item box is back after a second', () => {
   room.items(me, { item: false }, 0);
   assert.ok(R.boxes[0] > R.tick, 'taken');
   assert.ok(R.boxes[0] <= R.tick + 1 / TICK, 'back within a second');
+});
+
+// ---------------------------------------------------------------- CPU names
+test('CPU racers get different silly names and keep them through a Grand Prix', () => {
+  const { room, join, last, run } = harness();
+  join('a', 'Ann');
+  for (let i = 0; i < 7; i++) send(room, 'a', { t: 'add-bot' });
+  const names = () => last('a', 'lobby').players.filter((p) => p.isBot).map((p) => p.name).sort();
+  const dealt = names();
+  assert.equal(new Set(dealt).size, 7, 'no two alike');
+  send(room, 'a', { t: 'config', laps: 1, cup: ['meadow', 'frosty'] });
+  for (let race = 0; race < 2; race++) {
+    gpRace(room, run);
+    assert.deepEqual(names(), dealt);
+    assert.deepEqual(last('a', 'results').gp.table.filter((r) => r.isBot).map((r) => r.name).sort(), dealt);
+  }
+});
+
+test('silly names fit, survive the room’s name filter and do not repeat', () => {
+  for (let lobby = 0; lobby < 500; lobby++) {
+    const taken = [];
+    for (let i = 0; i < 7; i++) {
+      const n = sillyName(taken);
+      assert.ok(n.length <= BOT_NAME_MAX && !/[<>&"']/.test(n), n);
+      assert.ok(!taken.includes(n), n);
+      taken.push(n);
+    }
+  }
 });
