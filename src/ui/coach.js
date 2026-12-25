@@ -6,17 +6,21 @@ export const markTutorialDone = () => { try { localStorage.setItem(DONE_KEY, 'do
 
 const PRAISE_S = 0.9; // how long "Nice!" shows before the next step
 
-/** Step list for this device. `done(m, dt)` gets {input, me, hud, phase} plus a scratch object `m.s`, fresh for each step. */
-export function tutorialSteps({ touch = false, steerMode = 'wheel' } = {}) {
+// what each touch steering mode asks of your hands
+const STEER_HOW = { wheel: 'Put your left thumb on the wheel and turn it.', slide: 'Drag left and right with your left thumb.', tilt: 'Tilt your phone left and right.' };
+
+/** Step list for this device. `text` can be a function of the current steering mode. `done(m, dt)` gets {input, me, hud, phase} plus a scratch object `m.s`, fresh for each step. */
+export function tutorialSteps({ touch = false } = {}) {
   const key = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('');
   const heldFor = (seconds, { s }, dt) => (s.t = (s.t || 0) + dt) >= seconds; // adds up over several tries
-  const steer = { wheel: 'Put your left thumb on the wheel and turn it.', slide: 'Drag left and right with your left thumb.', tilt: 'Tilt your phone left and right.' }[steerMode];
   const steps = [
     { title: 'Practice drive', text: 'A quick lesson with no rivals. Skip it any time.', done: (m) => m.phase === 'race' },
   ];
-  if (!touch) steps.push({ title: 'Drive', text: `Hold ${key('↑')} or ${key('W')} to go.`, done: (m) => m.me.speed > 120 });
+  // the choice is live, so you can try each one on the road; only Next moves on
+  if (touch) steps.push({ title: 'Pick your steering', text: (mode) => 'The kart goes by itself. ' + STEER_HOW[mode], pickSteer: true, done: () => false });
+  else steps.push({ title: 'Drive', text: `Hold ${key('↑')} or ${key('W')} to go.`, done: (m) => m.me.speed > 120 });
   steps.push(
-    { title: 'Steer', text: (touch ? 'The kart goes by itself. ' + steer : `Use ${key('←', '→')} or ${key('A', 'D')}.`), target: '#wheel',
+    { title: 'Steer', text: touch ? (mode) => STEER_HOW[mode] : `Use ${key('←', '→')} or ${key('A', 'D')}.`, target: '#wheel',
       done: (m, dt) => Math.abs(m.input.steer) > 0.25 && heldFor(0.8, m, dt) },
     { title: 'Drift for a boost', text: `${touch ? 'Hold <b>Drift</b>' : `Hold ${key('Space')}`} while you turn. Let go when the sparks turn <b class="spark-b">blue</b>.`, target: '.t-drift',
       done: ({ me, s }) => {
@@ -41,15 +45,20 @@ export function tutorialSteps({ touch = false, steerMode = 'wheel' } = {}) {
 }
 
 export class Coach {
-  constructor(root, { touch, steerMode, onStep, onEnd }) {
+  /** steerModes: [[id, name], ...] to choose from; onSteer(id) applies one, and setSteerMode() reports it back. */
+  constructor(root, { touch, steerMode, steerModes = [], onSteer, onStep, onEnd }) {
     this.root = root;
     this.touch = touch;
-    this.steps = tutorialSteps({ touch, steerMode });
+    this.steerMode = steerMode;
+    this.steps = tutorialSteps({ touch });
     this.onStep = onStep;
     this.onEnd = onEnd;
     this.praise = 0;
     this.card = root.querySelector('.coach-card');
     root.querySelector('.coach-dots').innerHTML = this.steps.map(() => '<i></i>').join('');
+    this.picks = root.querySelector('.coach-picks');
+    this.picks.innerHTML = steerModes.map(([id, name]) => `<button class="btn" data-mode="${id}">${name}</button>`).join('');
+    this.picks.querySelectorAll('button').forEach((b) => { b.onclick = () => onSteer(b.dataset.mode); });
     root.querySelector('.coach-skip').onclick = () => this.onEnd();
     root.querySelector('.coach-next').onclick = () => this.next();
     root.classList.remove('hidden');
@@ -63,7 +72,8 @@ export class Coach {
     const st = this.steps[i], $ = (q) => this.root.querySelector(q);
     const label = (text, k) => text + (this.touch ? '' : ` <kbd>${k}</kbd>`);
     $('.coach-title').textContent = st.title;
-    $('.coach-text').innerHTML = st.text;
+    this.picks.classList.toggle('hidden', !st.pickSteer);
+    this.showSteer();
     $('.coach-skip').innerHTML = label('Skip tutorial', 'Esc');
     $('.coach-skip').style.display = st.last ? 'none' : '';
     $('.coach-next').innerHTML = label(st.last ? 'Start playing' : 'Next', 'Enter');
@@ -71,6 +81,18 @@ export class Coach {
     this.root.querySelectorAll('.coach-dots i').forEach((d, n) => { d.className = n < i ? 'past' : n === i ? 'now' : ''; });
     this.card.classList.remove('ok', 'enter'); void this.card.offsetWidth; this.card.classList.add('enter');
     this.highlight(st.target);
+  }
+
+  /** The steering mode changed (picked here, or tilt was refused and fell back to the wheel). */
+  setSteerMode(mode) {
+    this.steerMode = mode;
+    this.showSteer();
+  }
+
+  showSteer() {
+    const { text } = this.steps[this.i];
+    this.root.querySelector('.coach-text').innerHTML = typeof text === 'function' ? text(this.steerMode) : text;
+    this.picks.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === this.steerMode));
   }
 
   highlight(sel) {

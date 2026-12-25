@@ -96,13 +96,13 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 | Touch | Keyboard | Controller | |
 |---|---|---|---|
 | automatic | ↑ / W | A | Accelerate |
-| turn the wheel (bottom left; Pause → Steering switches to slide) | ← → / A D | stick / d-pad | Steer |
+| turn the wheel (bottom left), slide or tilt: pick one in the tutorial, or later in Pause → Settings | ← → / A D | stick / d-pad | Steer |
 | DRIFT | Space / Shift | R / RT | Tap to hop (clears oil); hold and steer to drift. Steer in to tighten, away to widen; release for a blue, then orange mini-turbo; tap mid-glide for a trick |
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
 | ⏸ | Esc / P | Start | Pause |
 
-The first time the game opens, a short practice drive teaches steering, drifting, items and braking. **Skip tutorial** (Esc / Start) ends it;
+The first time the game opens, a short practice drive lets phone players pick their steering (wheel, slide or tilt), then teaches steering, drifting, items and braking. **Skip tutorial** (Esc / Start) ends it;
 it won't come back on its own, but **Tutorial** on the main menu replays it. Phones go full screen on the first tap where the browser allows it
 (on iPhone, use Share → Add to Home Screen), and every screen has an upright layout.
 
