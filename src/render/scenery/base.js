@@ -228,11 +228,12 @@ export function boostPads(track) {
 
 /** Item boxes: a rounded glass cube with a rainbow sheen and a big "?" floating inside. They burst when grabbed and pop back in. */
 export function itemBoxes(track) {
+  // All boxes are drawn together: one instanced mesh each for the glass, the marks and the shadows.
   const glass = new THREE.ShaderMaterial({
     uniforms: fogged({}), fog: true, transparent: true, depthWrite: false,
     vertexShader: `varying vec3 vN, vV, vL; varying float vSeed;
       #include <fog_pars_vertex>
-      void main() { vL = position / 12.0; vec4 w = modelMatrix * vec4( position, 1.0 ); vN = mat3( modelMatrix ) * normal; vV = cameraPosition - w.xyz; vSeed = ( modelMatrix[3].x + modelMatrix[3].z ) * 0.0016;
+      void main() { mat4 at = modelMatrix * instanceMatrix; vL = position / 12.0; vec4 w = at * vec4( position, 1.0 ); vN = mat3( at ) * normal; vV = cameraPosition - w.xyz; vSeed = ( at[3].x + at[3].z ) * 0.0016;
         vec4 mvPosition = viewMatrix * w; gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
@@ -267,26 +268,34 @@ export function itemBoxes(track) {
   const shellGeo = new RoundedBoxGeometry(24, 24, 24, 2, 4.6);
   const shardGeo = new THREE.TetrahedronGeometry(4.2), flashGeo = new THREE.RingGeometry(0.75, 1, 32);
   const shadowGeo = new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2);
-  const markMat = new THREE.SpriteMaterial({ map: q, depthWrite: false });
+  const markMat = new THREE.MeshBasicMaterial({ map: q, transparent: true, depthWrite: false });
+  markMat.onBeforeCompile = (sh) => { // always turned to the camera, like a sprite
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `
+      vec4 mvPosition = viewMatrix * modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );
+      mvPosition.xy += transformed.xy * length( instanceMatrix[0].xyz );
+      gl_Position = projectionMatrix * mvPosition;`);
+  };
+  markMat.customProgramCacheKey = () => 'dc:mark';
   const shadowMat = new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false });
   const HUES = ['#ff8fc7', '#ffb38a', '#ffe36e', '#8fdc4a', '#8fd3ff', '#b9a2ff'];
   const boxes = track.itemBoxes.map((b) => {
     const root = new THREE.Group();
     root.position.set(b.x, 18, b.y);
-    const shell = new THREE.Mesh(shellGeo, glass), mark = new THREE.Sprite(markMat);
-    mark.scale.setScalar(20); shell.renderOrder = 1; mark.renderOrder = 2; // the mark goes over the glass so it always reads
-    root.add(mark, shell);
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+    const shell = new THREE.Object3D(), shadow = new THREE.Object3D(); // only their places count
+    root.add(shell);
     shadow.position.set(b.x, 1.2, b.y);
-    group.add(root, shadow);
-    return { root, shell, shadow, was: true, pop: 1, shards: null, flash: null, burst: 0 };
+    return { root, shell, shadow, was: true, pop: 1, shards: null, flash: null, burst: 0, d: 0 };
   });
+  const all = (geo, mat, order) => { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, boxes.length)); m.count = 0; m.frustumCulled = false; m.renderOrder = order; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(m); return m; };
+  // fixed order: shadows, then glass (after the karts' own shadows), then the marks so they always read
+  const shades = all(shadowGeo, shadowMat, 0.5), shells = all(shellGeo, glass, 1.5), marks = all(new THREE.PlaneGeometry(20, 20), markMat, 2);
+  const shown = [], eye = new THREE.Vector3(), fore = new THREE.Vector3(), farFirst = (a, b) => b.d - a.d;
   const addShards = (bx) => {
     bx.shards = HUES.concat(HUES).map((c) => {
       const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color: c, transparent: true }));
       m.visible = false; group.add(m); return { m, v: new THREE.Vector3(), r: new THREE.Vector3() };
     });
-    bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    bx.flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     bx.flash.visible = false; group.add(bx.flash);
   };
   if (boxes.length) addShards(boxes[0]); // one set from the start, so its shader is ready before the race
@@ -338,6 +347,26 @@ export function itemBoxes(track) {
           bx.flash.visible = bx.burst > 0;
         }
       });
+    },
+    /** Fill in the boxes this camera can see, far to near so the glass blends right. */
+    place(camera) {
+      camera.updateMatrixWorld(); eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(fore);
+      shown.length = 0;
+      for (const bx of boxes) {
+        if (!bx.root.visible) continue;
+        const p = bx.root.position, x = p.x - eye.x, y = p.y - eye.y, z = p.z - eye.z;
+        bx.d = x * x + y * y + z * z;
+        if (x * fore.x + y * fore.y + z * fore.z > -40 && bx.d < 25e6) shown.push(bx);
+      }
+      shown.sort(farFirst);
+      shown.forEach((bx, i) => {
+        bx.root.updateMatrixWorld(true); bx.shadow.updateMatrixWorld(true);
+        shells.setMatrixAt(i, bx.shell.matrixWorld); marks.setMatrixAt(i, bx.root.matrixWorld); shades.setMatrixAt(i, bx.shadow.matrixWorld);
+      });
+      for (const m of [shells, marks, shades]) {
+        m.count = shown.length; m.visible = shown.length > 0;
+        m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, shown.length * 16); m.instanceMatrix.needsUpdate = m.visible;
+      }
     },
   };
 }

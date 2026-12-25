@@ -217,7 +217,7 @@ function softRing(inner, peak) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
   return g;
 }
-const ringMat = (color) => new THREE.MeshBasicMaterial({ color, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+const ringMat = (color) => new THREE.MeshBasicMaterial({ color, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
 
 // ring that expands and fades on the water
 const ringGeo = softRing(0.55, 0.9);

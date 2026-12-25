@@ -2,7 +2,7 @@
 // Driver frame: origin at the hip on the seat, +X forward (the way the kart faces), +Y up, Z sideways.
 import * as THREE from 'three';
 import { CHARACTERS, SKINS, byId } from '../shared/data.js';
-import { Bake, SURF, bakedGroup, tubeGeo, smoothGeo, skinRings, squircle, capRings, layoutRings, ringIndices, mixHex, deep, INK_COLOR, LIT, INK_MAT } from './toon.js';
+import { Bake, SURF, bakedGroup, tubeGeo, smoothGeo, skinRings, squircle, ringIndices, mixHex, deep, INK_COLOR, LIT, INK_MAT } from './toon.js';
 
 const V3 = THREE.Vector3;
 export const SPH = new THREE.SphereGeometry(1, 20, 14);
@@ -546,7 +546,6 @@ export function charAssets(id) {
 
 // ------------------------------------------------------------------ arms: one continuous bent limb to a mitten
 const N_MAIN = 10, SEGS = 10, N_TOT = N_MAIN + 8, UPPER = 6.4;
-const REF = new V3(0, 0, 1);
 const pawColor = (ch) => (PAWS[ch.id] ? ch[PAWS[ch.id]] : ARM_COLOR(ch));
 function handGeo(color, m, side) {
   const b = new Bake();
@@ -585,6 +584,28 @@ export function makeArm(ch, side) {
 }
 
 const _d = new V3(), _mid = new V3(), _pole = new V3(), _C = new V3();
+const CEN = new Float64Array(N_TOT * 3), RAD = new Float64Array(N_TOT);
+const COS = Float64Array.from({ length: SEGS }, (_, j) => Math.cos((j / SEGS) * Math.PI * 2)), SIN = Float64Array.from({ length: SEGS }, (_, j) => Math.sin((j / SEGS) * Math.PI * 2));
+const CAPS = [[1, 0], [Math.sqrt(1 - 0.93 ** 2), 0.93], [Math.sqrt(1 - 0.72 ** 2), 0.72], [Math.sqrt(1 - 0.38 ** 2), 0.38]]; // tip first: how far out, how wide
+for (let i = 0; i < N_MAIN; i++) { const t = i / (N_MAIN - 1); RAD[i + 4] = 2.95 - 0.95 * t + 0.25 * Math.sin(Math.PI * t); }
+CAPS.forEach(([, w], n) => { RAD[n] = RAD[4] * w; RAD[N_TOT - 1 - n] = RAD[N_TOT - 5] * w; });
+/** Round off the end at offset `e` (its neighbour is at `q`) into the four rings of `at`, tip first. */
+function endCap(e, q, at) {
+  const x = CEN[e] - CEN[q], y = CEN[e + 1] - CEN[q + 1], z = CEN[e + 2] - CEN[q + 2];
+  const l = RAD[e / 3] / (Math.sqrt(x * x + y * y + z * z) || 1);
+  for (let n = 0; n < 4; n++) { const k = CAPS[n][0] * l, o = at[n]; CEN[o] = CEN[e] + x * k; CEN[o + 1] = CEN[e + 1] + y * k; CEN[o + 2] = CEN[e + 2] + z * k; }
+}
+/** computeVertexNormals on plain arrays: the same sums, without a Vector3 per corner. */
+function smoothNormals(p, n, idx) {
+  n.fill(0);
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+    const ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2], vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    n[a] += x; n[a + 1] += y; n[a + 2] += z; n[b] += x; n[b + 1] += y; n[b + 2] += z; n[c] += x; n[c + 1] += y; n[c + 2] += z;
+  }
+  for (let i = 0; i < n.length; i += 3) { const l = 1 / (Math.sqrt(n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2]) || 1); n[i] *= l; n[i + 1] *= l; n[i + 2] *= l; }
+}
 /** Pose the arm so the shoulder reaches the hand target with a natural elbow bend. */
 export function poseArm(arm, target) {
   const S = arm.S, H = arm.H.copy(target);
@@ -599,20 +620,27 @@ export function poseArm(arm, target) {
   _pole.addScaledVector(_d, -_pole.dot(_d)).normalize();
   const E = arm.E.copy(_mid).addScaledVector(_pole, hh);
   _C.copy(E).multiplyScalar(2).addScaledVector(S, -0.5).addScaledVector(H, -0.5);
-  const centers = [], radii = [];
+  // the ring centres (three floats each) and radii, with the rounded ends of capRings
   for (let i = 0; i < N_MAIN; i++) {
-    const t = i / (N_MAIN - 1), u = 1 - t;
-    centers.push(new V3(
-      u * u * S.x + 2 * u * t * _C.x + t * t * H.x,
-      u * u * S.y + 2 * u * t * _C.y + t * t * H.y,
-      u * u * S.z + 2 * u * t * _C.z + t * t * H.z,
-    ));
-    radii.push(2.95 - 0.95 * t + 0.25 * Math.sin(Math.PI * t));
+    const t = i / (N_MAIN - 1), u = 1 - t, a = u * u, b = 2 * u * t, c = t * t, o = (i + 4) * 3;
+    CEN[o] = a * S.x + b * _C.x + c * H.x; CEN[o + 1] = a * S.y + b * _C.y + c * H.y; CEN[o + 2] = a * S.z + b * _C.z + c * H.z;
   }
-  const c = capRings(centers, radii, false);
-  layoutRings(arm.geo.attributes.position.array, c.centers, c.radii, SEGS, REF, false);
-  arm.geo.attributes.position.needsUpdate = true;
-  arm.geo.computeVertexNormals();
+  endCap(12, 15, [0, 3, 6, 9]); endCap((N_MAIN + 3) * 3, (N_MAIN + 2) * 3, [(N_TOT - 1) * 3, (N_TOT - 2) * 3, (N_TOT - 3) * 3, (N_TOT - 4) * 3]);
+  const g = arm.geo, P = g.attributes.position, p = P.array;
+  for (let i = 0, k = 0; i < N_TOT; i++) {
+    const a = Math.max(0, i - 1) * 3, b = Math.min(N_TOT - 1, i + 1) * 3, o = i * 3, r = RAD[i];
+    let x = CEN[b] - CEN[a], y = CEN[b + 1] - CEN[a + 1], z = CEN[b + 2] - CEN[a + 2];
+    let l = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); x *= l; y *= l; z *= l;
+    l = 1 / (Math.sqrt(x * x + y * y) || 1); // across the arm: (nx, ny, 0), and square to both
+    const nx = y * l, ny = -x * l, bx = -z * ny, by = z * nx, bz = x * ny - y * nx;
+    for (let j = 0; j < SEGS; j++) {
+      const c = COS[j] * r, s = SIN[j] * r;
+      p[k++] = CEN[o] + nx * c + bx * s; p[k++] = CEN[o + 1] + ny * c + by * s; p[k++] = CEN[o + 2] + bz * s;
+    }
+  }
+  P.needsUpdate = true;
+  smoothNormals(p, g.attributes.normal.array, g.index.array);
+  g.attributes.normal.needsUpdate = true;
   arm.hand.position.copy(H);
 }
 

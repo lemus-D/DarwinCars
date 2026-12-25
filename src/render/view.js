@@ -1,7 +1,7 @@
 // The 3D race view: renderer, chase camera behind your kart, kart models, items, effects.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
-import { buildKart, poseKart, setDetail, setFade, prepareFar, clearFar, KART_NIGHT } from './models.js';
+import { buildKart, poseKart, setDetail, setFade, prepareFar, clearFar, freeKart, KART_NIGHT } from './models.js';
 import { canvasTexture, mixHex } from './toon.js';
 import { ENV } from './scenery/shade.js';
 import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShocks } from './hazards.js';
@@ -30,11 +30,13 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 export class RaceView {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.debug.checkShaderErrors = !!import.meta.env?.DEV; // asking for the logs makes loading wait for the graphics card
     this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(this.maxRatio);
     // three.js comes back from a lost graphics context with an empty shadow map
     canvas.addEventListener('webglcontextrestored', () => { this.renderer.shadowMap.needsUpdate = true; });
-    this.pace = { t: 0, n: 0, before: 0, locked: false, wait: 0, slow: 0, noShadows: false };
+    this.pace = { t: 0, n: 0, from: null, locked: false, wait: 0, slow: 0, noShadows: false };
+    this.recallPace();
     this.fxAcc = 0; this.fx = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.camera = new THREE.PerspectiveCamera(68, 1, 2, 9000);
@@ -48,7 +50,7 @@ export class RaceView {
   /** Show a cover, build the course behind it, then get everything a race can show onto the graphics card, so nothing stalls mid-race. karts: who will race ({ id, character, kart, skin, name, isMe }), as far as known. */
   async load(track, karts = []) {
     const job = this.job = {}, replaced = () => job !== this.job;
-    this.dispose();
+    this.dispose(this.track === track); // the course on screen can stay: only the racers change
     this.waiting = karts;
     this.track = track;
     this.cover ||= new Cover(this.renderer.domElement);
@@ -63,7 +65,7 @@ export class RaceView {
       await wait(0); // one at a time, so the countdown keeps running
       if (replaced()) return;
     }
-    this.scene.add(extras);
+    this.stage.add(extras);
     // one kart half faded, so those shaders are ready too
     const rival = this.waiting.find((k) => !k.isMe), faded = rival && this.kartModel(rival);
     if (faded) setFade(faded, 0.5);
@@ -81,11 +83,59 @@ export class RaceView {
       if (performance.now() - t > 24) { await wait(0); t = performance.now(); }
     }
     if (replaced()) return;
-    this.scene.remove(extras);
+    await this.warmUp(replaced);
+    if (replaced()) return;
+    this.stage.remove(extras);
     if (faded) setFade(faded, 1);
     this.ready = true;
     await nextPaint(); // the first real frame, still under the cover
     if (!replaced()) this.cover.hide();
+  }
+
+  /**
+   * three.js sends a shape to the graphics card the first time it comes into view, which would make the first lap stutter. So draw everything once,
+   * into a single pixel behind the cover, a few pieces at a time. Whatever does not fit in the time limit is sent on first sight after all.
+   */
+  async warmUp(replaced) {
+    const r = this.renderer, scene = this.scene, world = this.world, cam = this.camera.clone(), undo = [], list = [], seen = new Set();
+    const LAYER = 1, port = r.getViewport(new THREE.Vector4()), most = matchMedia('(pointer: coarse)').matches ? 300e3 : 600e3, end = performance.now() + 1500;
+    const set = (o, key, v) => { const was = o[key]; if (was !== v) { undo.push(() => { o[key] = was; }); o[key] = v; } };
+    cam.layers.set(LAYER);
+    scene.traverse((o) => { if (o.isLight) o.layers.enable(LAYER); }); // with other lights every shader would be built anew
+    const collect = (o) => {
+      if (o.isLight) return;
+      set(o, 'visible', true); if (o.isLOD) set(o, 'autoUpdate', false);
+      if (!o.geometry || !o.material) return;
+      const key = `${o.geometry.id}|${[o.material].flat().map((m) => m.id)}|${o.isInstancedMesh ? o.id : ''}`;
+      if (seen.has(key)) return;
+      seen.add(key); set(o, 'frustumCulled', false); list.push(o);
+    };
+    (world.warm ? this.stage : scene).traverse(collect); // a course that stayed from the last race is there already
+    const sun = r.shadowMap.needsUpdate;
+    let bite = [], size = 0, t = performance.now(), late = false;
+    const flush = () => {
+      r.shadowMap.needsUpdate = false; r.autoClear = false; r.setViewport(0, 0, 1, 1);
+      for (const o of bite) o.layers.enable(LAYER);
+      try { r.render(scene, cam); } finally {
+        for (const o of bite) o.layers.disable(LAYER);
+        r.shadowMap.needsUpdate = sun; r.autoClear = true; r.setViewport(port);
+        bite = []; size = 0;
+      }
+    };
+    try {
+      for (const o of list) {
+        bite.push(o); for (const a of Object.values(o.geometry.attributes)) size += (a.data || a).array.byteLength;
+        if (size < most && bite.length < 40) continue;
+        flush();
+        if (performance.now() > end) { late = true; break; }
+        if (performance.now() - t > 24) { await wait(0); if (replaced()) return; t = performance.now(); }
+      }
+      if (bite.length) flush();
+      if (!late) world.warm = true;
+    } finally {
+      for (const f of undo) f();
+      this.resize(); // the window may have changed meanwhile
+    }
   }
 
   /** The same without cover or warm-up, all in one go (dev pages). */
@@ -97,36 +147,42 @@ export class RaceView {
   }
 
   build(track) {
-    this.world = buildWorld(track, this.renderer);
+    this.endTrial();
+    this.world ||= buildWorld(track, this.renderer);
     if (this.pace.noShadows) this.world.sunShadows(false);
     Object.assign(this.pace, { t: 0, n: 0, wait: 4, slow: 0 }); // the first seconds of a race are no measure
     this.scene = this.world.scene;
+    this.scene.add(this.stage = new THREE.Group()); // everything that belongs to one race rather than to the course
     this.hazardGroup = new THREE.Group();
-    this.scene.add(this.hazardGroup);
+    this.stage.add(this.hazardGroup);
     const look = this.world.ctx.look;
     KART_NIGHT.value = track.def.dark ? 1 : 0;
-    this.particles = new Particles(this.scene, look);
-    this.skids = new Skids(this.scene);
+    this.particles = new Particles(this.stage, look);
+    this.skids = new Skids(this.stage);
     this.camZ = 0;
     this.dust = mixHex(look.ground.a, '#f8e6d0', 0.82); // off the road the karts kick up the colour of the ground
-    this.ripples = makeRipples(this.scene);
-    this.shocks = makeShocks(this.scene, 10);
+    this.ripples = makeRipples(this.stage);
+    this.shocks = makeShocks(this.stage, 10);
     this.cam = null;
     this.airLift = 0;
   }
 
-  dispose() {
+  /** keep: hold on to the course and clear away only the race that was run on it. */
+  dispose(keep = false) {
+    keep &&= !!this.world;
     // Hand the course back to the graphics card: three.js holds on to buffers until told otherwise. Things shared between races are simply uploaded again
     // the next time they are drawn. Materials stay, so their shaders need no second compile.
     const seen = new Set(), drop = (x) => { if (x && !seen.has(x)) { seen.add(x); x.dispose(); } };
-    this.scene?.traverse((o) => {
+    (keep ? this.stage : this.scene)?.traverse((o) => {
       if (o.geometry) drop(o.geometry);
       if (o.isInstancedMesh) drop(o);
       for (const m of [o.material].flat()) if (m) for (const t of [m.map, m.emissiveMap, ...Object.values(m.uniforms || {}).map((u) => u?.value)]) if (t?.isTexture) drop(t);
     });
-    this.world?.dispose();
-    this.world = null;
+    if (keep) this.scene.remove(this.stage);
+    else { this.world?.dispose(); this.world = null; }
+    this.stage = null;
     clearFar();
+    for (const m of this.karts.values()) freeKart(m);
     this.karts.clear();
     this.hazMeshes?.clear();
     this.dying = [];
@@ -136,40 +192,65 @@ export class RaceView {
     this.waiting = [];
   }
 
-  /** Phones that can't keep up get fewer pixels instead of a choppy race. Call once per race frame with real frame time. */
+  /**
+   * Phones that can't keep up get fewer pixels, and at last no sun shadows, instead of a choppy race. Call once per race frame with real frame time.
+   * Screens show a frame only at fixed moments, so one step may change nothing while two double the frame rate: judge only when all has been tried.
+   */
   keepPace(dt) {
     const p = this.pace;
     if (p.locked || !this.ready || dt > 0.25) return; // a pause or tab switch isn't a slow frame
     if (p.wait > 0) { p.wait -= dt; return; }
     p.t += dt; p.n++;
-    if (p.t < 2) return;
+    if (p.t < 1.2) return;
     const avg = p.t / p.n, ratio = this.renderer.getPixelRatio();
     p.t = 0; p.n = 0;
-    if (p.before && avg > p.before * 0.9) {
-      // fewer pixels didn't help (say, a phone in low-power mode capped at 30): put them back and stop trying
-      this.renderer.setPixelRatio(p.prevRatio); p.locked = true;
-      return;
+    if (avg < 0.0205) { p.slow = 0; if (p.from) { p.from = null; this.keepLook(); } return; } // a 50 Hz screen is fine too
+    if (!p.from && (++p.slow < 2 || (ratio <= 1 && p.noShadows))) return; // once may be a hiccup
+    p.from ||= { avg, ratio, noShadows: p.noShadows };
+    p.wait = 0.2; // the change itself takes a moment
+    if (ratio > 1) this.renderer.setPixelRatio(ratio > 1.2 ? Math.max(1, ratio * 0.75) : 1);
+    else if (!p.noShadows) { p.noShadows = true; this.world.sunShadows(false); }
+    else {
+      p.locked = true; // nothing left to try
+      if (avg > p.from.avg * 0.9) this.endTrial(); // no faster (say, a phone in low-power mode capped at 30): put it all back
+      else { p.from = null; this.keepLook(); }
     }
-    p.before = 0;
-    if (p.trial) { // racing without shadows was no faster either: bring them back for good
-      if (avg > p.trial * 0.93) { p.noShadows = false; p.locked = true; this.world.sunShadows(true); }
-      p.trial = 0;
-      return;
-    }
-    if (avg < 0.021) { p.slow = 0; return; }
-    if (ratio <= 1) { // nothing left to shrink: drop the shadows, unless it was only a hiccup
-      if (p.noShadows || ++p.slow < 2) return;
-      p.noShadows = true; p.trial = avg; this.world.sunShadows(false);
-      return;
-    }
-    p.before = avg; p.prevRatio = ratio;
-    this.renderer.setPixelRatio(Math.max(1, ratio * 0.8));
+  }
+
+  /** Back to how it looked before an unfinished or useless attempt to go faster. */
+  endTrial() {
+    const p = this.pace, from = p.from;
+    if (!from) return;
+    p.from = null;
+    this.renderer.setPixelRatio(Math.min(this.maxRatio, from.ratio));
+    if (p.noShadows !== from.noShadows) { p.noShadows = from.noShadows; this.world?.sunShadows(!from.noShadows); }
+  }
+
+  /** Remember for a day what worked. It counts only once two visits needed it: a single slow spell may have had another cause. */
+  keepLook() {
+    if (this.pace.noted) return;
+    this.pace.noted = true;
+    const visits = Math.min(2, (this.keptLook()?.visits || 0) + 1);
+    try { localStorage.setItem('darwincars.pace', JSON.stringify({ ratio: this.renderer.getPixelRatio(), noShadows: this.pace.noShadows, visits, at: Date.now() })); } catch { /* private mode */ }
+  }
+
+  keptLook() {
+    let kept = null; try { kept = JSON.parse(localStorage.getItem('darwincars.pace')); } catch { /* nothing kept */ }
+    return kept && Number.isFinite(kept.ratio) && Date.now() - kept.at < 864e5 ? kept : null;
+  }
+
+  recallPace() {
+    const kept = this.keptLook();
+    if (!(kept?.visits >= 2)) return;
+    this.renderer.setPixelRatio(Math.min(this.maxRatio, Math.max(1, kept.ratio)));
+    this.pace.noShadows = !!kept.noShadows;
   }
 
   resize() {
     const c = this.renderer.domElement;
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h) return;
+    this.high = h; // asking the page again every frame can force it to lay itself out
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // portrait phones need a wider view
@@ -181,9 +262,9 @@ export class RaceView {
   kartModel(k) {
     let m = this.karts.get(k.id);
     if (!m) {
-      m = buildKart(k.character, k.kart, k.skin);
+      m = buildKart(k.character, k.kart, k.skin, true);
       if (!k.isMe) { m.userData.tag = nameTag(k.name); m.add(m.userData.tag); }
-      this.scene.add(m);
+      this.stage.add(m);
       this.karts.set(k.id, m);
     }
     return m;
@@ -278,12 +359,12 @@ export class RaceView {
       }
       if (gz > 0) m.userData.airborne = true;
     }
-    for (const [id, m] of this.karts) if (!seen.has(id)) { this.scene.remove(m); this.karts.delete(id); }
+    for (const [id, m] of this.karts) if (!seen.has(id)) { m.visible = false; freeKart(m); this.karts.delete(id); } // stays in the stage, so dispose() finds its shapes and pictures
 
     this.drawHazards(hazards, time);
     this.world.update(time, inactiveBoxes);
-    this.particles.update(dt);
-    this.skids.update(dt);
+    this.particles.update(Math.min(dt, 0.05));
+    this.skids.update(Math.min(dt, 0.05));
     this.ripples.update(dt);
     this.shocks.update(dt);
     if (me) { this.updateCamera(dt, me, time); this.showTags(dt, me); }
@@ -293,7 +374,7 @@ export class RaceView {
 
   /** Name tags above the other racers. The nearest gets its spot; one that would cover it moves up, and only hides when there's no room. */
   showTags(dt, me) {
-    const cam = this.camera, shown = [], tall = Math.tan((cam.fov * Math.PI) / 360), sharp = this.renderer.domElement.clientHeight;
+    const cam = this.camera, shown = [], tall = Math.tan((cam.fov * Math.PI) / 360), sharp = this.high || this.renderer.domElement.clientHeight;
     cam.updateMatrixWorld();
     const list = [...this.karts.values()].filter((m) => m.userData.tag).map((m) => ({ m, d: m.position.distanceTo(cam.position) })).sort((a, b) => a.d - b.d);
     const mine = Math.hypot(me.x - cam.position.x, me.y - cam.position.z);
@@ -395,7 +476,7 @@ export class RaceView {
     const live = new Set();
     const cx = this.camera.position.x, cz = this.camera.position.z;
     const dt = Math.min(0.1, Math.max(0, time - (this.hazT ?? time))); this.hazT = time;
-    for (const [id, kind, x, y, z] of list) {
+    for (const [id, kind, x, y, z, rest] of list) {
       live.add(id);
       let m = this.hazMeshes.get(id);
       if (!m) {
@@ -422,8 +503,7 @@ export class RaceView {
         m.position.set(x, 17 + h, y);
         if (this.fx && Math.random() < 0.5) this.particles.emit(new THREE.Vector3(x, 17 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffffff, 1, 14, 0.35);
       } else if (kind === 'bomb') {
-        u.inner.userData.landed = u.prevZ !== undefined && Math.abs(h - u.prevZ) < 0.5;
-        u.prevZ = h;
+        u.inner.userData.landed = !!rest;
         m.position.set(x, 13 + h, y);
         // fuse sparks while it flies, a ring of sparks while it ticks on the ground
         if (!this.fx) { /* between sparks */ } else if (!u.inner.userData.landed) this.particles.emit(new THREE.Vector3(x, 36 + h, y), Math.random() < 0.5 ? 0xffe36e : 0xffb38a, 1, 50, 0.3);
@@ -644,6 +724,7 @@ class Particles {
       const a = this.at[name] = new THREE.InstancedBufferAttribute(new Float32Array(max * size), size);
       a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a);
     }
+    this.attrs = Object.values(this.at);
     g.instanceCount = 0;
     // dust and smoke take the light of the course, so they do not glow at night
     const day = new THREE.Color(look.hemi[0]).multiplyScalar(look.hemi[2] / Math.PI).add(new THREE.Color(look.sunCol).multiplyScalar((look.sunK ?? 2) / Math.PI));
@@ -703,12 +784,13 @@ class Particles {
       q.p.addScaledVector(q.v, dt); q.a += q.w * dt;
       q.p.toArray(iPos.array, n * 3); q.v.toArray(iVel.array, n * 3); _c.lerpColors(q.c, q.to, t).toArray(iCol.array, n * 3);
       const born = Math.min(1, t * 8 + 0.35); // pops open, then grows (smoke) or shrinks (sparks) and fades at the end
-      iInfo.array.set([q.size * born * (1 + (k.grow - 1) * t), q.a, k.cell, Math.min(1, (1 - t) * 2.6) * (k === FX.puff ? 0.8 : 1) * q.alpha], n * 4);
+      const f = iInfo.array, o = n * 4;
+      f[o] = q.size * born * (1 + (k.grow - 1) * t); f[o + 1] = q.a; f[o + 2] = k.cell; f[o + 3] = Math.min(1, (1 - t) * 2.6) * (k === FX.puff ? 0.8 : 1) * q.alpha;
       n++;
     }
     this.geo.instanceCount = n;
     this.mesh.visible = n > 0;
-    for (const a of Object.values(this.at)) a.needsUpdate = true;
+    if (n) for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } // only the live ones go to the graphics card
   }
 }
 
@@ -736,7 +818,7 @@ class Skids {
     const { position, born } = this.geo.attributes;
     if (!on) {
       if (!l) return;
-      if (l.made.length < 3) { for (const i of l.made) born.array.fill(-99, i * 4, i * 4 + 4); born.needsUpdate = true; } // a stray sliver, not a mark
+      if (l.made.length < 3) { for (const i of l.made) { born.array.fill(-99, i * 4, i * 4 + 4); born.addUpdateRange(i * 4, 4); } born.needsUpdate = true; } // a stray sliver, not a mark
       this.last.delete(id); return;
     }
     if (!l) { this.last.set(id, { x, z, w: 0, made: [] }); return; }
@@ -748,6 +830,7 @@ class Skids {
       const e = l.e || [l.x, l.z, l.x, l.z], f = [x - nx, z - nz, x + nx, z + nz];
       position.array.set([e[0], y, e[1], e[2], y, e[3], f[0], y, f[1], f[2], y, f[3]], i * 12);
       born.array.fill(this.now.value, i * 4, i * 4 + 4);
+      position.addUpdateRange(i * 12, 12); born.addUpdateRange(i * 4, 4);
       position.needsUpdate = born.needsUpdate = true;
       this.until = this.now.value + 5; l.e = f; if (l.made.length < 3) l.made.push(i);
     } else l.e = null;

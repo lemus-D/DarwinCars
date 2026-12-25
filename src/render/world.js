@@ -2,6 +2,7 @@
 // Static props are merged per map chunk (see scenery/kit.js); repeated
 // animated props are instanced. Decor lives in scenery/*.js; this file assembles the course.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Builder, makeCtx, softGrad } from './scenery/kit.js';
 import { ENV, setEnv, paint, shoreMaterial } from './scenery/shade.js';
 import { makeAtmosphere, SUN_DIR } from './scenery/atmosphere.js';
@@ -19,6 +20,15 @@ import * as skyTheme from './scenery/themes/sky.js';
 // Each course module exports `look` (sky, light, land, water, horizon) and `build(ctx, B, anim, scene, look)` (its scenery).
 const THEMES = { meadow, canyon, frosty, neon, lagoon, sky: skyTheme };
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const still = () => {};
+/** Scenery stands still, so its place in the world is worked out once. Whatever moves sets userData.moves (or is listed in `live`). */
+function freeze(o, live) {
+  if (o.userData.moves || live.has(o)) return true;
+  let any = false; for (const c of o.children) any = freeze(c, live) || any;
+  o.matrixAutoUpdate = false;
+  if (!any) o.updateMatrixWorld = still;
+  return any;
+}
 export function buildWorld(track, renderer) {
   const def = track.def, id = def.id;
   const theme = THEMES[id] || meadow, look = theme.look;
@@ -55,9 +65,10 @@ export function buildWorld(track, renderer) {
   const size = span + 11000, land = groundDef(look.ground);
   if (id === 'sky') scene.add(theme.floor(ctx, look, anim, { size, cx, cz }));
   else if (!island) { // the lagoon paints its own sea
-    scene.add(flatPlane(size, cx, cz, ctx.glide.map((z) => holePoly(ctx, z, half + 130)), paint({}, { ground: land, rim: 0 })));
+    // drawn after what stands on it, so ground hidden behind scenery costs nothing
+    const plain = flatPlane(size, cx, cz, ctx.glide.map((z) => holePoly(ctx, z, half + 130)), paint({}, { ground: land, rim: 0 })); plain.renderOrder = 501; scene.add(plain);
     for (const z of ctx.glide) { const p = pit(ctx, look, z, shared); scene.add(p); if (p.userData.scroll) anim.push(p.userData.scroll); }
-    scene.add(makeTerrain(ctx, look.terrain, land));
+    const hills = makeTerrain(ctx, look.terrain, land); hills.traverse((o) => { if (o.isMesh) o.renderOrder = 500; }); scene.add(hills);
   }
 
   // ---- road, kerbs, verges
@@ -66,18 +77,22 @@ export function buildWorld(track, renderer) {
   receive(ribbonGeo(ctx, roadRanges, [{ l: -half, y: 0.5, u: 0 }, { l: half, y: 0.5, u: 1 }], { vLen: 384 }), paint({ map: roadTexture(th, look) }, { grain: 0.10, rim: 0 }));
   const curbTex = curbTexture(th), curbMat = th.dark ? new THREE.MeshBasicMaterial({ map: curbTex }) : paint({ map: curbTex }, { grain: 0.08, rim: 0 });
   const kerb = [[-1, 0.4], [2, 2.0], [13, 2.4], [17, 0.1]];
-  receive(ribbonGeo(ctx, roadRanges, kerb.map(([d, y]) => ({ l: -half - d, y, u: d / 17 })).reverse(), { vLen: 104 }), curbMat);
-  receive(ribbonGeo(ctx, roadRanges, kerb.map(([d, y]) => ({ l: half + d, y, u: d / 17 })), { vLen: 104 }), curbMat);
+  // the left and right strip are always both in view, so each pair is one mesh
+  receive(mergeGeometries([
+    ribbonGeo(ctx, roadRanges, kerb.map(([d, y]) => ({ l: -half - d, y, u: d / 17 })).reverse(), { vLen: 104 }),
+    ribbonGeo(ctx, roadRanges, kerb.map(([d, y]) => ({ l: half + d, y, u: d / 17 })), { vLen: 104 })]), curbMat);
   const W = island ? 260 : 170, e0 = half + 14, e1 = e0 + (island ? 120 : 120);
   if (island) { // islands carry their own land strip
     const top = paint({}, { ground: land, rim: 0 });
-    receive(ribbonGeo(ctx, gapRanges, [{ l: -(e0 + W), y: 0.2, u: 1 }, { l: -e0, y: 0.2, u: 0 }]), top);
-    receive(ribbonGeo(ctx, gapRanges, [{ l: e0, y: 0.2, u: 0 }, { l: e0 + W, y: 0.2, u: 1 }]), top);
+    receive(mergeGeometries([
+      ribbonGeo(ctx, gapRanges, [{ l: -(e0 + W), y: 0.2, u: 1 }, { l: -e0, y: 0.2, u: 0 }]),
+      ribbonGeo(ctx, gapRanges, [{ l: e0, y: 0.2, u: 0 }, { l: e0 + W, y: 0.2, u: 1 }])]), top);
   }
   if (look.verge) {
     const vMat = paint({ map: vergeTexture(look.verge), transparent: true, depthWrite: false }, { grain: 0.1, rim: 0 });
-    receive(ribbonGeo(ctx, roadRanges, [{ l: -e1, y: 0.35, u: 1 }, { l: -e0, y: 0.35, u: 0 }], { vLen: 300 }), vMat, -1);
-    receive(ribbonGeo(ctx, roadRanges, [{ l: e0, y: 0.35, u: 0 }, { l: e1, y: 0.35, u: 1 }], { vLen: 300 }), vMat, -1);
+    receive(mergeGeometries([
+      ribbonGeo(ctx, roadRanges, [{ l: -e1, y: 0.35, u: 1 }, { l: -e0, y: 0.35, u: 0 }], { vLen: 300 }),
+      ribbonGeo(ctx, roadRanges, [{ l: e0, y: 0.35, u: 0 }, { l: e1, y: 0.35, u: 1 }], { vLen: 300 })]), vMat, -1);
   }
   if (island) islandEdges(ctx, scene, look, id, gapRanges, e0 + W, shared, anim);
   if (th.dark) {
@@ -107,6 +122,10 @@ export function buildWorld(track, renderer) {
   const fl = particles(ctx, look.motes);
   scene.add(fl.mesh); anim.push(fl.update);
 
+  const live = new Set([air.group, boxes.group, sun, sun.target]);
+  scene.updateMatrixWorld(true);
+  for (const c of scene.children) freeze(c, live);
+
   return {
     scene, ctx,
     landmarks: ctx.landmarks,
@@ -118,7 +137,7 @@ export function buildWorld(track, renderer) {
       boxes.update(time, inactiveBoxes || new Set());
     },
     /** Call right before drawing: keeps the backdrop round the camera and the shadow map ahead of it. */
-    frame(camera) { air.follow(camera); shadows.follow(camera); },
+    frame(camera) { air.follow(camera); boxes.place(camera); shadows.follow(camera); },
     /** Slow devices: race without sun shadows (the karts keep their blobs). */
     sunShadows(on) { shadows.set(on); },
     dispose() { sun.shadow.dispose(); },

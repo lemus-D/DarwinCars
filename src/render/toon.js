@@ -93,10 +93,16 @@ export const INK_MAT = new THREE.ShaderMaterial({
   vertexShader: `
     attribute float ink; varying vec3 vInk;
     #include <fog_pars_vertex>
+    #include <skinning_pars_vertex>
     void main() {
       vInk = color;
-      vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );
-      mvPosition.xyz += normalize( normalMatrix * normal ) * ink * smoothstep( ${INK_FAR.toFixed(1)}, 220.0, - mvPosition.z );
+      vec3 transformed = position, objectNormal = normal;
+      #include <skinbase_vertex>
+      #include <skinnormal_vertex>
+      #include <skinning_vertex>
+      vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
+      vec3 away = normalMatrix * objectNormal; // zero for a part that is folded away
+      mvPosition.xyz += away / max( length( away ), 1e-6 ) * ink * smoothstep( ${INK_FAR.toFixed(1)}, 220.0, - mvPosition.z );
       gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
     }`,
@@ -109,6 +115,17 @@ export const INK_MAT = new THREE.ShaderMaterial({
       #include <fog_fragment>
     }`,
 });
+const twins = new Map();
+/** The same material for skinned meshes. One material on both kinds would have its shader looked up again at every switch. */
+export function skinnedTwin(src) {
+  if (!twins.has(src)) {
+    const m = src.clone();
+    if (src.isShaderMaterial) m.uniforms = src.uniforms; // still the same shared fog
+    m.onBeforeCompile = src.onBeforeCompile; m.customProgramCacheKey = src.customProgramCacheKey;
+    twins.set(src, m);
+  }
+  return twins.get(src);
+}
 const paintMats = new Map();
 export function paintMaterial(skin) {
   let m = paintMats.get(skin.id);
