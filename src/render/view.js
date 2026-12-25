@@ -5,6 +5,7 @@ import { buildKart, poseKart, setDetail, setFade, prepareFar, clearFar, KART_NIG
 import { canvasTexture, mixHex } from './toon.js';
 import { ENV } from './scenery/shade.js';
 import { oilSlick, zapOrb, buzzyBee, rainCloud, boomBomb, makeRipples, makeShocks } from './hazards.js';
+import { tagText } from '../shared/names.js';
 
 // Chase camera: raised and pulled back so the road ahead is easy to read.
 export const CAM = { back: 165, up: 100, ahead: 50, lookY: 6 };
@@ -290,20 +291,29 @@ export class RaceView {
     this.renderer.render(this.scene, this.camera);
   }
 
-  /** Name tags for the karts around me: not right in front of the camera, not far off, and never one on top of another (the nearest wins). */
+  /** Name tags above the other racers. The nearest gets its spot; one that would cover it moves up, and only hides when there's no room. */
   showTags(dt, me) {
     const cam = this.camera, shown = [], tall = Math.tan((cam.fov * Math.PI) / 360), sharp = this.renderer.domElement.clientHeight;
     cam.updateMatrixWorld();
     const list = [...this.karts.values()].filter((m) => m.userData.tag).map((m) => ({ m, d: m.position.distanceTo(cam.position) })).sort((a, b) => a.d - b.d);
+    const mine = Math.hypot(me.x - cam.position.x, me.y - cam.position.z);
     for (const { m, d } of list) {
-      const tag = m.userData.tag, k = m.userData.k, s = Math.max(1, (d * tall * 190) / (sharp * 52)); // at least 95 pixels wide
-      tag.scale.set(52 * s, tag.userData.h * s, 1);
-      _p.copy(m.position); _p.y += tag.position.y; _p.project(cam);
-      const w = (26 * s) / (d * tall * cam.aspect), h = (tag.userData.h * s) / 2 / (d * tall);
-      const near = m.userData.shown && d > 230 && Math.hypot(k.x - me.x, k.y - me.y) > 140;
-      const clear = near && d < 640 && _p.z < 1 && !shown.some((o) => Math.abs(o.x - _p.x) < o.w + w && Math.abs(o.y - _p.y) < o.h + h);
-      if (clear) shown.push({ x: _p.x, y: _p.y, w, h });
-      const mat = tag.material, want = clear ? Math.min(1, (640 - d) / 110) : 0;
+      const tag = m.userData.tag, u = tag.userData, s = Math.max(1, (d * tall * 2 * TAG_PX) / (sharp * TAG_H)); // never smaller than TAG_PX on screen
+      tag.scale.set(u.w * s, TAG_H * s, 1);
+      _p.copy(m.position); _p.y += TAG_Y; _p.project(cam);
+      const w = (u.w * s) / 2 / (d * tall * cam.aspect), h = (TAG_H * s) / 2 / (d * tall);
+      const x = Math.abs(_p.x) < 1.1 ? clamp(_p.x, w - 0.98, 0.98 - w) : _p.x; // slides in from the edge of the screen while its racer is in view
+      tag.center.x = 0.5 + (_p.x - x) / (2 * w);
+      const near = m.userData.shown && _p.z < 1 && d > mine * 0.8; // not the ones between the camera and me
+      const free = (y) => !shown.some((o) => Math.abs(o.x - x) < o.w + w && Math.abs(o.y - y) < o.h + h);
+      let up = 0;
+      while (up < TAG_UP && !free(_p.y + h + up * h)) up++;
+      const clear = near && d < TAG_FAR && up < TAG_UP;
+      if (clear) shown.push({ x, y: _p.y + h + up * h, w, h });
+      const lift = clear ? (up * TAG_H * s) / 2 : u.lift;
+      u.lift = tag.visible ? u.lift + (lift - u.lift) * ease(10, dt) : lift;
+      tag.position.y = TAG_Y + u.lift;
+      const mat = tag.material, want = clear ? Math.min(1, (TAG_FAR - d) / 150) : 0;
       mat.opacity = near ? mat.opacity + (want - mat.opacity) * ease(12, dt) : 0;
       tag.visible = mat.opacity > 0.03;
     }
@@ -544,20 +554,19 @@ function rearWheel(k, side, back = 18) {
   return new THREE.Vector3(k.x - fx * back - fy * side * 16, 3 + (k.z || 0), k.y - fy * back + fx * side * 16);
 }
 
-/** A long name goes on two lines, split at the space that leaves them most even. */
-function tagLines(name) {
-  if (name.length <= 14) return [name];
-  const cuts = [...name.matchAll(/ /g)].map((m) => m.index);
-  if (!cuts.length) return [name.slice(0, 13) + '\u2026'];
-  const at = cuts.reduce((a, b) => (Math.abs(b - name.length / 2) < Math.abs(a - name.length / 2) ? b : a));
-  return [name.slice(0, at), name.slice(at + 1)];
-}
+const TAG_Y = 77, TAG_H = 14; // where a tag starts above the kart, and how tall it is
+const TAG_PX = 28; // smallest height on screen, so far racers stay readable
+const TAG_FAR = 1300;
+const TAG_UP = 9; // half-steps a tag may climb to clear the ones in front
+let tagRuler;
 
 function nameTag(name) {
-  const lines = tagLines(name), H = 84 + (lines.length - 1) * 38;
-  const tex = canvasTexture(320, H, (ctx, w, h) => {
-    ctx.font = "700 36px 'Fredoka', 'Nunito', system-ui, sans-serif";
-    const tw = Math.min(w - 36, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 52), x = (w - tw) / 2, y = 10, th = h - 22, r = Math.min(th / 2, 38);
+  const text = tagText(name), font = `700 ${text === name ? 38 : 46}px 'Fredoka', 'Nunito', system-ui, sans-serif`;
+  tagRuler ||= document.createElement('canvas').getContext('2d');
+  tagRuler.font = font;
+  const W = Math.ceil(Math.max(96, tagRuler.measureText(text).width + 56)), H = 84;
+  const tex = canvasTexture(W, H, (ctx, w, h) => {
+    const x = 8, tw = w - 16, y = 10, th = h - 22, r = th / 2;
     ctx.beginPath();
     ctx.moveTo(x + r, y); ctx.arcTo(x + tw, y, x + tw, y + th, r); ctx.arcTo(x + tw, y + th, x, y + th, r);
     ctx.arcTo(x, y + th, x, y, r); ctx.arcTo(x, y, x + tw, y, r); ctx.closePath();
@@ -565,13 +574,15 @@ function nameTag(name) {
     ctx.fillStyle = '#fff8fc'; ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.lineWidth = 5; ctx.strokeStyle = '#ff8fc7'; ctx.stroke();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#4a2d5c'; lines.forEach((l, i) => ctx.fillText(l, w / 2, y + th / 2 + 2 + (i - (lines.length - 1) / 2) * 38, tw - 30));
+    ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#4a2d5c'; ctx.fillText(text, w / 2, y + th / 2 + 2);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
-  const tall = s.userData.h = (52 * H) / 320;
-  s.scale.set(52, tall, 1);
-  s.position.y = 77 + tall / 2; // a second line grows upwards, off the racer's head
+  s.center.set(0.5, 0); // grows upwards, off the racer's head
+  s.userData = { w: (TAG_H * W) / H, lift: 0 };
+  s.scale.set(s.userData.w, TAG_H, 1);
+  s.position.y = TAG_Y;
+  s.visible = false;
   s.renderOrder = 10;
   return s;
 }
