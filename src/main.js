@@ -793,7 +793,10 @@ function startRace(m) {
   sound.music(m.trackId);
   if (m.gp) toast(`Grand Prix · race ${m.gp.round + 1} of ${m.gp.rounds} · ${byId(TRACKS, m.trackId).name}`, 3200);
   document.body.classList.toggle('tutoring', !!S.tutorial);
-  S.coach = S.tutorial ? new Coach($('#coach'), { touch: isTouch, steerMode, onStep: () => { sfx.pick(); buzz(false); }, onEnd: endTutorial }) : null;
+  S.coach = S.tutorial ? new Coach($('#coach'), {
+    touch: isTouch, steerMode, steerModes: STEER_MODES.map((m) => [m, STEER_NAMES[m]]), onSteer: (m) => { sfx.ok(); setSteerMode(m); },
+    onStep: () => { sfx.pick(); buzz(false); }, onEnd: endTutorial,
+  }) : null;
   goFullscreen();
   lockOrientation(true);
 }
@@ -1184,7 +1187,7 @@ function showSettings(on) {
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
-// Three ways to steer on a phone, picked in the pause menu:
+// Three ways to steer on a phone, picked in the tutorial or the pause menu:
 //   wheel:  a steering wheel at the bottom left; put your thumb anywhere on the left half and turn it
 //           (about 100 degrees each way is full lock).
 //   slide:  drag left/right from wherever you touch (the original control).
@@ -1205,7 +1208,15 @@ function applySteerMode() {
     : tilt.on ? 'Tilt to steer' : 'Tap here to turn on tilt';
   setLabel($('#btn-steer'), `Steering: ${STEER_NAMES[steerMode]}`);
   touch.steer = 0; tilt.steer = 0;
+  S.coach?.setSteerMode(steerMode);
   if (steerMode === 'tilt') enableTilt(false);
+}
+// call from a tap: iOS only asks for motion access then
+function setSteerMode(mode) {
+  steerMode = mode;
+  try { localStorage.setItem(STEER_KEY, steerMode); } catch {}
+  applySteerMode();
+  if (steerMode === 'tilt') enableTilt(true);
 }
 // iOS 13+ only grants sensor access from a tap; elsewhere listening is enough.
 function enableTilt(fromTap) {
@@ -1217,7 +1228,8 @@ function enableTilt(fromTap) {
   tilt.asked = true;
   ask.call(DeviceOrientationEvent).then((r) => {
     if (r !== 'denied') { listen(); return; } // 'granted', or a browser that answers 'prompt' and asks on its own
-    toast('Tilt needs motion access. Using the wheel.'); steerMode = 'wheel'; applySteerMode();
+    tilt.asked = false; // picking tilt again asks again, rather than leaving you with no steering
+    toast('Tilt needs motion access. Using the wheel.'); setSteerMode('wheel');
   }).catch(() => { tilt.asked = false; });
 }
 function onTilt(e) {
@@ -1282,12 +1294,7 @@ function onTilt(e) {
   };
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
-  $('#btn-steer').onclick = () => {
-    sfx.ok(); steerMode = STEER_MODES[(STEER_MODES.indexOf(steerMode) + 1) % STEER_MODES.length];
-    try { localStorage.setItem(STEER_KEY, steerMode); } catch {}
-    applySteerMode();
-    if (steerMode === 'tilt') enableTilt(true); // this click counts as the tap iOS wants
-  };
+  $('#btn-steer').onclick = () => { sfx.ok(); setSteerMode(STEER_MODES[(STEER_MODES.indexOf(steerMode) + 1) % STEER_MODES.length]); };
   applySteerMode();
 }
 $$('.tbtn').forEach((btn) => {
