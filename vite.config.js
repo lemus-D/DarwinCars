@@ -4,6 +4,6 @@ export default defineConfig({
   root: 'src',
   publicDir: 'public',
   base: './',
-  build: { outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+  build: { outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 1700 },
   server: { host: true },
 });
