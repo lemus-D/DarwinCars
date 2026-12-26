@@ -798,6 +798,7 @@ function startRace(m) {
   $$('#callouts .callout').forEach((c) => c.remove());
   $('#lap-of').textContent = '/' + m.laps;
   $('#steer-hint').style.display = '';
+  $('#start-hint').innerHTML = `Hold <b>${isTouch ? 'Drift' : 'the gas'}</b> just before Go! for a boost. Too early stalls.`;
   show('race');
   view.resize();
   buildMinimap(track);
@@ -833,6 +834,7 @@ function endRace() {
 // Keyboard steering eases in (about 0.15 s to full lock) and lets go at once, so a quick tap is a small
 // correction instead of a 15-degree swerve at top speed.
 let kbSteer = 0;
+let gridDrift = false; // Drift is still held from the grid
 function readInput(dt = 1 / 60) {
   const kTarget = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
   if (!kTarget || Math.sign(kTarget) !== Math.sign(kbSteer)) kbSteer = 0;
@@ -841,6 +843,13 @@ function readInput(dt = 1 / 60) {
   const brake = !!(keys.brake || pad.brake || touch.brake);
   const gas = isTouch ? !brake : !!(keys.gas || pad.gas);
   const inp = { steer, gas, brake, drift: !!(keys.drift || pad.drift || touch.drift), item: !!(keys.item || pad.item || touch.item) };
+  // the start boost: phones have no throttle, so Drift revs the engine on the grid (and must be let go before it hops)
+  const grid = S.race?.client.phase === 'countdown';
+  inp.rev = grid && !S.tutorial && !AUTOPILOT && !!(keys.gas || pad.gas || (isTouch && inp.drift));
+  if (isTouch) {
+    if (grid) gridDrift = inp.drift; else if (!inp.drift) gridDrift = false;
+    if (gridDrift) inp.drift = false;
+  }
   if (AUTOPILOT && S.race) Object.assign(inp, autopilot(S.race.client));
   return inp;
 }
@@ -881,6 +890,7 @@ function handleEvents(R) {
   const me = R.client.me;
   for (const e of R.client.takeEvents()) {
     const mine = e.id === S.myId;
+    if (e.e === 'launch' && mine && !e.local) continue; // already shown when it was pressed
     view.itemFx(e);
     const who = R.client.players.get(e.id)?.character, k = mine ? null : R.client.others.get(e.id)?.k;
     const at = mine ? null : sound.hear(me, e.x ?? k?.x, e.y ?? k?.y);
@@ -904,6 +914,10 @@ function handleEvents(R) {
       const item = mine && ['turbo', 'triple'].includes(R.hud.had);
       if (mine) play(item ? 'boost' : 'pad'); else sound.fx('pad', { at, vol: 0.5, gap: 0.8 }); // the pack boosts all the time
       if (item && Math.random() < 0.5) say('yay', 0.15);
+    } else if (e.e === 'launch') {
+      if (e.how === 'stall') { if (mine) { sound.fx('down', { rate: 0.6, vol: 2 }); say('ow', 0.1); callout('Too early!', 'peach'); buzz(true); } }
+      else if (mine) { play(e.how === 'perfect' ? 'miniOrange' : 'miniBlue'); say('yay', 0.2); callout(e.how === 'perfect' ? 'Perfect start!' : 'Good start!', e.how === 'perfect' ? 'lemon' : 'sky'); buzz(false); }
+      else sound.fx('pad', { at, vol: 0.5, gap: 0.8 });
     } else if (e.e === 'roll' && mine) play('box');
     else if (e.e === 'zap') play('zapFire');
     else if (e.e === 'bump') {
@@ -936,7 +950,7 @@ function raceSound(R, dt, karts, me, inp) {
     return { id: k.id, kart: k.kart, dist, pan: Math.max(-1, Math.min(1, (-dx * Math.sin(me.angle) + dy * Math.cos(me.angle)) / Math.max(100, dist))), closing: -(vx * dx + vy * dy) / dist, speed: Math.abs(k.speed) / top, boost: k.boost, rush: k.rush, drifting: k.drifting };
   }).sort((a, b) => a.dist - b.dist);
   sound.driveFrame(dt, {
-    speed: Math.abs(me.speed) / top, gas: inp.gas, brake: inp.brake, steer: me.steerInput || 0, drifting: me.drifting, charge: me.driftCharge, boost: me.boost, offroad: me.offroad,
+    speed: Math.abs(me.speed) / top, gas: c.phase === 'countdown' ? inp.rev : inp.gas && !(me.stall > 0), brake: inp.brake, steer: me.steerInput || 0, drifting: me.drifting, charge: me.driftCharge, boost: me.boost, offroad: me.offroad,
     mode: me.mode, z: me.z, rush: me.rush, spin: me.spin, draft: me.draft, final: !!R.hud.final, finished: c.hud.finished, phase: c.phase, rivals,
   });
   if (racing) {
@@ -1033,6 +1047,7 @@ function updateHud(R, now) {
     R.hud.had = hud.rolling ? null : hud.item;
   }
 
+  $('#start-hint').classList.toggle('hidden', c.phase !== 'countdown' || !!S.tutorial);
   if (c.phase === 'countdown') {
     const n = Math.ceil(c.countdown);
     if (n !== R.lastCount && n <= 3 && n > 0) { R.lastCount = n; setBanner(String(n), `count n${n}`, 950); sound.play('count', 3 - n); if (n === 1) sound.fx('riser'); }

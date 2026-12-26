@@ -55,6 +55,11 @@ export const TUNE = {
   ringBoost: 0.9,
   rushBoost: 0.15, // Sugar Rush keeps a little boost topped up the whole time
   offroadBoostShare: 0.85, // on grass a boost gets this share of the way from the grass cap to boost speed (a bit slower than on the road)
+  // start boost: seconds before Go! that the throttle went down (and stayed down).
+  // The .01s keep the end off a tick's edge, where snapshot rounding would end it a tick apart on host and phone.
+  launchPerfect: 0.3, launchPerfectBoost: 1.21,
+  launchGood: 0.65, launchGoodBoost: 0.71,
+  launchStall: 1.01, // any earlier and the engine stalls for this long
   spinDecay: 0.35, // share of speed kept per second while spinning out
   // bumps: a kart is a rounded outline, 2 * (kartHalf + kartRadius) long and 2 * kartRadius wide
   kartRadius: 18,
@@ -122,7 +127,7 @@ export function makeKart(opts) {
     vx: 0, vy: 0, speed: 0, z: 0, mode: 'road',
     idx: opts.idx ?? 0, prog: 0, lap: 0,
     spin: 0, boost: 0, slow: 0, drifting: false, driftDir: 0, driftCharge: 0, driftT: 0,
-    hop: 0, spring: 0, trick: 0, trickDone: 0, driftHeld: false, rush: 0, dpress: 0,
+    hop: 0, spring: 0, trick: 0, trickDone: 0, driftHeld: false, rush: 0, dpress: 0, stall: 0,
     item: null, rolling: 0, tripleLeft: 0, itemCooldown: 0, shield: 0, magnet: 0, draft: 0,
     finished: false, finishTime: 0, place: 0,
     wrongWay: false, offroad: false,
@@ -155,7 +160,7 @@ export function botProfile(level, rnd = Math.random) {
 }
 
 // Everything stepKart reads or writes, in a fixed order, for network snapshots.
-const FIELDS = ['x', 'y', 'z', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'slow', 'driftDir', 'driftCharge', 'driftT', 'hop', 'spring', 'trick', 'trickDone', 'rush', 'dpress'];
+const FIELDS = ['x', 'y', 'z', 'angle', 'vx', 'vy', 'speed', 'idx', 'prog', 'spin', 'boost', 'slow', 'driftDir', 'driftCharge', 'driftT', 'hop', 'spring', 'trick', 'trickDone', 'rush', 'dpress', 'stall'];
 export function packKart(k) {
   const a = FIELDS.map((f) => Math.round((k[f] || 0) * 1000) / 1000);
   a.push(k.drifting ? 1 : 0);
@@ -198,6 +203,24 @@ function placeAt(k, track, idx) {
 const arc = (left, total, h) => (left > 0 ? h * Math.sin(Math.PI * (1 - left / total)) : 0);
 /** Height of a kart on the road that is hopping or springing. */
 export const jumpHeight = (k) => Math.max(arc(k.hop, TUNE.hopTime, TUNE.hopHeight), arc(k.spring, TUNE.springTime, TUNE.springHeight));
+
+/**
+ * Start boost: the throttle went down `early` seconds before Go! and was still down at Go!.
+ * Returns how it went ('perfect' | 'good' | 'stall'), or null if there was no such press.
+ */
+export function launch(k, early) {
+  if (!(early > 0)) return null;
+  if (early > TUNE.launchGood) { k.stall = TUNE.launchStall; return 'stall'; }
+  const perfect = early <= TUNE.launchPerfect;
+  k.boost = Math.max(k.boost, perfect ? TUNE.launchPerfectBoost : TUNE.launchGoodBoost);
+  return perfect ? 'perfect' : 'good';
+}
+
+/** A CPU racer's start: how early it hits the throttle (see launch), 0 for a plain start. Better drivers boost more often. */
+export function botLaunch(level, rnd = Math.random) {
+  if (rnd() >= [0, 0.2, 0.45, 0.65][clamp(Math.round(level), 0, 3)]) return 0;
+  return rnd() < 0.4 ? TUNE.launchPerfect : TUNE.launchGood;
+}
 
 // input: { steer: -1..1, gas: bool, brake: bool, drift: bool }
 // returns an event name ('glide' | 'splash' | 'respawn') when something just happened, else null
@@ -273,6 +296,7 @@ export function stepKart(k, input, dt, track) {
     k.speed *= Math.pow(TUNE.spinDecay, dt);
     k.drifting = false; k.driftCharge = 0; k.driftT = 0;
   }
+  if (k.stall > 0) { k.stall = Math.max(0, k.stall - dt); gas = false; } // flooded engine
   if (k.boost > 0) k.boost = Math.max(0, k.boost - dt);
   const slowed = k.slow > 0;
   if (slowed) k.slow = Math.max(0, k.slow - dt);

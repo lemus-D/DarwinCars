@@ -322,6 +322,8 @@ export class RaceView {
       for (const s of [-1, 1]) { const w = rearWheel(k, s * 0.95, 14); this.skids.mark(k.id + s, w.x, 0.8, w.z, skid); }
       // engines puff away while waiting on the grid
       if (this.fx && mode === 'road' && Math.abs(k.speed) < 15 && camDist < 420 && Math.random() < 0.09) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 0.7, 30).setY(gz + 8), 0xffffff, 1, 8, 0.8, { kind: 'puff', size: 0.6, push: [-Math.cos(k.angle) * 22, 10, -Math.sin(k.angle) * 22] });
+      // a stalled engine coughs dark smoke
+      if (this.fx && k.stall > 0 && Math.random() < 0.5) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 0.7, 30).setY(gz + 10), 0x8a7a94, 1, 14, 0.9, { kind: 'puff', size: 1.1, push: [-Math.cos(k.angle) * 26, 22, -Math.sin(k.angle) * 26] });
       if (this.fx && k.boost > 0) {
         // hot streaks off the exhausts, carried along by the kart so they trail behind it
         const push = [Math.cos(k.angle) * k.speed * 0.45, 0, Math.sin(k.angle) * k.speed * 0.45];
@@ -563,7 +565,7 @@ export class RaceView {
     if (!k) return;
     const fx = Math.cos(k.angle), fy = Math.sin(k.angle), gz = k.z || 0;
     const at = (fwd, up) => new THREE.Vector3(k.x + fx * fwd, gz + up, k.y + fy * fwd);
-    if (e.e === 'boost') {
+    if (e.e === 'boost' || (e.e === 'launch' && e.how !== 'stall')) {
       // exhaust blast
       const push = [fx * k.speed * 0.4, 8, fy * k.speed * 0.4];
       for (let i = 0; i < 10; i++) this.particles.emit(rearWheel(k, (Math.random() - 0.5) * 1.3, 30).setY(gz + 8), 0xfff0a8, 1, 90, 0.32, { kind: i % 3 ? 'spark' : 'puff', size: i % 3 ? 0.9 : 0.6, a: i % 3 ? 1 : 0.6, to: 0xff7a3c, push });

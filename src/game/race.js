@@ -2,7 +2,7 @@
 // instant, and corrects it to the host's authoritative snapshots. Other karts are
 // carried forward from the newest snapshot to that same moment, so when two karts touch
 // on screen they really do touch, and bumps are felt right away instead of a round trip later.
-import { TICK, makeKart, stepKart, assistSteer, unpackKart, trackEffects, collide, jumpHeight, PACK_LEN } from '../shared/physics.js';
+import { TICK, makeKart, stepKart, launch, assistSteer, unpackKart, trackEffects, collide, jumpHeight, PACK_LEN } from '../shared/physics.js';
 import { glideHeight } from '../shared/track.js';
 
 const MAX_AHEAD = 30; // ticks a remote kart is carried on without news from the host
@@ -42,6 +42,10 @@ export class RaceClient {
     this.snapTick = 0;
     this.phase = 'countdown';
     this.countdown = 4;
+    this.left = 4; // the countdown, run on between snapshots to time the start boost
+    this.revving = false; // throttle held on the grid
+    this.revAt = 0; // seconds before Go! that it went down (0: no start boost to claim)
+    this.revSpent = false; // let go in the last second: no second try
     this.raceMs = 0;
     this.lastSnapAt = 0;
     this.hud = { rank: 1, place: 0, item: null, rolling: false, triple: 0, finished: false, shield: false };
@@ -59,7 +63,7 @@ export class RaceClient {
   // -------------------------------------------------------- snapshots
   onSnapshot(s, now) {
     this.phase = s.ph;
-    this.countdown = s.cd;
+    this.countdown = this.left = s.cd;
     this.raceMs = s.rt;
     this.lastSnapAt = now;
     this.trackHazards(s.h, s.tick - this.snapTick);
@@ -171,16 +175,30 @@ export class RaceClient {
   simulate(inp, replay = false) {
     // zone events come from the host's snapshot; hops and tricks are your own button presses,
     // so they sound right away (but not again when inputs are replayed after a correction)
+    const how = inp.launch ? launch(this.me, inp.launch) : null;
+    if (how && !replay) this.events.push({ e: 'launch', id: this.myId, how, local: true });
     const ev = stepKart(this.me, inp, TICK, this.track);
     trackEffects(this.me, this.track);
     if (!replay && (ev === 'hop' || ev === 'trick')) this.events.push({ e: ev, id: this.myId, local: true });
   }
 
   // -------------------------------------------------------- per frame
-  /** input: { steer, gas, brake, drift, item } sampled from controls */
+  /**
+   * On the grid: note when the throttle goes down. Revving and letting go is harmless until the last second;
+   * from then on there is one try, so hammering the button doesn't find the right moment for you.
+   */
+  rev(on, dt) {
+    this.left = Math.max(0, this.left - dt);
+    if (on && !this.revving && !this.revSpent) this.revAt = Math.max(0.01, Math.round(this.left * 100) / 100);
+    if (!on && this.revving) { this.revAt = 0; if (this.left < 1) this.revSpent = true; }
+    this.revving = !!on;
+  }
+
+  /** input: { steer, gas, brake, drift, item, rev } sampled from controls; rev is the throttle on the grid */
   update(dt, input) {
     if (!this.assist || this.phase !== 'race') this.steerInput = input.steer;
     const t = Math.min(dt, 0.25);
+    if (this.phase === 'countdown') this.rev(input.rev, t);
     this.acc += t;
     // a slow but steady phone needs all its inputs; only a frame much longer than its usual ones is a hitch
     const hold = Math.max(HOLD, Math.ceil(this.usual) + 1) * TICK;
@@ -199,8 +217,9 @@ export class RaceClient {
       // rounded the way it is sent, so the host and this phone simulate the same steering
       if (this.assist) this.steerInput = p.steer = Math.round(assistSteer(this.me, this.track, p.steer, this.assist, p.drift) * 100) / 100;
       if (this.acc < hold) { // the host plays inputs one per tick, so a whole hitch of them would lag behind for the rest of the race
+        if (this.revAt) { p.launch = this.revAt; this.revAt = 0; } // rides along with the first input of the race
         this.pending.push(p);
-        this.recent.push([p.seq, Math.round(p.steer * 100) / 100, (p.gas ? 1 : 0) | (p.brake ? 2 : 0) | (p.drift ? 4 : 0) | (p.item ? 8 : 0)]);
+        this.recent.push([p.seq, Math.round(p.steer * 100) / 100, (p.gas ? 1 : 0) | (p.brake ? 2 : 0) | (p.drift ? 4 : 0) | (p.item ? 8 : 0), ...(p.launch ? [p.launch] : [])]);
         if (this.recent.length > 6) this.recent.shift();
       }
       const k = this.me, x = k.x, y = k.y, z = k.z, a = k.angle, m = k.mode;
@@ -231,7 +250,7 @@ export class RaceClient {
     // physics runs in fixed ticks; draw the part of the last tick that has really elapsed
     const back = 1 - Math.min(1, this.acc / TICK);
     const at = (k, e, s) => ({ x: k.x + e.x - s.x * back, y: k.y + e.y - s.y * back, z: k.z + e.z - s.z * back, angle: k.angle + e.a - s.a * back });
-    const look = (k) => ({ speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, mode: k.mode, trick: k.trick, rush: k.rush, spring: k.spring });
+    const look = (k) => ({ speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, mode: k.mode, trick: k.trick, rush: k.rush, spring: k.spring, stall: k.stall });
     const info = (r) => ({ shield: r.shield, rank: r.rank, draft: r.draft });
     if (this.ready && !this.hud.finished) {
       out.push({ ...this.players.get(this.myId), isMe: true, ...at(this.me, this.err, this.step), ...look(this.me), offroad: this.me.offroad, steerInput: this.steerInput, ...info(this.row) });
