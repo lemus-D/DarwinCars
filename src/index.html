@@ -22,6 +22,8 @@
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.3"/><path d="m11 12.5 9-9"/><path d="m16.5 7 3 3"/><path d="m14 9.5 2 2"/></symbol>
       <symbol id="i-help" viewBox="0 0 24 24"><path d="M8.6 9.2a3.5 3.5 0 1 1 5.2 3c-1.2.8-1.8 1.4-1.8 2.800"/><path d="M12 19v.2"/></symbol>
       <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2"/><path d="M3.700 11H10M14 11h6.300M12 14v6.300"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.8"/><circle cx="10" cy="17" r="2.8"/></symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.500v2.500M20 14v2.500M14 20h2.500M20 20v.1"/></symbol>
       <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
       <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3c4 4.8 6.5 8 6.5 11a6.5 6.5 0 0 1-13 0c0-3 2.5-6.2 6.5-11z"/></symbol>
       <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 3 3 10.500l7 3 3 7.500z"/><path d="m10 13.5 4-4"/></symbol>
@@ -76,6 +78,10 @@
           <button class="tile small" style="--c:var(--lemon);--t:var(--lemon-t)" data-nav data-go="howto">
             <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-help"/></svg>
             <span class="tile-text"><span class="tile-title">How to play</span></span>
+          </button>
+          <button class="tile small" style="--c:var(--lilac);--t:var(--lilac-t)" data-nav id="btn-menu-settings">
+            <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-gear"/></svg>
+            <span class="tile-text"><span class="tile-title">Settings</span></span>
           </button>
         </div>
       </nav>
@@ -167,7 +173,10 @@
           <div class="card-label">Room code</div>
           <div class="big-code" id="big-code">····</div>
           <p class="small">Friends open this game, pick <b>Join with code</b> and type it. Keep this tab open while you host.</p>
-          <button class="btn" data-nav id="btn-share"><svg class="ico" viewBox="0 0 24 24"><use href="#i-link"/></svg>Copy invite link</button>
+          <div class="invite" id="invite">
+            <button class="btn" data-nav id="btn-share"><svg class="ico" viewBox="0 0 24 24"><use href="#i-link"/></svg>Copy link</button>
+            <button class="btn" data-nav id="btn-qr"><svg class="ico" viewBox="0 0 24 24"><use href="#i-qr"/></svg>QR code</button>
+          </div>
         </div>
         <div class="course-chip" id="course-chip"></div>
         <div class="host-tools"><button class="btn" data-nav data-go="racer">Change racer</button></div>
@@ -189,7 +198,7 @@
       <div class="howto-col">
         <h3>Driving</h3>
         <dl class="keys">
-          <dt><kbd>←</kbd><kbd>→</kbd> <span class="only-touch">left side, or tilt (pause menu)</span></dt><dd>Steer</dd>
+          <dt><kbd>←</kbd><kbd>→</kbd> <span class="only-touch">left side, or tilt (Settings)</span></dt><dd>Steer</dd>
           <dt><kbd>↑</kbd> <span class="only-touch">automatic</span></dt><dd>Accelerate</dd>
           <dt><kbd>↓</kbd> <span class="only-touch">BRAKE</span></dt><dd>Brake / reverse</dd>
           <dt><kbd>Space</kbd> <span class="only-touch">DRIFT</span></dt><dd>Tap to hop, hold while steering to drift</dd>
@@ -206,7 +215,7 @@
           <li>Tuck in right behind another racer to catch their <b>slipstream</b> for a free boost.</li>
           <li>Drive through <b>? boxes</b> for items. Racers further back get better ones.</li>
           <li>Rivers turn your kart into a boat. Ramps launch you into a long glide: steer to line up your landing.</li>
-          <li>Pick a class on the course screen: 50cc is relaxed, 200cc is fast with sharp CPU racers. 50cc and 100cc nudge your steering along the road a little (Pause → Settings turns that off).</li>
+          <li>Pick a class on the course screen: 50cc is relaxed, 200cc is fast with sharp CPU racers. 50cc and 100cc nudge your steering along the road a little (Settings turns that off).</li>
           <li><b>Grand Prix:</b> pick two or more courses in order. Points carry over (15 for a win, then 12, 10, 8, 6, 4, 2, 1), and the cup leader starts at the back of the next race.</li>
           <li>Small pads on the inside of some bends reward a tight line: a quick way past the pack.</li>
           <li>Yellow arrow pads give a free boost.</li>
@@ -263,18 +272,6 @@
         <button class="btn" data-nav id="btn-settings">Settings</button>
         <button class="btn" data-nav id="btn-quit">Quit race</button>
       </div>
-      <div class="panel hidden" id="pause-settings">
-        <h2>Settings</h2>
-        <div class="settings">
-          <div class="stepper"><span>Music</span><button class="step" data-nav id="music-minus" aria-label="Music quieter">−</button><b id="music-vol">100%</b><button class="step" data-nav id="music-plus" aria-label="Music louder">+</button></div>
-          <div class="stepper"><span>Sounds</span><button class="step" data-nav id="sfx-minus" aria-label="Sounds quieter">−</button><b id="sfx-vol">100%</b><button class="step" data-nav id="sfx-plus" aria-label="Sounds louder">+</button></div>
-          <button class="btn" data-nav id="btn-assist">Steering assist: On</button>
-          <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
-          <div class="stepper only-tilt" id="tilt-row"><span>Tilt</span><button class="step" data-nav id="tilt-minus" aria-label="Less sensitive">−</button><b id="tilt-sens">Medium</b><button class="step" data-nav id="tilt-plus" aria-label="More sensitive">+</button></div>
-          <button class="btn only-buzz" data-nav id="btn-vibrate">Vibration: On</button>
-        </div>
-        <button class="btn primary" data-nav id="btn-settings-done">Done</button>
-      </div>
     </div>
     <div class="overlay hidden" id="results">
       <div class="panel results-panel">
@@ -299,6 +296,30 @@
       </div>
     </div>
   </section>
+
+  <!-- ============ SHEETS: open over any screen ============ -->
+  <div class="overlay sheet hidden" id="settings">
+    <div class="panel">
+      <h2>Settings</h2>
+      <div class="settings">
+        <div class="stepper"><span>Music</span><button class="step" data-nav id="music-minus" aria-label="Music quieter">−</button><b id="music-vol">100%</b><button class="step" data-nav id="music-plus" aria-label="Music louder">+</button></div>
+        <div class="stepper"><span>Sounds</span><button class="step" data-nav id="sfx-minus" aria-label="Sounds quieter">−</button><b id="sfx-vol">100%</b><button class="step" data-nav id="sfx-plus" aria-label="Sounds louder">+</button></div>
+        <button class="btn" data-nav id="btn-assist">Steering assist: On</button>
+        <button class="btn only-touch" data-nav id="btn-steer">Steering: Wheel</button>
+        <div class="stepper only-tilt" id="tilt-row"><span>Tilt</span><button class="step" data-nav id="tilt-minus" aria-label="Less sensitive">−</button><b id="tilt-sens">Medium</b><button class="step" data-nav id="tilt-plus" aria-label="More sensitive">+</button></div>
+        <button class="btn only-buzz" data-nav id="btn-vibrate">Vibration: On</button>
+      </div>
+      <button class="btn primary" data-nav id="btn-settings-done">Done</button>
+    </div>
+  </div>
+  <div class="overlay sheet hidden" id="qr">
+    <div class="panel qr-panel">
+      <h2>Scan to join</h2>
+      <div class="qr-code" id="qr-code" role="img"></div>
+      <p class="small">Point a phone’s camera at this. It opens the game and joins room <b id="qr-room"></b>.</p>
+      <button class="btn primary" data-nav id="btn-qr-done">Done</button>
+    </div>
+  </div>
 
   <canvas id="confetti"></canvas>
   <div id="toast" class="toast" role="status"></div>

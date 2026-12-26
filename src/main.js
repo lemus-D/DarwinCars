@@ -4,6 +4,7 @@ import { buildTrack } from './shared/track.js';
 import { PROTOCOL, GP_POINTS, GP_MIN, GP_MAX } from './shared/room.js';
 import { TICK, kartStats, makeKart, stepKart, botInput, botTraffic, trackEffects, collide } from './shared/physics.js';
 import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.js';
+import { qrSvg } from './ui/qr.js';
 import { buildKeypad } from './ui/keypad.js';
 import { RaceClient } from './game/race.js';
 import { RaceView, CAM } from './render/view.js';
@@ -81,6 +82,7 @@ function show(id) {
   $$('.screen.leaving').forEach((el) => el.classList.remove('leaving'));
   if (old) { old.classList.add('leaving'); setTimeout(() => old.classList.remove('leaving'), 180); }
   S.screen = id;
+  hideSheets();
   $$('.screen').forEach((el) => el.classList.toggle('active', el.id === 'screen-' + id));
   document.body.classList.toggle('racing', id === 'race');
   document.body.classList.toggle('deep', !['title', 'menu', 'race'].includes(id));
@@ -93,6 +95,7 @@ function show(id) {
   focusFirst();
 }
 function goBack() {
+  if (closeSheet()) return;
   if (S.screen === 'course') return show(S.courseMode === 'lobby' ? 'lobby' : 'menu');
   if (S.screen === 'lobby') return leave();
   if (S.screen === 'racer' && S.conn) return show('lobby'); // joined a room: Back keeps you in it
@@ -102,7 +105,19 @@ function goBack() {
 // keyboard / controller focus: a highlighted element in whatever is on top
 let kbNav = false;
 let focused = null;
+// sheets (settings, QR code) open over whatever screen is showing
+const SHEETS = ['#settings', '#qr'];
+const openSheet = () => SHEETS.find((id) => !$(id).classList.contains('hidden'));
+const hideSheets = () => SHEETS.forEach((id) => $(id).classList.add('hidden'));
+/** Close the open sheet, if any, and put the focus back on the button that opened it. */
+function closeSheet() {
+  const id = openSheet();
+  if (!id) return false;
+  if (id === '#settings') showSettings(false); else showQr(false);
+  return true;
+}
 function navRoot() {
+  if (openSheet()) return $(openSheet());
   for (const id of ['#results', '#pause']) if (!$(id).classList.contains('hidden') && S.screen === 'race') return $(id);
   if (S.screen === 'racer' && !$('#name-sheet').classList.contains('hidden')) return $('#name-sheet');
   return $('#screen-' + S.screen);
@@ -734,6 +749,18 @@ $('#btn-share').onclick = async () => {
     if (e?.name !== 'AbortError') toast(url, 6000);
   }
 };
+function showQr(on) {
+  $('#qr').classList.toggle('hidden', !on);
+  if (on) {
+    $('#qr-code').innerHTML = qrSvg(inviteLink());
+    $('#qr-code').setAttribute('aria-label', `QR code to join room ${S.code}`);
+    $('#qr-room').textContent = S.code;
+  }
+  focusFirst();
+  if (!on) setFocus($('#btn-qr'), true);
+}
+$('#btn-qr').onclick = () => { sfx.ok(); showQr(true); };
+$('#btn-qr-done').onclick = () => { sfx.back(); showQr(false); };
 $('#btn-course').onclick = () => {
   sfx.ok(); S.courseMode = 'lobby';
   const L = S.lobby;
@@ -755,7 +782,7 @@ function renderLobby() {
   $('#lobby-title').textContent = isHost ? 'Your room' : 'Lobby';
   $('#code-card').style.display = S.code ? '' : 'none';
   $('#big-code').innerHTML = [...(S.code || '····')].map((c, i) => `<i style="animation-delay:${i * 60}ms">${esc(c)}</i>`).join('');
-  $('#btn-share').style.display = isHost ? '' : 'none';
+  $('#invite').style.display = isHost ? '' : 'none';
   const where = L.gp
     ? `Grand Prix · ${L.gp.started && !L.gp.done ? `race ${L.gp.round + 1} of ${L.gp.rounds}` : `${L.gp.rounds} races`}`
     : esc(def.name);
@@ -1166,6 +1193,7 @@ function showResults(standings, gp = null) {
   // mid-cup: show this race first, then slide over to the cup table
   if (gp && !gp.done) resTabTimer = setTimeout(() => { if (S.results?.gp === gp) renderResultsList('cup'); }, 2600);
   $('#pause').classList.add('hidden');
+  hideSheets();
   $('#results').classList.remove('hidden');
   updateResultsButtons();
   sound.driveStop();
@@ -1199,8 +1227,8 @@ function setPaused(on) {
   const R = S.race;
   if (!R || !$('#results').classList.contains('hidden')) return;
   R.paused = on;
+  hideSheets();
   $('#pause').classList.toggle('hidden', !on);
-  showSettings(false);
   if (S.mode === 'solo' && S.host?.room) S.host.room.paused = on;
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
     ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
@@ -1211,7 +1239,7 @@ function setPaused(on) {
 $('#btn-pause').onclick = () => setPaused(true);
 $('#btn-resume').onclick = () => setPaused(false);
 $('#btn-quit').onclick = () => { sfx.back(); leave(); };
-// ---------------------------------------------------------------- settings (pause > Settings)
+// ---------------------------------------------------------------- settings (main menu, or pause > Settings)
 const SETTINGS_KEY = 'darwincars.settings';
 const TILT_LEVELS = [['Low', 40], ['Medium', 30], ['High', 22]]; // name, degrees of tilt for full lock
 const settings = { music: 10, sfx: 10, vibrate: true, tilt: 1, assist: true }; // volumes in tenths
@@ -1243,9 +1271,11 @@ function applySettings(store = true) {
   if (store) try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch {}
 }
 function showSettings(on) {
-  $('#pause-main').classList.toggle('hidden', on);
-  $('#pause-settings').classList.toggle('hidden', !on);
-  if (S.race?.paused) focusFirst();
+  if (on) applySettings(false); // the assist button depends on the class being raced, if any
+  $('#settings').classList.toggle('hidden', !on);
+  $('#pause').classList.toggle('hidden', on || !S.race?.paused);
+  focusFirst();
+  if (!on) setFocus(S.race ? $('#btn-settings') : $('#btn-menu-settings'), true);
 }
 {
   const step = (key, d, max) => () => {
@@ -1261,14 +1291,14 @@ function showSettings(on) {
   $('#tilt-minus').onclick = step('tilt', -1, TILT_LEVELS.length - 1); $('#tilt-plus').onclick = step('tilt', 1, TILT_LEVELS.length - 1);
   $('#btn-vibrate').onclick = () => { settings.vibrate = !settings.vibrate; applySettings(); sfx.ok(); buzz(false); };
   $('#btn-assist').onclick = () => { settings.assist = !settings.assist; applySettings(); sfx.ok(); };
-  $('#btn-settings').onclick = () => { sfx.ok(); showSettings(true); };
+  $('#btn-settings').onclick = $('#btn-menu-settings').onclick = () => { sfx.ok(); showSettings(true); };
   $('#btn-settings-done').onclick = () => { sfx.back(); showSettings(false); };
   applySettings(false);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sound.wake(); else if (S.race && !S.race.paused) setPaused(true); });
 
 // ---------------------------------------------------------------- touch controls
-// Three ways to steer on a phone, picked in the tutorial or the pause menu:
+// Three ways to steer on a phone, picked in the tutorial or Settings:
 //   wheel:  a steering wheel at the bottom left; put your thumb anywhere on the left half and turn it
 //           (about 100 degrees each way is full lock).
 //   slide:  drag left/right from wherever you touch (the original control).
@@ -1413,7 +1443,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (focused) activate(); return; }
   if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
-    if (S.race?.paused) { if (!$('#pause-settings').classList.contains('hidden')) { sfx.back(); showSettings(false); return; } setPaused(false); return; }
+    if (S.race?.paused) { if (openSheet()) { sfx.back(); closeSheet(); return; } setPaused(false); return; }
     if (S.screen !== 'race') { sfx.back(); goBack(); }
   }
 });
@@ -1443,7 +1473,7 @@ function pollPads() {
   }
   if (a) activate();
   if (back || start) {
-    if (S.race?.paused) { if (back && !$('#pause-settings').classList.contains('hidden')) { sfx.back(); showSettings(false); } else setPaused(false); }
+    if (S.race?.paused) { if (back && openSheet()) { sfx.back(); closeSheet(); } else setPaused(false); }
     else if (S.screen !== 'race' && back) { sfx.back(); goBack(); }
   }
 }
@@ -1501,3 +1531,8 @@ if (invite.length === 4) {
 } else show('title');
 requestAnimationFrame(frame);
 setTimeout(() => sound.warm(), 400); // compute the sounds once the first picture is up
+// keep a copy of the game on the device, so it opens (and solo races run) with no connection; see src/sw.js
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const install = () => navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Offline play unavailable:', e));
+  if (document.readyState === 'complete') install(); else window.addEventListener('load', install, { once: true });
+}
