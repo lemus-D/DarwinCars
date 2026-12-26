@@ -1,7 +1,7 @@
 # DarwinCars
 
 Cartoony 3D kart racer that runs in the browser on phones and computers. Race the CPU, or race
-friends anywhere with a 4-letter room code. No install, no accounts, no app store.
+friends anywhere with a 4-letter room code, invite link or QR code. No install, no accounts, no app store.
 
 ## Code layout
 
@@ -18,6 +18,7 @@ src/
   ui/                item icons, tutorial (coach.js), sound.js: the game's door to all audio
     audio/           synthesized band, songs, effects, engines; see docs/AUDIO-GUIDE.md
   public/            icons and web-app manifest
+  sw.js              offline copy of the game (service worker); vite.config.js fills in its file list at build time
 worker/            Cloudflare Worker that hands out relay (TURN) credentials
 server/peer-server.js  optional self-hosted matchmaking server (offline LAN parties, tests)
 test/                race-host tests (npm test)
@@ -29,6 +30,7 @@ test/                race-host tests (npm test)
 The host's browser tab runs the race (`src/shared/room.js`). The free public PeerJS service only introduces
 browsers to each other using the room code; race data then goes directly browser-to-browser over WebRTC.
 
+- In the lobby, **Copy link** and **QR code** give friends a link that fills in the code and joins.
 - The host must keep the tab open and in front. Closing it ends the room.
 - A guest whose connection drops keeps their seat, kart and Grand Prix points for 30 seconds (`HOLD_TIME` in `room.js`) while the
   game reconnects by itself. The kart rolls to a stop meanwhile. Reloading the page and joining with the same code works too. Pressing
@@ -90,6 +92,12 @@ Every course has two raised decks off the main road, drawn on the minimap: a **s
 
 Routes are set per course in `routes` in `src/shared/data.js`.
 
+## Offline play
+
+After one visit online, the published game keeps a copy of itself on the device, so it opens and solo races run without a
+connection. Online play still needs internet. With a connection it always loads the newest version. This needs HTTPS (or
+localhost) and only exists in builds, not in `npm run dev`.
+
 ## Build and run
 
 Node 20+.
@@ -114,7 +122,7 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 | Touch | Keyboard | Controller | |
 |---|---|---|---|
 | automatic | ↑ / W | A | Accelerate |
-| turn the wheel (bottom left), slide or tilt: pick one in the tutorial, or later in Pause → Settings | ← → / A D | stick / d-pad | Steer |
+| turn the wheel (bottom left), slide or tilt: pick one in the tutorial, or later in Settings | ← → / A D | stick / d-pad | Steer |
 | DRIFT | Space / Shift | R / RT | Tap to hop (clears oil); hold and steer to drift. Steer in to tighten, away to widen; release for a blue, then orange mini-turbo; tap mid-glide for a trick |
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
@@ -131,7 +139,7 @@ it won't come back on its own, but **Tutorial** on the main menu replays it. Pho
 Menus work with mouse, touch, arrow keys + Enter/Esc, or a controller.
 
 50cc and 100cc have a light **steering assist** (stronger at 50cc): it nudges your steering along the road and gives way when you steer hard, so
-you still drive. Each player can turn it off in Pause → Settings. There is none at 150cc and 200cc. Strengths are `assist` in `src/shared/data.js`.
+you still drive. Each player can turn it off in Settings (main menu or pause). There is none at 150cc and 200cc. Strengths are `assist` in `src/shared/data.js`.
 
 Weight never changes top speed (that comes from the kart). Light racers accelerate faster and lose less on the grass;
 heavy racers shove lighter karts aside in bumps and barely budge.
