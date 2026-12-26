@@ -101,12 +101,6 @@ export class RaceClient {
     if (mine) this.ready = true;
   }
 
-  /** Back after a dropped connection: forget what was pressed meanwhile; the next snapshot says where everyone is. */
-  resume() {
-    this.pending = []; this.recent = []; this.newInputs = 0; this.acc = 0;
-    this.revving = false; this.revAt = 0;
-  }
-
   /** Zaps, bees, bombs and clouds keep flying between snapshots. Oil stays put. */
   trackHazards(list, ticks) {
     const next = new Map(), secs = ticks * TICK;
@@ -192,6 +186,12 @@ export class RaceClient {
     const ev = stepKart(this.me, inp, TICK, this.track);
     trackEffects(this.me, this.track);
     if (!replay && (ev === 'hop' || ev === 'trick')) this.events.push({ e: ev, id: this.myId, local: true });
+  }
+
+  /** The race stands still while it changes hosts or this browser reconnects: forget inputs nobody answered, so it goes on from where the host has it. */
+  freeze() {
+    this.pending = []; this.recent = []; this.newInputs = 0; this.acc = 0;
+    this.revving = false; this.revAt = 0;
   }
 
   // -------------------------------------------------------- per frame

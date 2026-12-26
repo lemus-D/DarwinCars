@@ -27,14 +27,21 @@ test/                race-host tests (npm test)
 
 ## How online play works
 
-The host's browser tab runs the race (`src/shared/room.js`). The free public PeerJS service only introduces
+The host's browser runs the race (`src/shared/room.js`). The free public PeerJS service only introduces
 browsers to each other using the room code; race data then goes directly browser-to-browser over WebRTC.
 
 - In the lobby, **Copy link** and **QR code** give friends a link that fills in the code and joins.
-- The host must keep the tab open and in front. Closing it ends the room.
+- If the host closes the tab, quits, or switches apps during a race, the race stops for a few seconds and carries on with a new
+  host: the first other player to have joined (someone who has the game on screen goes before someone who doesn't). The room code
+  stays the same. The old host's kart waits for them for a minute; when they come back they race on as a guest.
+- Between races a host may be away for a while (60 s in the lobby, 20 s on the results) before the room moves on. The others see
+  a "host is away" notice.
+- If the host vanishes without a word (crash, dead battery, lost signal), the others notice after about 6 s, make sure it isn't
+  their own connection that dropped, and take over (about 15 s in all) from a copy of the race that is at most about a second older. To allow this, the
+  host sends every player that copy each second.
 - A guest whose connection drops keeps their seat, kart and Grand Prix points for 30 seconds (`HOLD_TIME` in `room.js`) while the
-  game reconnects by itself. The kart rolls to a stop meanwhile. Reloading the page and joining with the same code works too. Pressing
-  Leave or Quit gives the seat up at once. If the host's own tab closes, the race is over.
+  game reconnects by itself. The kart rolls to a stop meanwhile. Reloading the page and joining with the same code works too, unless
+  the host changed meanwhile. Pressing Leave or Quit gives the seat up at once.
 - Some networks (most cell data, some school/office Wi-Fi) block direct WebRTC connections. Those players
   connect through a relay (TURN) server that forwards the race data. Without your own relay set up (below),
   PeerJS's free public relay is used, which is often slow or full.
@@ -79,7 +86,7 @@ A start boost is the one thing a guest times itself (against the countdown it se
 Your own kart is predicted locally so steering feels instant, then corrected to the host's answer.
 Other karts are carried forward to that same moment and contacts with yours are predicted too, so karts bump where you see them touch.
 
-Limit: the host's browser is trusted (it runs the rules).
+Limit: the host's browser is trusted (it runs the rules), and so is whoever takes over from it.
 
 ## Shortcuts and side routes
 
