@@ -3,7 +3,7 @@ import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, CLASSES, DEFAULT_CC, classById
 import { buildTrack } from './shared/track.js';
 import { PROTOCOL, GP_POINTS, GP_MIN, GP_MAX } from './shared/room.js';
 import { TICK, kartStats, makeKart, stepKart, botInput, botTraffic, trackEffects, collide } from './shared/physics.js';
-import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.js';
+import { Session, normalizeCode, CODE_ALPHABET } from './net/net.js';
 import { buildKeypad } from './ui/keypad.js';
 import { RaceClient } from './game/race.js';
 import { RaceView, CAM } from './render/view.js';
@@ -50,8 +50,8 @@ const configMsg = () => ({ t: 'config', trackId: course.trackId, laps: course.la
 const save = () => localStorage.setItem('darwincars.profile', JSON.stringify({ ...profile, ...course }));
 const displayName = () => profile.name.trim() || byId(CHARACTERS, profile.character).name;
 
-// conn, host, myId, lobby, race, mode: 'solo' | 'host' | 'guest', code
-const S = { screen: 'title', mode: null, conn: null, host: null, myId: null, lobby: null, race: null, code: null, courseMode: 'solo' };
+// conn, myId, frozen (the race is changing hosts), lobby, race, mode: 'solo' | 'host' | 'guest', code
+const S = { screen: 'title', mode: null, conn: null, frozen: false, myId: null, lobby: null, race: null, code: null, courseMode: 'solo' };
 const trackCache = {};
 const getTrack = (id) => (trackCache[id] ||= buildTrack(byId(TRACKS, id)));
 
@@ -71,6 +71,13 @@ function toast(msg, ms = 2800) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/** A notice that stays up until it is cleared: the host is away, the race is changing hosts. */
+function note(msg = '') {
+  const n = $('#host-note');
+  if (msg) n.textContent = msg;
+  n.classList.toggle('show', !!msg);
 }
 
 // ---------------------------------------------------------------- screens + navigation
@@ -632,15 +639,12 @@ async function startSession(mode, code) {
       $('#join-status').classList.remove('error');
       $('#join-status').textContent = 'Connecting…';
       renderCode();
-      conn = await new GuestConn().open(code);
-      S.code = code;
+      conn = await new Session().join(code);
     } else {
-      const host = new HostSession();
       if (mode === 'host') toast('Getting a room code…');
-      conn = await host.start({ online: mode === 'host' });
-      S.host = host;
-      S.code = host.code || null;
+      conn = await new Session().host({ online: mode === 'host' });
     }
+    S.code = conn.code || null;
     S.mode = mode;
     attach(conn);
   } catch (e) {
@@ -657,15 +661,16 @@ function attach(conn) {
   S.conn = conn;
   conn.onmessage = onMessage;
   conn.onclose = (reason) => { leave(); toast(reason || 'Disconnected.', 4000); };
-  conn.send({ t: 'hello', v: PROTOCOL, ...profile, name: displayName() });
+  sayHello();
 }
+const sayHello = () => S.conn.send({ t: 'hello', v: PROTOCOL, ...profile, name: displayName() });
 
 function leave() {
-  const { conn, host } = S;
+  const { conn } = S;
   if (S.tutorial) markTutorialDone(); // quitting counts as skipping
-  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, tutorial: false });
+  Object.assign(S, { conn: null, frozen: false, lobby: null, myId: null, mode: null, code: null, tutorial: false });
   if (conn) { conn.onclose = null; conn.close(); }
-  host?.stop();
+  note();
   endRace();
   show('menu');
 }
@@ -675,6 +680,8 @@ function addBot() { // the room picks the name
   S.conn.send({ t: 'add-bot', character: pick(CHARACTERS), kart: pick(KARTS), skin: pick(SKINS) });
 }
 
+const hostName = () => S.lobby?.players.find((p) => p.id === S.lobby.hostId)?.name || 'The host';
+const hostLine = () => (S.lobby?.hostId === S.myId ? 'You’re hosting now.' : `${hostName()} is hosting now.`);
 function onMessage(m) {
   switch (m.t) {
     case 'welcome':
@@ -692,6 +699,7 @@ function onMessage(m) {
     case 'lobby': {
       const prev = S.lobby;
       S.lobby = m;
+      if (prev && prev.hostId !== m.hostId && !S.frozen) toast(hostLine(), 4000); // a race that is on hold says so itself
       if (m.phase === 'lobby' && S.race) {
         endRace();
         if (S.mode !== 'solo') show('lobby');
@@ -711,6 +719,35 @@ function onMessage(m) {
       if (p) toast(`${p.name} left`);
       break;
     }
+    // the host is away or the room is changing hosts (see net.js)
+    case 'away': note(m.on ? `${hostName()} is away. The game waits a moment.` : ''); break;
+    case 'moving':
+      S.mode = 'guest';
+      S.frozen = true;
+      if (m.mine) S.handedOver = true;
+      S.race?.client.freeze();
+      note(m.mine ? `You’re away. Handing over to ${m.to}…`
+        : `${m.from || 'The host'} ${{ away: 'is away', left: 'left', lost: 'isn’t answering' }[m.why]}. Handing over to ${m.you ? 'you' : m.to || 'the next player'}…`);
+      break;
+    case 'hosting': S.mode = 'host'; break;
+    case 'back': // reached the new host (or the old one again)
+      S.myId = m.id;
+      S.frozen = m.held;
+      if (!m.held) note();
+      break;
+    case 'resume':
+      if (m.in) { note(`${hostLine()} The race goes on in ${m.in}…`); break; }
+      S.race?.client.freeze();
+      S.frozen = false;
+      note();
+      break;
+    case 'gone': // back too late: the seat is taken, so join again
+      S.frozen = false; S.lobby = null;
+      note();
+      endRace();
+      toast('The race went on without you. Joining again…', 4000);
+      sayHello();
+      break;
     case 'spectate': toast('A race is on. You’ll join the next one.'); break;
   }
 }
@@ -828,7 +865,7 @@ function endRace() {
   sound.music('menu');
   $('#results').classList.add('hidden');
   $('#pause').classList.add('hidden');
-  if (S.host?.room) S.host.room.paused = false;
+  if (S.conn?.room) S.conn.room.paused = false;
 }
 
 // Keyboard steering eases in (about 0.15 s to full lock) and lets go at once, so a quick tap is a small
@@ -1020,7 +1057,7 @@ function updateHud(R, now) {
     }
     R.hud.lapN = lap;
   }
-  const ms = c.phase === 'race' ? c.raceMs + (now - c.lastSnapAt) : c.raceMs;
+  const ms = c.phase === 'race' && !S.frozen ? c.raceMs + (now - c.lastSnapAt) : c.raceMs;
   // the clock shows hundredths: 15 changes a second look just as fast, and spare the page a new layout every frame
   const done = R.finishMs != null || c.phase !== 'race';
   if (done !== R.hud.clockDone || now - (R.hud.clockAt || 0) >= 66) {
@@ -1201,9 +1238,9 @@ function setPaused(on) {
   R.paused = on;
   $('#pause').classList.toggle('hidden', !on);
   showSettings(false);
-  if (S.mode === 'solo' && S.host?.room) S.host.room.paused = on;
+  if (S.mode === 'solo' && S.conn?.room) S.conn.room.paused = on;
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
-    ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
+    ? 'Online races keep going while you’re paused. If you quit, the next player hosts.'
     : 'Online races keep going while you’re paused.';
   sound.pause(on);
   if (on) focusFirst();
@@ -1265,7 +1302,12 @@ function showSettings(on) {
   $('#btn-settings-done').onclick = () => { sfx.back(); showSettings(false); };
   applySettings(false);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sound.wake(); else if (S.race && !S.race.paused) setPaused(true); });
+document.addEventListener('visibilitychange', () => { 
+  if (document.hidden) { if (S.race && !S.race.paused) setPaused(true); return; }
+  sound.wake();
+  if (S.handedOver && !S.frozen && S.conn) toast(hostLine(), 4000); // the room moved on while I was away
+  S.handedOver = false;
+});
 
 // ---------------------------------------------------------------- touch controls
 // Three ways to steer on a phone, picked in the tutorial or the pause menu:
@@ -1461,7 +1503,8 @@ function frame(now) {
   const R = S.race;
   if (!R || S.screen !== 'race') return;
   let inp = {};
-  if (!R.paused) {
+  const still = R.paused || S.frozen;
+  if (!still) {
     inp = readInput(dt);
     R.client.update(raceDt, inp);
     R.steer = R.client.steerInput; // the wheels show the assist too
@@ -1472,8 +1515,8 @@ function frame(now) {
   const karts = R.client.kartsForRender();
   const me = karts.find((k) => k.isMe);
   if (me) me.steerInput = R.steer;
-  view.render(R.paused ? 0 : raceDt, time, karts, me, R.client.hazardsForRender(), R.client.inactiveBoxes);
-  if (me && !R.paused) raceSound(R, dt, karts, me, inp);
+  view.render(still ? 0 : raceDt, time, karts, me, R.client.hazardsForRender(), R.client.inactiveBoxes);
+  if (me && !still) raceSound(R, dt, karts, me, inp);
   updateHud(R, now);
   if (me) rushWarning(R, karts, me, now);
   drawMinimap(karts);

@@ -456,3 +456,86 @@ test('tags show short names in full and long ones as initials, and no two CPU ra
     assert.equal(new Set(taken.map(tagText)).size, 7, taken.join(', '));
   }
 });
+
+// ---------------------------------------------------------------- changing hosts
+const moveTo = (room, clientId, gone) => {
+  const inbox = {};
+  let next = null;
+  next = Room.restore({
+    send: (id, d) => (inbox[id] ||= []).push(JSON.parse(d)),
+    broadcast: (d) => { for (const id of next?.clients.keys() || []) (inbox[id] ||= []).push(JSON.parse(d)); },
+  }, JSON.parse(JSON.stringify(room.save())), clientId, gone);
+  return { next, inbox, last: (id, t) => [...(inbox[id] || [])].reverse().find((m) => m.t === t) };
+};
+
+test('changing hosts mid-race: the new host has the same race, waits for the others, then runs it on', () => {
+  const { room, join, run } = harness();
+  join('a', 'Ann'); join('b', 'Bea'); join('c', 'Cy');
+  send(room, 'a', { t: 'config', laps: 1, cc: 50 });
+  for (let i = 0; i < 3; i++) send(room, 'a', { t: 'add-bot' });
+  send(room, 'a', { t: 'start' });
+  room.stopLoop();
+  run(12);
+  room.addHazard({ kind: 'oil', x: 1, y: 2, z: 0, vx: 0, vy: 0, owner: 'x', life: 20 });
+  send(room, 'b', { t: 'in', i: [[7, 0.5, 1]] });
+  room.step();
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => room.clients.get(id));
+  const { next, last } = moveTo(room, 'b');
+  assert.equal(next.hostId, b);
+  assert.equal(next.phase, 'race');
+  assert.equal(next.race.raceTick, room.race.raceTick);
+  assert.equal(next.race.hazards.size, room.race.hazards.size);
+  assert.equal(next.race.graceUntil, room.race.graceUntil);
+  for (const [id, k] of room.race.karts) {
+    const n = next.race.karts.get(id);
+    for (const key of Object.keys(k)) if (!['queue', 'input'].includes(key)) assert.deepEqual(n[key], k[key], `${id}.${key}`);
+  }
+  assert.equal(next.race.karts.get(b).lastSeq, 7, 'inputs carry on where they were');
+
+  next.back('b', 1);
+  next.carryOn();
+  assert.equal(next.held, true, 'waits for Cy');
+  assert.deepEqual([...next.waitFor], [c], 'but not for the host who went away');
+  assert.equal(next.back('stranger', 1), false, 'nobody else gets a seat');
+  assert.equal(next.back('c', 1), true);
+  assert.equal(last('c', 'back').id, c);
+  assert.equal(last('c', 'back').held, true);
+  assert.ok(last('c', 'snap'));
+  assert.equal(last('c', 'race-start'), undefined, 'same race: nothing to reload');
+  assert.equal(last('c', 'resume').in, 2);
+  next.resume();
+  next.stopLoop();
+  assert.equal(next.held, false);
+  // the old host comes back later, to its own kart
+  assert.equal(next.back('a', 1), true);
+  assert.equal(last('a', 'back').id, a);
+  send(next, 'a', { t: 'to-lobby' }); send(next, 'a', { t: 'config', laps: 5 });
+  assert.equal(next.laps, 1, 'and is no longer the host');
+  for (let i = 0; i < 140 / TICK && next.phase !== 'results'; i++) next.step();
+  assert.equal(next.phase, 'results');
+  assert.equal(last('a', 'results').standings.length, 6);
+  next.close(); room.close();
+});
+
+test('changing hosts: a host who left is dropped, a Grand Prix keeps its points, seats nobody claims are given up', () => {
+  const { room, join } = harness();
+  join('a', 'Ann'); join('b', 'Bea'); join('c', 'Cy');
+  send(room, 'a', { t: 'add-bot' });
+  send(room, 'a', { t: 'config', laps: 1, cup: ['canyon', 'meadow'] });
+  gpRace(room);
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => room.clients.get(id));
+  const points = [...room.gp.points].filter(([id]) => id !== a);
+  const { next, last } = moveTo(room, 'b', a);
+  assert.equal(next.players.has(a), false);
+  assert.equal(next.held, false, 'nothing to hold between races');
+  assert.deepEqual([...next.gp.points], points);
+  next.back('b', 1); next.carryOn();
+  assert.equal(last('b', 'lobby').hostId, b);
+  assert.ok(last('b', 'results'), 'results are shown again to whoever missed them');
+  next.dropMissing();
+  assert.equal(next.players.has(c), false);
+  send(next, 'b', { t: 'start' });
+  next.stopLoop();
+  assert.equal(last('b', 'race-start').trackId, 'meadow', 'the cup goes on');
+  next.close(); room.close();
+});

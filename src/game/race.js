@@ -182,6 +182,9 @@ export class RaceClient {
     if (!replay && (ev === 'hop' || ev === 'trick')) this.events.push({ e: ev, id: this.myId, local: true });
   }
 
+  /** The race stands still while it changes hosts: forget inputs the old host never answered, so it goes on from where the new one has it. */
+  freeze() { this.pending = []; this.recent = []; this.newInputs = 0; this.acc = 0; }
+
   // -------------------------------------------------------- per frame
   /**
    * On the grid: note when the throttle goes down. Revving and letting go is harmless until the last second;

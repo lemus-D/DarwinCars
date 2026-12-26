@@ -8,11 +8,13 @@ import { sillyName, BOT_NAME_MAX } from './names.js';
 import { buildTrack, glideHeight } from './track.js';
 import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, botLaunch, launch, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
 const LAUNCH_LATE = 1.5; // seconds after Go! that a start boost may still arrive from a slow connection
+const REJOIN_WAIT = 6; // seconds a race that changed hosts waits for the others to reach the new one
+const RESUME_IN = 2; // seconds of warning before it carries on
 const FINISH_GRACE = 30; // seconds left for others after the first finisher
 const MAX_QUEUE = 8; // buffered inputs per player
 const MAX_MSG = 4096; // bytes
@@ -50,6 +52,7 @@ export class Room {
    * @param {object} io
    * @param {(clientId:string, data:string)=>void} io.send
    * @param {(data:string)=>void} io.broadcast
+   * @param {()=>void} [io.changed]  the lobby changed: a good moment for a new save()
    * @param {string} [hostClientId]  fixed host (the phone running the room); default: first to join
    */
   constructor(io, hostClientId = null) {
@@ -70,6 +73,116 @@ export class Room {
     this.lastTime = 0;
     this.acc = 0;
     this.trackCache = {};
+    this.raceNo = 0; // counts races, so a player who comes back can tell whether theirs is still on
+    this.lastResults = null;
+    this.held = false; // a race that just changed hosts waits here until everyone is back
+    this.waitFor = new Set();
+    this.holdTimer = null;
+  }
+
+  // ---------------------------------------------------------------- changing hosts
+  /** Everything another browser needs to carry this room on, as plain JSON data. */
+  save() {
+    const R = this.race, g = this.gp;
+    return {
+      hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps, cc: this.cc, cup: this.cup,
+      nextId: this.nextId, raceNo: this.raceNo, lastResults: this.lastResults,
+      players: [...this.players.values()].map((p) => ({ ...p })),
+      gp: g && { ...g, points: [...g.points], last: [...g.last], gained: [...(g.gained || [])], prevRank: [...(g.prevRank || [])] },
+      race: R && this.phase !== 'lobby' ? {
+        ...R, track: undefined, events: undefined,
+        karts: [...R.karts.values()].map((k) => ({ ...k, queue: undefined, input: undefined })),
+        hazards: [...R.hazards],
+      } : null,
+    };
+  }
+
+  /**
+   * Carry on a saved room with a new host. The other players keep their seats and call back() as they reconnect.
+   * @param {object} s  what save() returned (it may have been through JSON)
+   * @param {string} clientId  the new host's client id
+   * @param {string|null} gone  player who left for good
+   */
+  static restore(io, s, clientId, gone = null) {
+    s = JSON.parse(JSON.stringify(s)); // never share objects with the room it came from
+    const room = new Room(io, clientId);
+    for (const f of ['phase', 'trackId', 'laps', 'cc', 'cup', 'nextId', 'raceNo', 'lastResults']) room[f] = s[f];
+    for (const p of s.players) room.players.set(p.id, p);
+    const me = s.players.find((p) => !p.isBot && p.clientId === clientId);
+    room.hostId = me.id;
+    room.clients.set(clientId, me.id);
+    if (s.gp) room.gp = { ...s.gp, points: new Map(s.gp.points), last: new Map(s.gp.last), gained: new Map(s.gp.gained), prevRank: new Map(s.gp.prevRank) };
+    if (s.race) {
+      const karts = new Map();
+      for (const k of s.race.karts) {
+        k.queue = []; k.input = { steer: 0, gas: false, brake: false, drift: false, item: false };
+        if (k.ai) k.ai.drift ??= Infinity; // JSON has no Infinity
+        karts.set(k.id, k);
+      }
+      room.race = { ...s.race, karts, track: room.track(room.trackId), hazards: new Map(s.race.hazards), graceUntil: s.race.graceUntil ?? Infinity, events: [] };
+    }
+    room.held = !room.idle();
+    for (const p of s.players) if (!p.isBot && p.id !== me.id && p.id !== s.hostId && p.id !== gone) room.waitFor.add(p.id);
+    if (gone && room.players.has(gone)) room.remove(gone);
+    return room;
+  }
+
+  /** After restore(): tell everyone where things stand, then run the race on once they are back (or time is up). */
+  carryOn() {
+    this.sendLobby();
+    if (!this.held) return;
+    this.snapshot();
+    this.holdTimer = setTimeout(() => this.resumeSoon(), REJOIN_WAIT * 1000);
+    if (!this.waitFor.size) this.resumeSoon();
+  }
+
+  resumeSoon() {
+    clearTimeout(this.holdTimer);
+    if (!this.held) return;
+    this.waitFor.clear();
+    this.broadcast({ t: 'resume', in: RESUME_IN });
+    this.holdTimer = setTimeout(() => this.resume(), RESUME_IN * 1000);
+  }
+
+  resume() {
+    clearTimeout(this.holdTimer);
+    if (!this.held) return;
+    this.held = false;
+    this.broadcast({ t: 'resume', in: 0 });
+    this.startLoop();
+    this.checkEnd();
+  }
+
+  /** The player whose seat this client holds (only for a client that isn't connected right now). */
+  seatOf(clientId) { return [...this.players.values()].find((p) => !p.isBot && p.clientId === clientId) || null; }
+
+  /** A player reconnects to their seat. raceNo is the race they were in. False: the seat is gone. */
+  back(clientId, raceNo) {
+    const p = this.seatOf(clientId);
+    if (!p) return false;
+    this.clients.set(clientId, p.id);
+    const racing = !this.idle();
+    this.sendTo(clientId, { t: 'back', id: p.id, held: this.held, racing });
+    if (racing && raceNo !== this.raceNo && this.race.karts.has(p.id)) this.sendTo(clientId, this.raceStart());
+    if (this.phase === 'results' && this.lastResults) this.sendTo(clientId, this.lastResults);
+    this.sendLobby();
+    if (racing) this.snapshot();
+    if (this.waitFor.delete(p.id) && !this.waitFor.size) this.resumeSoon();
+    return true;
+  }
+
+  /** Connection lost, but the seat is kept for back(). */
+  unseat(clientId) {
+    const p = this.players.get(this.clients.get(clientId));
+    this.clients.delete(clientId);
+    const k = p && this.race?.karts.get(p.id);
+    if (k) { k.queue = []; k.input = { steer: 0, gas: false, brake: false, drift: false, item: false }; }
+  }
+
+  /** Give up the seats of players who never came back. */
+  dropMissing() {
+    const here = new Set(this.clients.values());
+    for (const p of [...this.players.values()]) if (!p.isBot && !here.has(p.id)) this.remove(p.id);
   }
 
   // ---------------------------------------------------------------- transport hooks
@@ -140,7 +253,11 @@ export class Room {
   onDisconnect(clientId) {
     const pid = this.clients.get(clientId);
     this.clients.delete(clientId);
-    if (!pid) return;
+    if (pid) this.remove(pid);
+  }
+
+  remove(pid) {
+    this.waitFor.delete(pid);
     this.players.delete(pid);
     if (this.gp) { this.gp.points.delete(pid); this.gp.last.delete(pid); }
     if (this.race) {
@@ -162,9 +279,10 @@ export class Room {
     this.broadcast({ t: 'left', id: pid });
     this.checkEnd();
     this.sendLobby();
+    if (this.held && this.holdTimer && !this.waitFor.size) this.resumeSoon();
   }
 
-  close() { this.stopLoop(); }
+  close() { this.stopLoop(); clearTimeout(this.holdTimer); this.holdTimer = null; }
 
   // ---------------------------------------------------------------- lobby
   idle() { return this.phase === 'lobby' || this.phase === 'results'; }
@@ -217,6 +335,7 @@ export class Room {
       t: 'lobby', hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps, cc: this.cc, gp: this.gpInfo(),
       players: [...this.players.values()].map((p) => this.publicPlayer(p)),
     });
+    this.io.changed?.();
   }
 
   // ---------------------------------------------------------------- race
@@ -258,17 +377,22 @@ export class Room {
       finishes: [], graceUntil: Infinity, events: [],
     };
     this.phase = 'countdown';
-    this.broadcast({
-      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, gp: this.gpInfo(),
-      grid: order.map((id) => this.publicPlayer(this.players.get(id))),
-    });
+    this.raceNo++;
+    this.broadcast(this.raceStart());
     this.sendLobby();
     this.startLoop();
   }
 
+  raceStart() {
+    return {
+      t: 'race-start', no: this.raceNo, trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, gp: this.gpInfo(),
+      grid: this.race.order.map((id) => this.publicPlayer(this.race.karts.get(id))),
+    };
+  }
+
   inputs(me, list) {
     const k = this.race?.karts.get(me.id);
-    if (!k || !Array.isArray(list)) return;
+    if (!k || this.held || !Array.isArray(list)) return;
     for (const e of list.slice(0, MAX_QUEUE)) {
       if (!Array.isArray(e)) continue;
       const seq = Number(e[0]);
@@ -669,7 +793,7 @@ export class Room {
 
   checkEnd() {
     const R = this.race;
-    if (!R || (this.phase !== 'race' && this.phase !== 'countdown')) return;
+    if (!R || this.held || (this.phase !== 'race' && this.phase !== 'countdown')) return;
     const humans = [...R.karts.values()].filter((k) => !k.isBot);
     if (humans.length && humans.every((k) => k.finished)) this.endRace();
   }
@@ -709,7 +833,8 @@ export class Room {
       g.done = g.round >= g.tracks.length - 1;
       gp = { ...this.gpInfo(), table: this.gpTable() };
     }
-    this.broadcast({ t: 'results', standings, gp });
+    this.lastResults = { t: 'results', standings, gp };
+    this.broadcast(this.lastResults);
     this.sendLobby();
   }
 
