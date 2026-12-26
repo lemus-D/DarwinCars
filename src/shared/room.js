@@ -6,12 +6,13 @@
 import { TRACKS, CHARACTERS, KARTS, SKINS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './data.js';
 import { sillyName, BOT_NAME_MAX } from './names.js';
 import { buildTrack, glideHeight } from './track.js';
-import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, trackEffects, collide } from './physics.js';
+import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, botLaunch, launch, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
+const LAUNCH_LATE = 1.5; // seconds after Go! that a start boost may still arrive from a slow connection
 const FINISH_GRACE = 30; // seconds left for others after the first finisher
 const MAX_QUEUE = 8; // buffered inputs per player
 const MAX_MSG = 4096; // bytes
@@ -247,6 +248,7 @@ export class Room {
       k.queue = []; k.lastSeq = 0; k.ack = 0;
       k.input = { steer: 0, gas: false, brake: false, drift: false, item: false };
       k.itemHeld = false;
+      k.launched = false; // a start boost is judged once, with the first input of the race
       karts.set(id, k);
     });
     this.race = {
@@ -276,7 +278,7 @@ export class Room {
       steer = Math.max(-1, Math.min(1, steer));
       const f = Number(e[2]) | 0;
       k.lastSeq = seq;
-      k.queue.push({ seq, steer, gas: !!(f & 1), brake: !!(f & 2), drift: !!(f & 4), item: !!(f & 8) });
+      k.queue.push({ seq, steer, gas: !!(f & 1), brake: !!(f & 2), drift: !!(f & 4), item: !!(f & 8), launch: clamp(Number(e[3]) || 0, 0, COUNTDOWN) });
     }
     // a flooding client can't bank extra ticks
     if (k.queue.length > MAX_QUEUE) k.queue.splice(0, k.queue.length - MAX_QUEUE);
@@ -313,8 +315,14 @@ export class Room {
 
     for (const k of R.karts.values()) {
       // consume one buffered input per tick (or repeat the last one if none arrived)
-      if (k.queue.length) { const inp = k.queue.shift(); k.input = inp; k.ack = inp.seq; }
+      const fresh = k.queue.length > 0;
+      if (fresh) { const inp = k.queue.shift(); k.input = inp; k.ack = inp.seq; }
       if (!racing) continue;
+      if (!k.launched && (fresh || k.isBot)) {
+        k.launched = true;
+        const how = launch(k, k.isBot ? botLaunch(k.ai.level) : t <= LAUNCH_LATE ? k.input.launch : 0);
+        if (how) R.events.push({ e: 'launch', id: k.id, how });
+      }
       let inp = k.input;
       if (k.isBot || k.finished) {
         if (!k.ai) k.ai = { ...botProfile(1), lane: 0, skill: 0.8 }; // a finished human: cruise home

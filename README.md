@@ -68,6 +68,7 @@ Guests send **only button presses**. The host moves every kart, hands out and fi
 decides results, then sends snapshots 20 times a second. So every screen shows the same race and results, and a guest can't
 teleport, speed-hack, fake a lap or finish, or use an item they don't hold. Inputs are range-checked and rate-limited, old
 inputs are ignored, cutting across the grass earns no lap progress, and only the host can change settings or start.
+A start boost is the one thing a guest times itself (against the countdown it sees, so lag doesn't spoil it); the host accepts it once, right after the start.
 Your own kart is predicted locally so steering feels instant, then corrected to the host's answer.
 Other karts are carried forward to that same moment and contacts with yours are predicted too, so karts bump where you see them touch.
 
@@ -102,6 +103,10 @@ Source: GitHub Actions**. The site will be at `https://<owner>.github.io/<repo>/
 | item button | E / Q / X | L / LT | Use item |
 | BRAKE | ↓ / S | B | Brake / reverse |
 | ⏸ | Esc / P | Start | Pause |
+
+**Start boost:** press and hold Accelerate (DRIFT on touch) just before "Go!". The last 0.3 s gives a big boost, the last 0.65 s a
+smaller one, and any earlier stalls the engine for a second. Not holding it at "Go!" is a normal start. From 100cc up, CPU racers
+sometimes get one too. Timings are `launch*` in `src/shared/physics.js`.
 
 The first time the game opens, a short practice drive lets phone players pick their steering (wheel, slide or tilt), then teaches steering, drifting, items and braking. **Skip tutorial** (Esc / Start) ends it;
 it won't come back on its own, but **Tutorial** on the main menu replays it. Phones go full screen on the first tap where the browser allows it
