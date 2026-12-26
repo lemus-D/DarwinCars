@@ -67,12 +67,23 @@ sends small snapshots, so a few friends should stay well inside the free allowan
 Guests send **only button presses**. The host moves every kart, hands out and fires items, detects hits, counts laps and
 decides results, then sends snapshots 20 times a second. So every screen shows the same race and results, and a guest can't
 teleport, speed-hack, fake a lap or finish, or use an item they don't hold. Inputs are range-checked and rate-limited, old
-inputs are ignored, cutting across the grass earns no lap progress, and only the host can change settings or start.
+inputs are ignored, cutting across the grass earns no lap progress (only the built routes below do), and only the host can change settings or start.
 A start boost is the one thing a guest times itself (against the countdown it sees, so lag doesn't spoil it); the host accepts it once, right after the start.
 Your own kart is predicted locally so steering feels instant, then corrected to the host's answer.
 Other karts are carried forward to that same moment and contacts with yours are predicted too, so karts bump where you see them touch.
 
 Limit: the host's browser is trusted (it runs the rules).
+
+## Shortcuts and side routes
+
+Every course has two raised decks off the main road, drawn on the minimap: a **shortcut** (red) and a **side route** (blue).
+
+- **Getting in:** some have a barrier you must hop; others have a gap only a boost carries you over.
+- **On the deck:** no guard rails and no steering assist, and there are holes to hop.
+- **Falling off** puts you back at the fork, stopped, which costs a couple of seconds or more.
+- CPU racers stay on the road.
+
+Routes are set per course in `routes` in `src/shared/data.js`.
 
 ## Build and run
 

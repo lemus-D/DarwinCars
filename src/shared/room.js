@@ -8,7 +8,7 @@ import { sillyName, BOT_NAME_MAX } from './names.js';
 import { buildTrack, glideHeight } from './track.js';
 import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, botLaunch, launch, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 export const MAX_PLAYERS = 8;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
@@ -337,6 +337,7 @@ export class Room {
       const ev = stepKart(k, inp, TICK, track);
       if (ev === 'glide' || ev === 'splash') R.events.push({ e: ev, id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
       else if (ev === 'trick-land' || ev === 'spring-land') R.events.push({ e: 'boost', id: k.id });
+      else if (ev === 'route' || ev === 'fall' || ev === 'bonk') R.events.push({ e: ev, id: k.id, x: Math.round(k.x), y: Math.round(k.y) });
       const fx = trackEffects(k, track);
       if (fx === 'pad') R.events.push({ e: 'boost', id: k.id });
       else if (fx === 'ring') R.events.push({ e: 'ring', id: k.id });
@@ -423,7 +424,7 @@ export class Room {
       use = inp.item && !k.itemHeld;
       k.itemHeld = inp.item;
     }
-    if (!use || !k.item || k.rolling > 0 || k.itemCooldown > 0 || k.spin > 0) return;
+    if (!use || !k.item || k.rolling > 0 || k.itemCooldown > 0 || k.spin > 0 || k.fall > 0) return;
     k.itemCooldown = 0.25;
     const it = k.item;
     const ahead = ['bee', 'magnet'].includes(it) ? this.ahead(k) : null;
@@ -434,11 +435,11 @@ export class Room {
       if (k.tripleLeft <= 0) { k.item = null; k.tripleLeft = 0; }
       R.events.push({ e: 'boost', id: k.id });
     } else if (it === 'oil') {
-      this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, z: 0, vx: 0, vy: 0, owner: k.id, life: OIL_LIFE });
+      this.addHazard({ kind: 'oil', x: k.x - Math.cos(k.angle) * 42, y: k.y - Math.sin(k.angle) * 42, z: k.route ? R.track.deckAt(k.x - Math.cos(k.angle) * 42, k.y - Math.sin(k.angle) * 42) : 0, vx: 0, vy: 0, owner: k.id, life: OIL_LIFE });
       k.item = null;
     } else if (it === 'zap') {
       const sp = 760 * R.speed + Math.max(0, k.speed);
-      this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, z: 14, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2, idx: k.idx });
+      this.addHazard({ kind: 'zap', x: k.x + Math.cos(k.angle) * 34, y: k.y + Math.sin(k.angle) * 34, z: 14, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 2.2, idx: k.idx, deck: k.route > 0 });
       k.item = null;
       R.events.push({ e: 'zap', id: k.id });
     } else if (it === 'bubble') {
@@ -454,7 +455,7 @@ export class Room {
     } else if (it === 'bomb') {
       // lobbed ahead in an arc; it bursts on landing (after a short fuse) or on a direct hit
       const sp = 520 * R.speed + Math.max(0, k.speed);
-      this.addHazard({ kind: 'bomb', x: k.x + Math.cos(k.angle) * 30, y: k.y + Math.sin(k.angle) * 30, z: (k.z || 0) + 20, vz: 330, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 4, idx: k.idx });
+      this.addHazard({ kind: 'bomb', x: k.x + Math.cos(k.angle) * 30, y: k.y + Math.sin(k.angle) * 30, z: (k.z || 0) + 20, vz: 330, vx: Math.cos(k.angle) * sp, vy: Math.sin(k.angle) * sp, owner: k.id, life: 4, idx: k.idx, deck: k.route > 0 });
       k.item = null;
       R.events.push({ e: 'bomb', id: k.id });
     } else if (it === 'rush') {
@@ -479,10 +480,11 @@ export class Room {
   // magnet: pull toward the racer just ahead while it lasts (the speed comes from the boost)
   magnet(k) {
     k.magnet = Math.max(0, k.magnet - TICK);
-    if (k.spin > 0 || k.mode === 'air') return;
+    if (k.spin > 0 || k.mode === 'air' || k.fall > 0) return;
     k.boost = Math.max(k.boost, 0.1);
+    if (k.route) return; // on a deck you steer for yourself
     const o = this.ahead(k);
-    if (!o || o.mode === 'air' || Math.hypot(o.x - k.x, o.y - k.y) > 1400) return;
+    if (!o || o.route || o.mode === 'air' || Math.hypot(o.x - k.x, o.y - k.y) > 1400) return;
     // aim at a point down the road on the target's side of it (never straight across the grass)
     const T = this.race.track, j = (k.idx + 10) % T.N, aj = T.tangents[j], p = T.pts[j];
     const tl = clamp((-(o.x - T.pts[o.idx][0]) * Math.sin(T.tangents[o.idx]) + (o.y - T.pts[o.idx][1]) * Math.cos(T.tangents[o.idx])) / T.half, -0.6, 0.6);
@@ -542,10 +544,10 @@ export class Room {
       }
       const hz = h.kind === 'oil' ? 0 : h.kind === 'bomb' ? h.z : h.z - 14; // height of the hazard's middle
       for (const k of R.karts.values()) {
-        if (k.spin > 0) continue;
+        if (k.spin > 0 || k.fall > 0) continue;
         // your own zaps, bees and oil never get you (bombs do, once they've left your hands)
         if (h.owner === k.id && (h.kind === 'zap' || h.kind === 'bee' || h.kind === 'oil' || h.age < 0.6)) continue;
-        if (h.kind === 'oil' ? (k.z || 0) > 6 : Math.abs((k.z || 0) - hz) > 42) continue; // hopped or flew over it
+        if (h.kind === 'oil' ? (k.z || 0) - (k.deck || 0) > 6 || Math.abs((k.deck || 0) - h.z) > 16 : Math.abs((k.z || 0) - hz) > 42) continue; // hopped or flew over it
         if (Math.hypot(k.x - h.x, k.y - h.y) < (h.kind === 'oil' ? 32 : 30)) {
           if (h.kind === 'bomb') { this.explode(h, id); break; }
           if (k.rush > 0) { R.hazards.delete(id); R.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind: h.kind }); break; }
@@ -560,7 +562,7 @@ export class Room {
 
   /** Spin a kart out (in the air too: a glider keeps flying, just slower). */
   knock(k, x, y, kind) {
-    if (k.spin > 0) return;
+    if (k.spin > 0 || k.fall > 0) return;
     if (k.shield > 0 && kind === 'rush') { k.shield = 0; this.race.events.push({ e: 'block', id: k.id, x: Math.round(k.x), y: Math.round(k.y), kind }); return; }
     k.spin = SPIN_TIME; k.speed *= 0.5; k.boost = 0; k.drifting = false; k.driftCharge = 0; k.trickDone = 0;
     this.race.events.push({ e: 'hit', id: k.id, x: Math.round(x), y: Math.round(y), kind, air: k.mode === 'air' ? 1 : 0 });
@@ -579,7 +581,8 @@ export class Room {
 
   /** Height of the course under a hazard (the glide path over gaps, else 0). */
   groundAt(h) {
-    const t = this.race.track;
+    const t = this.race.track, deck = h.deck ? t.deckAt(h.x, h.y) : 0;
+    if (deck) return deck;
     const n = t.nearest(h.x, h.y, h.idx ?? -1);
     h.idx = n.idx;
     const z = t.zoneAt(n.idx);

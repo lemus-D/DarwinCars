@@ -189,7 +189,7 @@ export function boostPads(track) {
     const hx = 38, hy = (track.def.width * (p.w ?? 0.42)) / 2 + 3, base = pos.length / 3, cs = Math.cos(p.angle), sn = Math.sin(p.angle);
     for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const x = i * (hx + glow), y = j * (hy + glow);
-      pos.push(p.x + cs * x - sn * y, 1, p.y + sn * x + cs * y); loc.push(x, y); half.push(hx, hy);
+      pos.push(p.x + cs * x - sn * y, 1 + (p.z || 0), p.y + sn * x + cs * y); loc.push(x, y); half.push(hx, hy);
     }
     idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }

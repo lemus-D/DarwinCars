@@ -10,9 +10,9 @@ const start = (track, cc) => makeKart({ id: 'me', character: 'ziggy', kart: 'bug
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // a casual player: reacts a third of a second late, imprecisely, in coarse steps
-function casual(track, cc, strength) {
+function casual(track, cc, strength, seed = 1) {
   const k = start(track, cc), seen = [];
-  let seed = 1, held = 0, off = 0, n = 0;
+  let held = 0, off = 0, n = 0;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (; n < 60 / TICK; n++) {
     const i = (k.idx + 8 + Math.floor(Math.abs(k.speed) / 40)) % track.N;
@@ -31,7 +31,8 @@ test('assist only exists in the slower classes, and is strongest at 50cc', () =>
 });
 
 for (const cc of [50, 100]) test(`${cc}cc: a casual player spends clearly less time on the grass`, () => {
-  const sum = (s) => tracks.reduce((t, track) => t + casual(track, cc, s), 0);
+  // several drivers: one alone is mostly luck
+  const sum = (s) => [1, 7, 14, 21, 28].reduce((t, seed) => tracks.reduce((u, track) => u + casual(track, cc, s, seed), t), 0);
   const without = sum(0), withIt = sum(classById(cc).assist);
   assert.ok(withIt < without * 0.8, `${withIt} vs ${without}`);
 });

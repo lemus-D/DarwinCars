@@ -70,6 +70,12 @@ export const ITEMS = {
 // zones: fractions of the lap where the kart transforms.
 //   water: [[from, to], ...]  the road becomes a river; karts turn into boats
 //   glide: [[from, to], ...]  a ramp at `from` launches karts over a gap; they glide and land at `to`
+// routes: raised decks off the main road (see track.js buildRoute). Falling off one puts you back at its fork.
+//   kind: 'short' cuts a corner off; 'alt' is about as long as the road but has boost pads.
+//   gate: how you get in. 'hop' = a barrier to hop over; 'boost' = a wide gap only a boosting kart clears.
+//   from / to: lap fractions of the fork and the merge; side: 1 = right of the road, -1 = left;
+//   turn: angle to the road at the fork and the merge (radians); pull: how far the curve in between runs on from each end;
+//   half: half the deck's width; gaps: holes to hop, and pads: boost pads, both as fractions of the deck's length.
 // Scenery (what's around the track) lives in render/world.js, keyed by course id.
 // Layouts are drawn on a smaller grid and scaled up to race size.
 const TRACK_SCALE = 1.3;
@@ -82,6 +88,10 @@ export const TRACKS = [
     boostPads: [0.1, 0.38, 0.58, 0.86, [0.74, 'in'], [0.897, 'in']],
     itemRows: [0.17, 0.33, 0.5, 0.7, 0.93],
     zones: { water: [[0.53, 0.63]], glide: [[0.205, 0.285]] },
+    routes: [
+      { kind: 'short', gate: 'boost', from: 0.3487, to: 0.4570, side: 1, turn: [0.68, 0.75], pull: [363, 317], half: 56, gaps: [0.45, 0.7], pads: [0.57, 0.84] },
+      { kind: 'alt', gate: 'hop', from: 0.7012, to: 0.7780, side: 1, turn: [0.73, 0.80], pull: [334, 186], half: 62, gaps: [0.5], pads: [0.25, 0.64, 0.86] },
+    ],
     theme: { bg: '#a9e49c', road: '#a39db8', roadLine: '#fff8fc', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
   {
@@ -91,6 +101,10 @@ export const TRACKS = [
     boostPads: [0.06, 0.3, 0.52, 0.8, [0.125, 'in'], [0.552, 'in'], [0.861, 'in']],
     itemRows: [0.15, 0.28, 0.45, 0.64, 0.88],
     zones: { water: [], glide: [[0.355, 0.43], [0.69, 0.76]] },
+    routes: [
+      { kind: 'short', gate: 'boost', from: 0.1420, to: 0.2718, side: 1, turn: [0.87, 0.78], pull: [264, 241], half: 56, gaps: [0.42, 0.72], pads: [] },
+      { kind: 'alt', gate: 'hop', from: 0.7772, to: 0.9474, side: 1, turn: [0.74, 0.79], pull: [871, 559], half: 60, gaps: [0.55], pads: [0.2, 0.42, 0.74] },
+    ],
     theme: { bg: '#f5d2a2', road: '#c4a08a', roadLine: '#fff8ec', curbA: '#ffa27c', curbB: '#fff8fc' },
   },
   {
@@ -100,6 +114,10 @@ export const TRACKS = [
     boostPads: [0.14, 0.45, 0.66, [0.269, 'in'], [0.753, 'in']],
     itemRows: [0.22, 0.38, 0.55, 0.72, 0.9],
     zones: { water: [], glide: [[0.035, 0.12], [0.6, 0.67]] },
+    routes: [
+      { kind: 'short', gate: 'boost', from: 0.7295, to: 0.8189, side: 1, turn: [0.78, 0.74], pull: [151, 152], half: 76, gaps: [0.45, 0.78], pads: [] },
+      { kind: 'alt', gate: 'hop', from: 0.2705, to: 0.4040, side: -1, turn: [0.52, 0.78], pull: [649, 477], half: 72, gaps: [0.5], pads: [0.3, 0.68] },
+    ],
     theme: { bg: '#f4f9ff', road: '#bccbe8', roadLine: '#ffffff', curbA: '#8fd3ff', curbB: '#ffffff' },
   },
   {
@@ -109,25 +127,37 @@ export const TRACKS = [
     boostPads: [0.05, 0.4, 0.72, [0.516, 'in'], [0.834, 'in']],
     itemRows: [0.18, 0.36, 0.52, 0.68, 0.86],
     zones: { water: [], glide: [[0.07, 0.135]] },
+    routes: [
+      { kind: 'short', gate: 'boost', from: 0.3385, to: 0.4347, side: -1, turn: [0.79, 0.76], pull: [150, 150], half: 56, gaps: [0.45, 0.7], pads: [] },
+      { kind: 'alt', gate: 'hop', from: 0.7007, to: 0.8328, side: -1, turn: [0.75, 0.56], pull: [150, 388], half: 60, gaps: [0.55], pads: [0.18, 0.38, 0.66, 0.85] },
+    ],
     theme: { bg: '#352e66', road: '#4a4380', roadLine: '#ffa8dc', curbA: '#8fe9ff', curbB: '#ff9fd6' },
     dark: true,
   },
   {
     id: 'lagoon', name: 'Coral Lagoon', blurb: 'Beaches, boardwalks and a long splash through the lagoon.',
-    width: 290, grip: 9,
+    width: 290, island: true, grip: 9,
     points: S([[0, 0], [1150, 0], [2180, 170], [2760, 690], [2640, 1380], [1950, 1670], [2180, 2300], [1900, 2900], [1100, 3000], [800, 2470], [1040, 1840], [460, 1440], [-340, 1720], [-900, 1500], [-1000, 900], [-580, 400]]),
     boostPads: [0.1, 0.35, 0.7, [0.305, 'in'], [0.371, 'in']],
     itemRows: [0.2, 0.33, 0.43, 0.66, 0.78, 0.92],
     zones: { water: [[0.09, 0.24], [0.46, 0.6]], glide: [[0.8, 0.865]] },
+    routes: [
+      { kind: 'short', gate: 'boost', from: 0.4300, to: 0.6088, side: 1, turn: [0.70, 0.54], pull: [848, 511], half: 50, gaps: [0.32, 0.54, 0.76], pads: [] },
+      { kind: 'alt', gate: 'hop', from: 0.6722, to: 0.7718, side: -1, turn: [0.78, 0.66], pull: [201, 507], half: 62, gaps: [0.5], pads: [0.3, 0.7] },
+    ],
     theme: { bg: '#fbe7bd', road: '#b9aaae', roadLine: '#fff8fc', curbA: '#7fe0c0', curbB: '#ffffff' },
   },
   {
     id: 'sky', name: 'Cloudtop Gardens', blurb: 'Floating islands linked by bridges and long glides.',
-    width: 280, grip: 10,
+    width: 280, island: true, grip: 10,
     points: S([[0, 0], [800, 0], [1720, 0], [2640, 0], [3450, 170], [3910, 750], [3620, 1320], [2990, 1440], [2640, 1950], [3100, 2470], [2530, 2880], [1720, 2700], [920, 2700], [110, 2700], [-580, 2420], [-690, 1720], [-230, 1260], [-800, 800], [-580, 230]]),
     boostPads: [0.08, 0.36, 0.7, [0.437, 'in'], [0.86, 'in']],
     itemRows: [0.2, 0.4, 0.5, 0.58, 0.8, 0.92],
     zones: { water: [], glide: [[0.09, 0.18], [0.57, 0.68]] },
+    routes: [
+      { kind: 'short', gate: 'hop', from: 0.7991, to: 0.9124, side: -1, turn: [0.62, 0.77], pull: [206, 291], half: 56, gaps: [0.35, 0.65], pads: [0.5, 0.82] },
+      { kind: 'alt', gate: 'boost', from: 0.3399, to: 0.4955, side: -1, turn: [0.75, 0.79], pull: [681, 923], half: 62, gaps: [0.55], pads: [0.4, 0.72] },
+    ],
     theme: { bg: '#e6f2ff', road: '#cfc2ec', roadLine: '#ffffff', curbA: '#ff8fc7', curbB: '#ffffff' },
   },
 ];

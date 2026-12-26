@@ -2,6 +2,7 @@
 // instanced "swarms" for animated repeats and track helpers.
 import * as THREE from 'three';
 import { paint } from './shade.js';
+import { onRoute } from './routes.js';
 import { leafTexture, leafCell, LEAF } from './foliage.js';
 
 export { paint, LEAF };
@@ -174,6 +175,10 @@ const hues = new Map();
 function hue(C, hex) { let q = hues.get(hex); if (!q) hues.set(hex, (q = new THREE.Color(hex))); return C.copy(q); }
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+let keepOut = null;
+/** While set, scenery is left out where it would be in the way (used to keep the shortcut decks clear): fn(x, z) for a prop's foot, fn(x, z, y) for any point of it. */
+export const setKeepOut = (fn) => { keepOut = fn; };
+
 /**
  * Accumulates transformed primitives; build() returns chunked meshes (one draw call per chunk and material).
  * Every colour argument is a hex, or a pair [bottom, top] for a vertical gradient over that shape.
@@ -190,12 +195,33 @@ export class Builder {
 
   /** Run fn inside a local frame (position, yaw, uniform scale). Outermost frames sit on the terrain automatically. */
   at(x, y, z, ry, s, fn) {
+    const check = this.depth === 0 && (this.heightAt || this.also) && keepOut;
+    if (check && keepOut(x, z)) return;
+    const mark = check && new Map(this._allBuckets().map((b) => [b, b.pos.length]));
     const save = this.M.clone(), base = this.baseY;
     if (this.depth++ === 0) { y += this.heightAt ? this.heightAt(x, z) : 0; this.baseY = y; }
     _l.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, ry || 0, 0)), _s.set(s || 1, s || 1, s || 1));
     this.M.multiply(_l);
     fn(this);
     this.M.copy(save); this.depth--; this.baseY = base;
+    if (check) this._undoIfInTheWay(mark);
+  }
+
+  /** Also those of the builders in this.also: helpers a course uses to draw parts of the same prop. */
+  _allBuckets() { return [...new Set([this, ...(this.also || [])].flatMap((q) => [...q.buckets.values()]))]; }
+  /** Takes a whole prop back out if any point of it added since `mark` is in the way. */
+  _undoIfInTheWay(mark) {
+    const added = this._allBuckets().filter((b) => b.pos.length > (mark.get(b) || 0));
+    if (!added.some((b) => { for (let i = mark.get(b) || 0; i < b.pos.length; i += 3) if (keepOut(b.pos[i], b.pos[i + 2], b.pos[i + 1])) return true; return false; })) return;
+    for (const b of added) {
+      const from = mark.get(b) || 0, v = from / 3;
+      let e = b.idx.length; while (e > 0 && b.idx[e - 1] >= v) e--; // indices of later shapes always come last
+      b.idx.length = e; b.parts = b.parts.filter((q) => q.from < e);
+      b.pos.length = from; b.nor.length = from;
+      if (b.col.length) b.col.length = from;
+      if (b.uv.length) b.uv.length = v * 2;
+      if (b.cor.length) { b.cor.length = v * 2; b.sw.length = v; }
+    }
   }
 
   bucket(type, x, z) {
@@ -386,6 +412,7 @@ const _qq = new THREE.Quaternion(), _ee = new THREE.Euler(0, 0, 0, 'YXZ'), _pp =
  */
 export function swarm(geom, items, motion, { material = swarmMat(), rooted = false } = {}) {
   if (!geom.boundingSphere) geom.computeBoundingSphere();
+  if (keepOut) items = items.filter((it) => it.y > 125 || !keepOut(it.x, it.z));
   const reach = geom.boundingSphere.radius + geom.boundingSphere.center.length();
   const pose = (it, t) => {
     _o.x = it.x; _o.y = it.y; _o.z = it.z; _o.rx = it.rx || 0; _o.ry = it.ry || 0; _o.rz = it.rz || 0; _o.s = it.s || 1; _o.sx = _o.sy = _o.sz = 1;
@@ -469,6 +496,7 @@ export function makeCtx(track, seed = 1) {
       if (i < 0 || d < half + margin + r) return false;
       if (ctx.maxLat && zones.some((zn) => zn.kind === 'glide' && i >= zn.from - 14 && i <= zn.to + 14) && !ctx.overGap) return false; // islands stop at the gaps: nothing to stand on
       for (const zn of zones) if (i >= zn.from - 12 && i <= zn.to + 12 && d < half + 200 + r) return false;
+      if (track.routes?.length && onRoute(track, x, z, margin + r)) return false;
       for (const q of ctx.reserved) if ((q[0] - x) ** 2 + (q[1] - z) ** 2 < (q[2] + r) ** 2) return false;
       return true;
     },

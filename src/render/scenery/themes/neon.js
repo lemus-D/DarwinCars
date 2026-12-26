@@ -1,6 +1,7 @@
 // Neon City: a small, friendly city at night. Indigo and plum walls, teal water, warm windows, pink signs.
 // Lap (sample numbers): 1170-86 Main Street, 86-180 canal basin, 200-335 harbour, 340-465 Noodle Lane,
 // 470-600 arcade corner, 600-770 night park, 770-935 canal houses, 940-1165 the night fair.
+import { onRoute } from '../routes.js';
 import * as THREE from 'three';
 import { LEAF, SIGN_FONT, tex, paint, proto, swarm, mulberry, glowMat } from '../kit.js';
 import { ribbonGeo } from '../base.js';
@@ -993,6 +994,7 @@ function tools(ctx, B, scene, anim) {
     col = new THREE.Color(),
     v = new THREE.Vector3();
   G.M = B.M;
+  B.also = [G];
   G.lo = true; // the glow builder follows the main builder's local frame
   /** What fn draws is small: it is left out when it is far away. */
   const near = new B.constructor({ chunk: NEAR });
@@ -1045,6 +1047,7 @@ function tools(ctx, B, scene, anim) {
             lz = (j / nz - 0.5) * d,
             px = x + b.c * lx + b.s * lz,
             pz = z - b.s * lx + b.c * lz;
+          if (ctx.track.routes.length && onRoute(ctx.track, px, pz, 38)) return false; // a shortcut runs here
           if (ctx.dist(px, pz) > 520) continue;
           const near = ctx.near(px, pz);
           if (near.d < ctx.half + (ctx.inZone(near.i, 'glide', 3) ? 140 : gap)) return false;

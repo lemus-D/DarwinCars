@@ -2,7 +2,7 @@
 // instant, and corrects it to the host's authoritative snapshots. Other karts are
 // carried forward from the newest snapshot to that same moment, so when two karts touch
 // on screen they really do touch, and bumps are felt right away instead of a round trip later.
-import { TICK, makeKart, stepKart, launch, assistSteer, unpackKart, trackEffects, collide, jumpHeight, PACK_LEN } from '../shared/physics.js';
+import { TICK, makeKart, stepKart, launch, assistSteer, unpackKart, trackEffects, collide, jumpHeight, rideDeck, PACK_LEN } from '../shared/physics.js';
 import { glideHeight } from '../shared/track.js';
 
 const MAX_AHEAD = 30; // ticks a remote kart is carried on without news from the host
@@ -143,6 +143,10 @@ export class RaceClient {
     k.vx = vx * c - k.vy * s; k.vy = vx * s + k.vy * c;
     k.x += k.vx * TICK; k.y += k.vy * TICK;
     for (const f of ['hop', 'spring', 'trick', 'spin']) if (k[f] > 0) k[f] = Math.max(0, k[f] - TICK);
+    if (k.fall > 0) return; // the host says where it ends up
+    // on a deck it follows the deck's height
+    if (k.route) { rideDeck(k, this.track); return; }
+    k.deck = 0;
     // over a ramp or a gap a kart flies the course's own arc, so it takes off and lands on the same tick as on the host
     const T = this.track;
     if (this.glides) {
@@ -250,7 +254,7 @@ export class RaceClient {
     // physics runs in fixed ticks; draw the part of the last tick that has really elapsed
     const back = 1 - Math.min(1, this.acc / TICK);
     const at = (k, e, s) => ({ x: k.x + e.x - s.x * back, y: k.y + e.y - s.y * back, z: k.z + e.z - s.z * back, angle: k.angle + e.a - s.a * back });
-    const look = (k) => ({ speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, mode: k.mode, trick: k.trick, rush: k.rush, spring: k.spring, stall: k.stall });
+    const look = (k) => ({ speed: k.speed, spin: k.spin, boost: k.boost, drifting: k.drifting, driftDir: k.driftDir, driftCharge: k.driftCharge, mode: k.mode, trick: k.trick, rush: k.rush, spring: k.spring, stall: k.stall, deck: k.route ? this.track.routes[k.route - 1].height(k.ri * this.track.routes[k.route - 1].step) : 0, route: k.route });
     const info = (r) => ({ shield: r.shield, rank: r.rank, draft: r.draft });
     if (this.ready && !this.hud.finished) {
       out.push({ ...this.players.get(this.myId), isMe: true, ...at(this.me, this.err, this.step), ...look(this.me), offroad: this.me.offroad, steerInput: this.steerInput, ...info(this.row) });

@@ -50,4 +50,6 @@ The look: a hand-made toy world. Rounded, soft, warm sunlight, coloured shade, a
 
 `npm run dev`, then `/dev/c-world.html?id=<course>&zones=real` (`&fly=1` flies along). In its console: `shot({mode:'chase', idx})`,
 `cam(pos, target, fov)`, `spot(idx, lateral)`, `stats()` for the budget and `blockers()` for solid things in the road (must be empty).
+`deckBlockers()` does the same for the shortcut and side-route decks. Props that would poke through a deck are left out when the scenery is built
+(`setKeepOut` in `kit.js`), but water or other meshes added outside a `Builder` are not, so keep landmarks clear of them. `&routes=0` hides the decks.
 `/dev/b-view.html?track=<course>` shows the real race view with karts.

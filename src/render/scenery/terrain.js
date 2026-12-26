@@ -21,10 +21,14 @@ export function shapeLand(ctx, terrain) {
   const nx = Math.ceil((b.maxX - b.minX + 2 * MARGIN) / CELL) + 1, nz = Math.ceil((b.maxY - b.minY + 2 * MARGIN) / CELL) + 1;
   const D = new Float32Array(nx * nz), P = [];
   for (let i = 0; i < ctx.N; i += 3) { const f = ctx.frame(i, 0); P.push(f.x, f.z); }
+  // the ground stays flat round a deck too, though not as far out as beside the road
+  const Q = []; for (const r of ctx.track.routes || []) for (let k = 0; k <= r.n; k += 6) Q.push(r.pts[k][0], r.pts[k][1]);
   for (let j = 0, o = 0; j < nz; j++) for (let i = 0; i < nx; i++, o++) {
     const x = x0 + i * CELL, z = z0 + j * CELL; let m = Infinity;
     for (let k = 0; k < P.length; k += 2) { const dx = P[k] - x, dz = P[k + 1] - z, q = dx * dx + dz * dz; if (q < m) m = q; }
-    D[o] = Math.sqrt(m);
+    let e = Infinity;
+    for (let k = 0; k < Q.length; k += 2) { const dx = Q[k] - x, dz = Q[k + 1] - z, q = dx * dx + dz * dz; if (q < e) e = q; }
+    D[o] = Math.min(Math.sqrt(m), Math.sqrt(e) + 130);
   }
   ctx.dist = (x, z) => {
     const u = Math.min(nx - 1.001, Math.max(0, (x - x0) / CELL)), v = Math.min(nz - 1.001, Math.max(0, (z - z0) / CELL)), i = u | 0, j = v | 0, a = u - i, c = v - j, o = j * nx + i;

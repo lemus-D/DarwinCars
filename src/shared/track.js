@@ -32,6 +32,61 @@ export function mulberry32(seed) {
   };
 }
 
+/** Routes (raised decks): deck height, length of the ramps, the paved lead-in / run-out at either end, a hop gap and the entrance gap. */
+export const DECK = { h: 34, ramp: 100, apron: 240, gap: 44, leap: 110 };
+const STEP = 10; // units between samples of a route
+
+/** One route off the main road (def.routes): its centreline, holes and pads, in distance s along the deck. */
+export function buildRoute(r, i, track) {
+  const { pts, tangents, N, half } = track;
+  // a mouth sits just off the kerb and points away from the road (dir 1) or back into it (dir -1), at an angle to it
+  const mouth = (f, dir, turn) => {
+    const j = Math.round(f * N) % N, a = tangents[j], lat = r.side * (half + 100);
+    return { j, x: pts[j][0] - Math.sin(a) * lat, y: pts[j][1] + Math.cos(a) * lat, a: a + r.side * dir * turn };
+  };
+  const A = mouth(r.from, 1, r.turn[0]), B = mouth(r.to, -1, r.turn[1]);
+  const off = (m, d) => [m.x + Math.cos(m.a) * d, m.y + Math.sin(m.a) * d];
+  // straight for a while at the start (so the entrance can be lined up) and a little at the end, one smooth curve in between
+  const p0 = off(A, 230), p3 = off(B, -80), p1 = off(A, 230 + r.pull[0]), p2 = off(B, -80 - r.pull[1]);
+  const dense = [];
+  for (let q = 0; q < 24; q++) dense.push(off(A, (230 * q) / 24));
+  for (let q = 0; q < 240; q++) {
+    const t = q / 240, u = 1 - t, w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    dense.push([0, 1].map((c) => w[0] * p0[c] + w[1] * p1[c] + w[2] * p2[c] + w[3] * p3[c]));
+  }
+  for (let q = 0; q < 8; q++) dense.push(off(B, -80 + 10 * q));
+  dense.push([B.x, B.y]);
+  const at = [0];
+  for (let k = 1; k < dense.length; k++) at.push(at[k - 1] + Math.hypot(dense[k][0] - dense[k - 1][0], dense[k][1] - dense[k - 1][1]));
+  const len = at[at.length - 1], n = Math.round(len / STEP), step = len / n, line = [];
+  for (let k = 0, j = 1; k <= n; k++) {
+    while (j < at.length - 1 && at[j] < k * step) j++;
+    const t = Math.min(1, (k * step - at[j - 1]) / (at[j] - at[j - 1] || 1));
+    line.push([dense[j - 1][0] + (dense[j][0] - dense[j - 1][0]) * t, dense[j - 1][1] + (dense[j][1] - dense[j - 1][1]) * t]);
+  }
+  const angles = line.map((_, k) => { const a = line[Math.max(0, k - 1)], b = line[Math.min(n, k + 1)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); });
+  const holes = r.gaps.map((f) => ({ from: f * len - DECK.gap / 2, to: f * len + DECK.gap / 2, leap: false }));
+  if (r.gate === 'boost') holes.unshift({ from: DECK.ramp, to: DECK.ramp + DECK.leap, leap: true });
+  const route = {
+    i, id: i + 1, kind: r.kind, gate: r.gate, half: r.half, pts: line, angles, len, step, n, holes, from: A.j, to: B.j,
+    /** deck height at distance s: a ramp up at the start, down at the end */
+    height: (s) => DECK.h * Math.max(0, Math.min(1, s / DECK.ramp, (len - s) / DECK.ramp)),
+    hole: (s) => holes.find((h) => s > h.from && s < h.to) || null,
+    /** where (x, y) is on the deck: nearest sample j (searched around a hint), distance along s, sideways lat (units, + = right) */
+    where(x, y, hint = -1) {
+      let j = 0, bd = Infinity;
+      for (let k = hint < 0 ? 0 : Math.max(0, hint - 8), e = hint < 0 ? n : Math.min(n, hint + 8); k <= e; k++) {
+        const d = (line[k][0] - x) ** 2 + (line[k][1] - y) ** 2;
+        if (d < bd) { bd = d; j = k; }
+      }
+      const a = angles[j], dx = x - line[j][0], dy = y - line[j][1];
+      return { j, s: j * step + dx * Math.cos(a) + dy * Math.sin(a), lat: -dx * Math.sin(a) + dy * Math.cos(a), a };
+    },
+  };
+  route.pads = r.pads.map((f) => { const j = Math.round(f * n); return { x: line[j][0], y: line[j][1], angle: angles[j], w: 0.2, z: DECK.h, route: route.id }; });
+  return route;
+}
+
 export function buildTrack(def) {
   const P = def.points;
   const n = P.length;
@@ -184,6 +239,20 @@ export function buildTrack(def) {
   (def.itemRows || []).forEach((f) => {
     for (const lat of [-0.55, 0, 0.55]) track.itemBoxes.push({ ...place(f, lat), i: track.itemBoxes.length });
   });
+
+  track.routes = (def.routes || []).map((r, i) => buildRoute(r, i, track));
+  for (const r of track.routes) track.boostPads.push(...r.pads);
+  /** The paved strip leading onto (or off) a deck at this point, if any. */
+  track.apronAt = (x, y) => track.routes.some((r) => {
+    if (Math.hypot(x - r.pts[0][0], y - r.pts[0][1]) < 320) { const w = r.where(x, y, 0); if (w.s <= 0 && w.s > -DECK.apron && Math.abs(w.lat) < r.half) return true; }
+    if (Math.hypot(x - r.pts[r.n][0], y - r.pts[r.n][1]) < 320) { const w = r.where(x, y, r.n); if (w.s >= r.len && w.s < r.len + DECK.apron && Math.abs(w.lat) < r.half) return true; }
+    return false;
+  });
+  /** Deck height under a point (0 = no deck there). */
+  track.deckAt = (x, y) => {
+    for (const r of track.routes) { const w = r.where(x, y); if (w.s > 0 && w.s < r.len && Math.abs(w.lat) < r.half + 6) return r.height(w.s); }
+    return 0;
+  };
 
   // scenery: seeded so every phone sees the same world
   const rnd = mulberry32(def.id.split('').reduce((s, c) => s * 31 + c.charCodeAt(0), 7));

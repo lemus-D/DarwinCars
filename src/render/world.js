@@ -3,12 +3,13 @@
 // animated props are instanced. Decor lives in scenery/*.js; this file assembles the course.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Builder, makeCtx, softGrad } from './scenery/kit.js';
+import { Builder, makeCtx, softGrad, setKeepOut } from './scenery/kit.js';
 import { ENV, setEnv, paint, shoreMaterial } from './scenery/shade.js';
 import { makeAtmosphere, SUN_DIR } from './scenery/atmosphere.js';
 import { shapeLand, makeTerrain, noiseAt } from './scenery/terrain.js';
 import { groundDef, flatPlane, ribbonGeo, roadTexture, curbTexture, vergeTexture, boostPads, itemBoxes, particles } from './scenery/base.js';
 import { dressCourse } from './scenery/dressing.js';
+import { buildRoutes, routeKeepOut } from './scenery/routes.js';
 import { waterZone, glideZone, pit, holePoly } from './scenery/zones.js';
 import * as meadow from './scenery/themes/meadow.js';
 import * as canyon from './scenery/themes/canyon.js';
@@ -101,7 +102,8 @@ export function buildWorld(track, renderer) {
     scene.add(rail(-1, '#ff9fd6'), rail(1, '#8ff3ff'));
   }
 
-  // ---- gates, stands, fences, signs
+  // ---- gates, stands, fences, signs (nothing stands on the shortcuts)
+  if (track.routes?.length) setKeepOut(routeKeepOut(track));
   scene.add(dressCourse(ctx, B, anim, look, th));
 
   // ---- zones
@@ -113,7 +115,9 @@ export function buildWorld(track, renderer) {
   const themeScene = new THREE.Group();
   scene.add(themeScene);
   theme.build(ctx, B, anim, themeScene, look);
+  setKeepOut(null);
   scene.add(B.build());
+  if (track.routes?.length) scene.add(buildRoutes(ctx));
 
   // ---- pads, boxes, ambient
   const pads = boostPads(track), boxes = itemBoxes(track);

@@ -282,9 +282,9 @@ export class RaceView {
       const m = this.kartModel(k);
       seen.add(k.id);
       // launch ramps raise the road surface; airborne karts already carry their height in z
-      const ground = k.mode === 'air' ? 0 : (this.world?.heightAt?.(k.x, k.y) || 0);
+      const ground = k.mode === 'air' || k.route ? 0 : (this.world?.heightAt?.(k.x, k.y) || 0);
       k.z = (k.z || 0) + ground;
-      k.ground = ground;
+      k.ground = ground + (k.deck || 0);
       m.position.set(k.x, k.z, k.y);
       m.rotation.y = -k.angle;
       // steering pose is inferred from turn rate for remote karts
@@ -493,7 +493,7 @@ export class RaceView {
         if (kind === 'oil') this.splat(x, y);
       }
       const u = m.userData, h = z || 0;
-      if (kind === 'oil') m.position.set(x, 0.9 + (this.world.heightAt(x, y) || 0), y);
+      if (kind === 'oil') m.position.set(x, 0.9 + z + (this.world.heightAt(x, y) || 0), y);
       else if (kind === 'bee') {
         // face the way it is flying
         if (u.px !== undefined && Math.hypot(x - u.px, y - u.py) > 0.2) {

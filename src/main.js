@@ -930,6 +930,9 @@ function handleEvents(R) {
     else if (e.e === 'magnet') { play('magnet'); if (mine) callout('Magnet!', 'pink'); }
     else if (e.e === 'cloud') { play('cloud'); if (mine) { say('ow', 0.4); callout('Rain cloud on you!', 'lilac'); } }
     else if (e.e === 'splash') { play('splash'); if (mine) callout('Splash!', 'sky'); }
+    else if (e.e === 'route') { if (mine) { play('ring'); callout(R.client.track.routes[R.client.me.route - 1]?.kind === 'alt' ? 'Side route!' : 'Shortcut!', 'mint'); } }
+    else if (e.e === 'fall') { play('barged'); say('ow', 0.1); if (mine) { buzz(true); callout('Fell off!', 'peach'); } }
+    else if (e.e === 'bonk') { play('bump'); if (mine) { buzz(true); callout('Hop over it!', 'lemon'); } }
     else if (e.e === 'glide') { play('glide'); if (mine) callout('Glide!', 'lilac'); }
     else if (e.e === 'finish') {
       if (mine) {
@@ -1080,7 +1083,8 @@ function buildMinimap(track) {
     for (let i = Math.floor(z.a * n); i <= Math.ceil(z.b * n); i++) { const [x, y] = track.pts[i % n]; i === Math.floor(z.a * n) ? p.moveTo(x, y) : p.lineTo(x, y); }
     return { kind: z.kind, p };
   });
-  mini = { ctx, w, h, sc, ox: (b.minX + b.maxX) / 2, oy: (b.minY + b.maxY) / 2, path, zones, width: track.def.width };
+  const routes = track.routes.map((r) => { const p = new Path2D(); r.pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); return { kind: r.kind, p }; });
+  mini = { routes, ctx, w, h, sc, ox: (b.minX + b.maxX) / 2, oy: (b.minY + b.maxY) / 2, path, zones, width: track.def.width };
   // the course itself never changes, so draw it once and stamp it every frame
   mini.base = document.createElement('canvas');
   mini.base.width = c.width; mini.base.height = c.height;
@@ -1089,7 +1093,7 @@ function buildMinimap(track) {
   drawMiniCourse(g);
 }
 function drawMiniCourse(ctx) {
-  const { w, h, sc, ox, oy, path, zones } = mini;
+  const { w, h, sc, ox, oy, path, zones, routes } = mini;
   ctx.translate(w / 2, h / 2); ctx.scale(sc, sc); ctx.translate(-ox, -oy);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   const road = mini.width * 0.7;
@@ -1098,6 +1102,11 @@ function drawMiniCourse(ctx) {
   for (const z of zones) {
     if (z.kind === 'water') { ctx.strokeStyle = '#58bdf7'; ctx.lineWidth = road * 0.9; ctx.stroke(z.p); }
     else { ctx.strokeStyle = '#9a7cff'; ctx.lineWidth = road * 0.4; ctx.setLineDash([road * 0.45, road * 0.45]); ctx.stroke(z.p); ctx.setLineDash([]); }
+  }
+  // on top of the road: at this size most routes hug it, and would vanish under its outline
+  for (const r of routes) {
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4.6 / sc; ctx.stroke(r.p);
+    ctx.strokeStyle = r.kind === 'short' ? '#f0323c' : '#1f6fe5'; ctx.lineWidth = 2.6 / sc; ctx.stroke(r.p);
   }
 }
 function drawMinimap(karts) {

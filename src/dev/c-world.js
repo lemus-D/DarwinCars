@@ -24,6 +24,7 @@ const base = TRACKS.find((t) => t.id === id) || TRACKS[0];
 const def = { ...base, theme: { decor: [], ...base.theme } };
 if (zmode === 'test') def.zones = TEST_ZONES[id];
 if (zmode === 'none') def.zones = { water: [], glide: [] };
+if (q.get('routes') === '0') def.routes = []; // the course without its shortcuts
 const track = buildTrack(def);
 
 const canvas = document.getElementById('c');
@@ -117,6 +118,28 @@ window.blockers = (lo = 5, hi = 118) => {
     }
   });
   return [...hits].map(([k, h]) => `${k}: ${h.n} verts, lowest ${h.y.toFixed(0)}, ${h.d.toFixed(0)} from centre`);
+};
+/** The same check for the shortcut decks: scenery inside the space karts and camera pass through. Must be empty. */
+window.deckBlockers = () => {
+  const hits = new Map(), v = new THREE.Vector3(), m = new THREE.Matrix4(), im = new THREE.Matrix4();
+  world.scene.updateMatrixWorld(true);
+  world.scene.traverse((o) => {
+    if (!o.isMesh || !o.visible || o.renderOrder >= 970 || karts.includes(o)) return;
+    for (let q = o; q; q = q.parent) if (q.userData.passable) return;
+    const P = o.geometry.attributes.position, n = o.isInstancedMesh ? o.count : 1;
+    for (let k = 0; k < n; k++) {
+      m.copy(o.matrixWorld); if (o.isInstancedMesh) { o.getMatrixAt(k, im); m.multiply(im); }
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(m); if (v.y < 3 || v.y > 150) continue;
+        for (const r of track.routes) {
+          if (Math.abs(v.x - r.pts[r.n >> 1][0]) > r.len || Math.abs(v.z - r.pts[r.n >> 1][1]) > r.len) continue;
+          const w = r.where(v.x, v.z); if (w.s < -120 || w.s > r.len + 120 || Math.abs(w.lat) > r.half - 2 || v.y < r.height(w.s) + 9) continue;
+          const key = `${r.kind} ${o.userData.kit || (o.isInstancedMesh ? 'swarm' : o.type)}@${Math.round(w.s / 100) * 100}`, h = hits.get(key) || { n: 0, y: 1e9 }; h.n++; h.y = Math.min(h.y, v.y); hits.set(key, h);
+        }
+      }
+    }
+  });
+  return [...hits].map(([k, h]) => `${k}: ${h.n} verts, lowest ${h.y.toFixed(0)}`);
 };
 window.__ready = true;
 document.getElementById('hud').textContent = `${id} zones=${zmode}`;

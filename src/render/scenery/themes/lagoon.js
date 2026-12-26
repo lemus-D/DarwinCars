@@ -690,6 +690,7 @@ export function build(ctx, B, anim, scene, look) {
   // leaf cards and lamps are light, so they share map tiles twice as wide: half the draw calls
   const bucket = B.bucket, wide = (q) => Math.floor(q / B.chunk / 2) * B.chunk * 2 + 1, full = new B.constructor({ chunk: 700 }), plain = new B.constructor({ chunk: 700 }); let to = null;
   const unused = new B.constructor({ chunk: 1e9 }); // the leaves of a plain model: the full one's are drawn at every distance
+  B.also = [full, plain, unused];
   B.bucket = (type, x, z) => (type !== 'main' && to === plain ? unused.bucket(type, x, z) : type !== 'main' ? bucket.call(B, type, wide(x), wide(z)) : to ? to.bucket(type, x, z) : bucket.call(B, type, x, z));
   /** What fn builds is only drawn from nearby. Across the bay you see what `low` builds instead (often fn again, with B.lo on), or nothing if it is small. */
   B.near = (fn, low) => { if (to || B.lo) return fn(); to = full; fn(); if (low) { const lo = B.lo; to = plain; B.lo = true; low(); B.lo = lo; } to = null; };
@@ -817,7 +818,7 @@ export function build(ctx, B, anim, scene, look) {
   signs(boards, still); poolWater(pools, still); scene.add(seaMesh(ctx, look, isles)); wetSand(ctx, still);
   life(ctx, anim, scene, r, whaleAt);
   scene.add(byDistance(full, plain, 1100));
-  delete B.bucket; delete B.near; // back to the normal tiles for whoever builds next
+  delete B.bucket; delete B.near; delete B.also; // back to the normal tiles for whoever builds next
 }
 
 /** Natural rock arch over the swim: layered sandstone, feet buried in fallen blocks, underside well above the racers. */
@@ -910,9 +911,9 @@ function gapFoam(foam, look, still) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   const m = still(new THREE.Mesh(g, shoreMaterial(look.water.foam))); m.material.side = THREE.DoubleSide;
 }
-/** The jungle's landmark: green stacks with a waterfall dropping into a pool, held in the crook of the road. */
+/** The jungle's landmark: green stacks with a waterfall dropping into a pool, held in the crook of the road, beyond the side route. */
 function waterfallHill(ctx, B, anim, scene, { isle0, rock, crown, palm }) {
-  const f = ctx.frame(748, -(ctx.half + 560)), t = ctx.frame(668, 0), ry = Math.atan2(t.x - f.x, t.z - f.z); // looks at drivers leaving the swim
+  const f = ctx.frame(765, -(ctx.half + 850)), t = ctx.frame(668, 0), ry = Math.atan2(t.x - f.x, t.z - f.z); // looks at drivers leaving the swim
   isle0(f.x, f.z, 350, 34, 3, { ry, green: 0.2, power: 3 }, () => {
     rock(130, 250, 2, -120, -60, { green: 0.62 }); rock(118, 222, 7, 112, -70, { green: 0.6 }); rock(120, 285, 4, 0, -150, { green: 0.66 }); rock(66, 118, 9, -218, 40, { green: 0.7 }); rock(60, 96, 11, 208, 36, { green: 0.7 }); rock(50, 176, 5, 0, -34, { green: 1.2 });
     for (const [x, y, z, R] of [[-120, 256, -50, 62], [112, 228, -60, 56], [0, 290, -140, 58], [-218, 122, 44, 34], [208, 100, 40, 32], [-46, 180, -10, 22], [52, 176, -12, 20], [-150, 170, 40, 26], [150, 150, 30, 24]]) crown(x, y, z, R);

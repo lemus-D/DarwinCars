@@ -560,6 +560,7 @@ export function build(ctx, shared, anim, scene, look) {
   /** A family: fn(k, scale) for n members round a spot; the first is the big one, the rest smaller at its feet. */
   const group = (i, lat, n, R, fn) => { for (let k = 0; k < n; k++) { const a = (k / Math.max(1, n - 1)) * TAU + r(), d = k ? R * (0.65 + r() * 0.5) : 0, f = ctx.frame(i, lat), x = f.x + Math.cos(a) * d, z = f.z + Math.sin(a) * d, q = ctx.near(x, z).d; if (q < half + 74 || q > EDGE - 22) continue; B.at(x, 0, z, r() * TAU, k ? 0.62 + r() * 0.24 : 1, () => fn(k)); } };
   const isle = [], falls = [], pools = [], glass = new B.constructor({ chunk: 1e9, ao: false });
+  B.also = [near, plain, glass];
   /** Terrace grafted onto the rim of the course island. */
   const terrace = (i, lat, R) => { const f = ctx.frame(i, lat); isle.push({ x: f.x, y: -0.8, z: f.z, R, d: 0.95, flat: true }); return f; };
   /** Brook that leaves the course over the side of the island. */
