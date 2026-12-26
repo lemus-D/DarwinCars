@@ -456,3 +456,114 @@ test('tags show short names in full and long ones as initials, and no two CPU ra
     assert.equal(new Set(taken.map(tagText)).size, 7, taken.join(', '));
   }
 });
+
+// ---------------------------------------------------------------- dropped connections
+/** Host Ann and guest Bo, racing (a two-course cup when asked). setTimeout is mocked, so holds run on t.mock.timers. */
+function withGuest(t, { cup = false, start = true } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness('a');
+  h.join('a', 'Ann'); h.join('b', 'Bo');
+  send(h.room, 'a', { t: 'config', laps: 1, cup: cup ? ['canyon', 'meadow'] : null });
+  const { id, token } = h.last('b', 'welcome');
+  if (start) { send(h.room, 'a', { t: 'start' }); h.room.stopLoop(); h.run(5); }
+  const back = (as = 'b2', tok = token) => { h.room.onConnect(as); send(h.room, as, { t: 'hello', v: PROTOCOL, name: 'Bo', character: 'pip', skin: 'gold', token: tok }); };
+  return { ...h, id, token, back, tick: (s) => t.mock.timers.tick(s * 1000) };
+}
+
+test('a dropped guest gets the same kart back, and it rolls to a stop meanwhile', (t) => {
+  const { room, inbox, last, run, id, back, tick } = withGuest(t);
+  send(room, 'b', { t: 'in', i: [[500, 0, 1]] });
+  run(1.5);
+  const k = room.race.karts.get(id);
+  k.item = 'turbo';
+  assert.ok(k.speed > 100, 'driving');
+  room.onDisconnect('b');
+  assert.equal(last('a', 'away').id, id);
+  assert.equal(last('a', 'lobby').players.find((p) => p.id === id).away, true);
+  run(5); tick(29);
+  assert.equal(room.race.karts.get(id), k, 'still there');
+  assert.equal(k.speed, 0, 'not driving itself into a wall');
+  inbox.b2 = [];
+  back();
+  assert.equal(last('b2', 'welcome').id, id);
+  assert.equal(last('b2', 'welcome').back, true);
+  assert.equal(last('b2', 'race-start').n, last('a', 'race-start').n);
+  assert.equal(last('a', 'back').id, id);
+  assert.equal(last('a', 'lobby').players.find((p) => p.id === id).away, false);
+  assert.equal(k.item, 'turbo', 'item kept');
+  send(room, 'b2', { t: 'in', i: [[1, 0, 1]] }); // a reloaded page starts counting again
+  run(1);
+  assert.ok(k.speed > 0, 'drives again');
+  tick(60);
+  assert.ok(room.players.has(id), 'the old hold is off');
+});
+
+test('a guest who stays away is removed after the hold, and then the race can end', (t) => {
+  const { room, last, id, back, tick } = withGuest(t);
+  room.onDisconnect('b');
+  room.race.karts.get(room.clients.get('a')).finished = true;
+  room.checkEnd();
+  assert.equal(room.phase, 'race', 'waits for them');
+  tick(31);
+  assert.equal(last('a', 'left').id, id);
+  assert.equal(room.race.karts.has(id), false);
+  assert.equal(room.phase, 'results');
+  back();
+  assert.notEqual(last('b2', 'welcome').id, id, 'too late: a new racer');
+  assert.ok(!last('b2', 'welcome').back);
+});
+
+test('cup points survive a drop between races, and a race that started meanwhile is waiting', (t) => {
+  const { room, last, id, back, run } = withGuest(t, { cup: true });
+  const k = room.race.karts.get(id);
+  k.prog = 1e6; // Bo wins
+  room.step();
+  room.endRace();
+  assert.equal(room.gp.points.get(id), 15);
+  room.onDisconnect('b');
+  back('b2');
+  assert.equal(last('b2', 'results').gp.table.find((r) => r.id === id).points, 15, 'missed results are sent again');
+  room.onDisconnect('b2');
+  send(room, 'a', { t: 'start' });
+  room.stopLoop();
+  run(1);
+  assert.ok(room.race.karts.has(id), 'on the grid while away');
+  back('b3');
+  assert.equal(last('b3', 'race-start').trackId, 'meadow');
+  assert.equal(last('b3', 'race-start').n, 2);
+  assert.equal(room.gp.points.get(id), 15);
+});
+
+test('the new connection takes over when the host has not noticed the old one die', (t) => {
+  const { room, last, id, back } = withGuest(t);
+  back('b2');
+  assert.equal(room.clients.get('b2'), id);
+  assert.equal(last('b', 'error') !== undefined, true, 'the old one is told');
+  room.onDisconnect('b'); // the late close changes nothing
+  assert.equal(room.players.get(id).away, null);
+  assert.equal(room.players.size, 2);
+});
+
+test('leaving on purpose is immediate, and a seat needs its token, which nobody else sees', (t) => {
+  const { room, inbox, id, token, back } = withGuest(t);
+  assert.ok(!JSON.stringify(inbox.a).includes(token), 'not shown to others');
+  room.onDisconnect('b');
+  back('x', 'wrong'); back('y', null); back('z', { evil: 1 });
+  for (const c of ['x', 'y', 'z']) assert.notEqual(room.clients.get(c), id);
+  back('b2');
+  assert.equal(room.clients.get('b2'), id);
+  send(room, 'b2', { t: 'leave' });
+  assert.equal(room.players.has(id), false);
+  assert.equal(room.race.karts.has(id), false);
+});
+
+test('a held seat counts toward a full room but never blocks its owner', (t) => {
+  const { room, id, last, back } = withGuest(t, { start: false });
+  for (let i = 0; i < 6; i++) send(room, 'a', { t: 'add-bot' });
+  room.onDisconnect('b');
+  room.onConnect('c');
+  send(room, 'c', { t: 'hello', v: PROTOCOL, name: 'Cy' });
+  assert.match(last('c', 'error').msg, /full/);
+  back();
+  assert.equal(room.clients.get('b2'), id);
+});

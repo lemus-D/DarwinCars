@@ -8,8 +8,9 @@ import { sillyName, BOT_NAME_MAX } from './names.js';
 import { buildTrack, glideHeight } from './track.js';
 import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, botLaunch, launch, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 export const MAX_PLAYERS = 8;
+export const HOLD_TIME = 30; // seconds a dropped guest's kart, seat and cup points are kept for them
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s
 const COUNTDOWN = 4; // seconds
 const LAUNCH_LATE = 1.5; // seconds after Go! that a start boost may still arrive from a slow connection
@@ -43,6 +44,9 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 const clean = (s, n) => String(s ?? '').replace(/[<>&"']/g, '').trim().slice(0, n);
+const noInput = () => ({ steer: 0, gas: false, brake: false, drift: false, item: false });
+// the secret that lets a dropped guest claim their seat back (not Math.random: the playtest simulator replays that)
+const newToken = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 const validId = (list, id) => list.some((x) => x.id === id);
 
 export class Room {
@@ -50,6 +54,7 @@ export class Room {
    * @param {object} io
    * @param {(clientId:string, data:string)=>void} io.send
    * @param {(data:string)=>void} io.broadcast
+   * @param {(clientId:string)=>void} [io.drop]  close a connection whose seat was claimed from a newer one
    * @param {string} [hostClientId]  fixed host (the phone running the room); default: first to join
    */
   constructor(io, hostClientId = null) {
@@ -70,6 +75,7 @@ export class Room {
     this.lastTime = 0;
     this.acc = 0;
     this.trackCache = {};
+    this.raceNo = 0; // tells a returning guest whether they already have the race that is on
   }
 
   // ---------------------------------------------------------------- transport hooks
@@ -90,6 +96,9 @@ export class Room {
 
     switch (m.t) {
       case 'in': return this.inputs(me, m.i);
+      case 'leave': // left on purpose: nothing to hold
+        this.clients.set(clientId, null);
+        return this.remove(me.id);
       case 'profile':
         if (this.phase !== 'lobby' && this.phase !== 'results') return;
         this.applyProfile(me, m);
@@ -141,6 +150,47 @@ export class Room {
     const pid = this.clients.get(clientId);
     this.clients.delete(clientId);
     if (!pid) return;
+    const p = this.players.get(pid);
+    if (pid === this.hostId || !p) return this.remove(pid);
+    // a guest dropped: keep everything of theirs for a while. The kart rolls to a stop meanwhile.
+    p.clientId = null;
+    p.away = setTimeout(() => this.remove(pid), HOLD_TIME * 1000);
+    const k = this.race?.karts.get(pid);
+    if (k) { k.queue = []; k.input = noInput(); }
+    this.broadcast({ t: 'away', id: pid });
+    this.sendLobby();
+  }
+
+  /** A dropped guest is back with their token: same player, same kart, same points. */
+  rejoin(clientId, p, m) {
+    clearTimeout(p.away);
+    const wasAway = !!p.away;
+    p.away = null;
+    // the guest can notice a dead connection before the host does: the new one takes over
+    const old = p.clientId;
+    if (old) {
+      this.clients.delete(old);
+      this.sendTo(old, { t: 'error', msg: 'You joined this race from somewhere else.' });
+      this.io.drop?.(old);
+    }
+    p.clientId = clientId;
+    this.clients.set(clientId, p.id);
+    if (this.idle()) this.applyProfile(p, m);
+    const R = this.race, k = R?.karts.get(p.id);
+    if (k) { k.queue = []; k.input = noInput(); k.lastSeq = 0; k.ack = 0; k.itemHeld = false; } // a reloaded page counts its inputs from 1 again
+    this.sendTo(clientId, { t: 'welcome', id: p.id, tick: TICK, token: p.token, back: true });
+    if (wasAway) this.broadcast({ t: 'back', id: p.id });
+    this.sendLobby();
+    if (this.phase === 'lobby') return;
+    if (!k) return this.idle() ? undefined : this.sendTo(clientId, { t: 'spectate' });
+    // whatever they missed; a guest who already has it ignores it
+    this.sendTo(clientId, R.startMsg);
+    if (this.phase === 'results') this.sendTo(clientId, R.resultsMsg);
+  }
+
+  /** Take a player out of the room for good. */
+  remove(pid) {
+    clearTimeout(this.players.get(pid)?.away);
     this.players.delete(pid);
     if (this.gp) { this.gp.points.delete(pid); this.gp.last.delete(pid); }
     if (this.race) {
@@ -148,11 +198,12 @@ export class Room {
       this.race.order = this.race.order.filter((id) => id !== pid);
     }
     if (this.hostId === pid) {
-      const next = [...this.players.values()].find((p) => !p.isBot);
+      const next = [...this.players.values()].find((p) => !p.isBot && !p.away);
       this.hostId = next ? next.id : null;
     }
-    if (![...this.players.values()].some((p) => !p.isBot)) {
+    if (![...this.players.values()].some((p) => !p.isBot && !p.away)) {
       // nobody left: reset
+      this.clearHolds();
       this.players.clear();
       this.stopLoop();
       this.race = null;
@@ -164,7 +215,9 @@ export class Room {
     this.sendLobby();
   }
 
-  close() { this.stopLoop(); }
+  clearHolds() { for (const p of this.players.values()) { clearTimeout(p.away); p.away = null; } }
+
+  close() { this.stopLoop(); this.clearHolds(); }
 
   // ---------------------------------------------------------------- lobby
   idle() { return this.phase === 'lobby' || this.phase === 'results'; }
@@ -172,14 +225,16 @@ export class Room {
   hello(clientId, m) {
     if (this.clients.get(clientId)) return;
     if (m.v !== PROTOCOL) return this.sendTo(clientId, { t: 'error', msg: 'This phone has a different game version than the host. Update the app.' });
+    const seat = typeof m.token === 'string' && [...this.players.values()].find((p) => p.token === m.token);
+    if (seat) return this.rejoin(clientId, seat, m);
     if (this.players.size >= MAX_PLAYERS) return this.sendTo(clientId, { t: 'error', msg: 'Lobby is full (8 racers max).' });
     const id = 'p' + this.nextId++;
-    const p = { id, clientId, isBot: false, name: 'Racer', character: CHARACTERS[0].id, kart: KARTS[0].id, skin: SKINS[0].id };
+    const p = { id, clientId, token: newToken(), away: null, isBot: false, name: 'Racer', character: CHARACTERS[0].id, kart: KARTS[0].id, skin: SKINS[0].id };
     this.applyProfile(p, m);
     this.players.set(id, p);
     this.clients.set(clientId, id);
     if (!this.hostId && (!this.fixedHost || this.fixedHost === clientId)) this.hostId = id;
-    this.sendTo(clientId, { t: 'welcome', id, tick: TICK });
+    this.sendTo(clientId, { t: 'welcome', id, tick: TICK, token: p.token });
     this.sendLobby();
     if (!this.idle()) this.sendTo(clientId, { t: 'spectate' });
   }
@@ -215,7 +270,7 @@ export class Room {
   sendLobby() {
     this.broadcast({
       t: 'lobby', hostId: this.hostId, phase: this.phase, trackId: this.trackId, laps: this.laps, cc: this.cc, gp: this.gpInfo(),
-      players: [...this.players.values()].map((p) => this.publicPlayer(p)),
+      players: [...this.players.values()].map((p) => ({ ...this.publicPlayer(p), away: !!p.away })),
     });
   }
 
@@ -246,7 +301,7 @@ export class Room {
       const k = makeKart({ ...p, cc: this.cc, x: g.x, y: g.y, angle: g.angle, idx: g.idx, isBot: p.isBot });
       k.prog = g.idx - track.N;
       k.queue = []; k.lastSeq = 0; k.ack = 0;
-      k.input = { steer: 0, gas: false, brake: false, drift: false, item: false };
+      k.input = noInput();
       k.itemHeld = false;
       k.launched = false; // a start boost is judged once, with the first input of the race
       karts.set(id, k);
@@ -258,10 +313,11 @@ export class Room {
       finishes: [], graceUntil: Infinity, events: [],
     };
     this.phase = 'countdown';
-    this.broadcast({
-      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, gp: this.gpInfo(),
+    this.race.startMsg = {
+      t: 'race-start', n: ++this.raceNo, trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, gp: this.gpInfo(),
       grid: order.map((id) => this.publicPlayer(this.players.get(id))),
-    });
+    };
+    this.broadcast(this.race.startMsg);
     this.sendLobby();
     this.startLoop();
   }
@@ -709,7 +765,8 @@ export class Room {
       g.done = g.round >= g.tracks.length - 1;
       gp = { ...this.gpInfo(), table: this.gpTable() };
     }
-    this.broadcast({ t: 'results', standings, gp });
+    R.resultsMsg = { t: 'results', standings, gp };
+    this.broadcast(R.resultsMsg);
     this.sendLobby();
   }
 

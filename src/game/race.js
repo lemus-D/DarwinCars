@@ -99,6 +99,12 @@ export class RaceClient {
     if (mine) this.ready = true;
   }
 
+  /** Back after a dropped connection: forget what was pressed meanwhile; the next snapshot says where everyone is. */
+  resume() {
+    this.pending = []; this.recent = []; this.newInputs = 0; this.acc = 0;
+    this.revving = false; this.revAt = 0;
+  }
+
   /** Zaps, bees, bombs and clouds keep flying between snapshots. Oil stays put. */
   trackHazards(list, ticks) {
     const next = new Map(), secs = ticks * TICK;

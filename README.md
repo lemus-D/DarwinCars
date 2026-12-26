@@ -28,6 +28,9 @@ The host's browser tab runs the race (`src/shared/room.js`). The free public Pee
 browsers to each other using the room code; race data then goes directly browser-to-browser over WebRTC.
 
 - The host must keep the tab open and in front. Closing it ends the room.
+- A guest whose connection drops keeps their seat, kart and Grand Prix points for 30 seconds (`HOLD_TIME` in `room.js`) while the
+  game reconnects by itself. The kart rolls to a stop meanwhile. Reloading the page and joining with the same code works too. Pressing
+  Leave or Quit gives the seat up at once. If the host's own tab closes, the race is over.
 - Some networks (most cell data, some school/office Wi-Fi) block direct WebRTC connections. Those players
   connect through a relay (TURN) server that forwards the race data. Without your own relay set up (below),
   PeerJS's free public relay is used, which is often slow or full.

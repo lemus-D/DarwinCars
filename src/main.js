@@ -1,7 +1,7 @@
 import './style.css';
 import { CHARACTERS, KARTS, SKINS, TRACKS, ITEMS, CLASSES, DEFAULT_CC, classById, byId } from './shared/data.js';
 import { buildTrack } from './shared/track.js';
-import { PROTOCOL, GP_POINTS, GP_MIN, GP_MAX } from './shared/room.js';
+import { PROTOCOL, HOLD_TIME, GP_POINTS, GP_MIN, GP_MAX } from './shared/room.js';
 import { TICK, kartStats, makeKart, stepKart, botInput, botTraffic, trackEffects, collide } from './shared/physics.js';
 import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.js';
 import { buildKeypad } from './ui/keypad.js';
@@ -653,16 +653,47 @@ async function startSession(mode, code) {
   }
 }
 
+// A guest's seat: the room and the token that gets them back into it. Kept for this tab only, so a reload can use it too.
+const SEAT_KEY = 'darwincars.seat';
+const seat = {
+  get(code) { try { const s = JSON.parse(sessionStorage.getItem(SEAT_KEY)); return s?.code === code ? s.token : undefined; } catch { return undefined; } },
+  set(code, token) { try { sessionStorage.setItem(SEAT_KEY, JSON.stringify({ code, token })); } catch {} },
+  clear() { try { sessionStorage.removeItem(SEAT_KEY); } catch {} },
+};
+
 function attach(conn) {
   S.conn = conn;
   conn.onmessage = onMessage;
-  conn.onclose = (reason) => { leave(); toast(reason || 'Disconnected.', 4000); };
-  conn.send({ t: 'hello', v: PROTOCOL, ...profile, name: displayName() });
+  conn.onclose = () => { if (S.mode === 'guest' && S.myId) reconnect(); else { leave(); toast('Disconnected.', 4000); } };
+  conn.send({ t: 'hello', v: PROTOCOL, ...profile, name: displayName(), token: S.mode === 'guest' ? seat.get(S.code) : undefined });
+}
+
+/** The connection to the host dropped: freeze the race and keep trying for as long as the host holds the seat. */
+async function reconnect() {
+  const run = {}, code = S.code, until = performance.now() + (HOLD_TIME + 3) * 1000;
+  setLost(run);
+  while (S.lost === run && performance.now() < until) {
+    const conn = new GuestConn();
+    try { await conn.open(code, 8000); } catch { await new Promise((r) => setTimeout(r, 1000)); continue; }
+    if (S.lost !== run) { conn.close(); return; } // quit while this was connecting
+    attach(conn); // the host's welcome ends the wait
+    return;
+  }
+  if (S.lost === run) { leave(); toast('Couldn’t reconnect to the race.', 5000); }
+}
+function setLost(run) {
+  const was = !!S.lost;
+  S.lost = run;
+  $('#lost').textContent = run ? 'Connection lost. Reconnecting…' : '';
+  $('#lost').classList.toggle('show', !!run);
+  if (S.race && was !== !!run && !S.race.paused) sound.pause(!!run);
 }
 
 function leave() {
   const { conn, host } = S;
   if (S.tutorial) markTutorialDone(); // quitting counts as skipping
+  setLost(null);
+  seat.clear();
   Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, tutorial: false });
   if (conn) { conn.onclose = null; conn.close(); }
   host?.stop();
@@ -678,7 +709,15 @@ function addBot() { // the room picks the name
 function onMessage(m) {
   switch (m.t) {
     case 'welcome':
+      if (S.mode === 'guest') seat.set(S.code, m.token);
+      if (S.lost) {
+        setLost(null);
+        S.race?.client.resume();
+        toast(m.back ? 'You’re back!' : 'You were away too long, so you’re joining again.', 3500);
+        if (!m.back) endRace(); // the old kart is gone
+      }
       S.myId = m.id;
+      if (m.back) { if (S.screen === 'join') show('lobby'); break; } // a race in progress follows
       if (S.tutorial) S.conn.send({ t: 'config', trackId: 'meadow', laps: 5, cc: 50, cup: null });
       else if (S.mode !== 'guest') {
         S.conn.send(configMsg());
@@ -703,14 +742,16 @@ function onMessage(m) {
       updateResultsButtons();
       break;
     }
-    case 'race-start': startRace(m); break;
+    case 'race-start': if (S.race?.n !== m.n) startRace(m); break;
     case 'snap': S.race?.client.onSnapshot(m, performance.now()); break;
-    case 'results': showResults(m.standings, m.gp); break;
-    case 'left': {
+    case 'results': if (!S.results) showResults(m.standings, m.gp); break;
+    case 'left': case 'away': case 'back': {
+      if (m.id === S.myId) break;
       const p = S.race?.client.players.get(m.id) || S.lobby?.players.find((q) => q.id === m.id);
-      if (p) toast(`${p.name} left`);
+      if (p) toast(m.t === 'left' ? `${p.name} left` : m.t === 'away' ? `${p.name} lost connection. Holding their spot…` : `${p.name} is back`);
       break;
     }
+    case 'closed': leave(); toast('The host ended the race.', 4000); break;
     case 'spectate': toast('A race is on. You’ll join the next one.'); break;
   }
 }
@@ -770,7 +811,7 @@ function renderLobby() {
 
   const ol = $('#entrants');
   const html = L.players.map((p, i) => {
-    const tag = p.id === L.hostId ? ['Host', 'host'] : p.isBot ? ['CPU', 'cpu'] : p.id === S.myId ? ['You', 'you'] : null;
+    const tag = p.away ? ['Reconnecting', 'away'] : p.id === L.hostId ? ['Host', 'host'] : p.isBot ? ['CPU', 'cpu'] : p.id === S.myId ? ['You', 'you'] : null;
     return `<li class="entrant${p.id === S.myId ? ' me' : ''}" style="animation-delay:${i * 40}ms"><img alt="" src="${kartShot(p.character, p.kart || KARTS[0].id, p.skin)}"><span class="who">${esc(p.name)}</span>${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ''}</li>`;
   }).join('');
   if (ol.dataset.html !== html) { ol.innerHTML = html; ol.dataset.html = html; }
@@ -788,7 +829,7 @@ function startRace(m) {
   const track = getTrack(m.trackId);
   view.load(track, m.grid.map((p) => ({ ...p, isMe: p.id === S.myId })));
   const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
-  S.race = { client, track, trackId: m.trackId, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
+  S.race = { n: m.n, client, track, trackId: m.trackId, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
   applySettings(false); // sets this race's steering assist
   S.results = null; clearTimeout(resTabTimer);
   $('#results').classList.add('hidden');
@@ -1205,7 +1246,7 @@ function setPaused(on) {
   $('#pause-note').textContent = S.mode === 'solo' ? '' : S.mode === 'host'
     ? 'Online races keep going while you’re paused. Quitting closes the room for everyone.'
     : 'Online races keep going while you’re paused.';
-  sound.pause(on);
+  sound.pause(on || !!S.lost);
   if (on) focusFirst();
 }
 $('#btn-pause').onclick = () => setPaused(true);
@@ -1461,7 +1502,8 @@ function frame(now) {
   const R = S.race;
   if (!R || S.screen !== 'race') return;
   let inp = {};
-  if (!R.paused) {
+  const still = R.paused || !!S.lost; // nothing to drive until the host is back
+  if (!still) {
     inp = readInput(dt);
     R.client.update(raceDt, inp);
     R.steer = R.client.steerInput; // the wheels show the assist too
@@ -1472,13 +1514,15 @@ function frame(now) {
   const karts = R.client.kartsForRender();
   const me = karts.find((k) => k.isMe);
   if (me) me.steerInput = R.steer;
-  view.render(R.paused ? 0 : raceDt, time, karts, me, R.client.hazardsForRender(), R.client.inactiveBoxes);
-  if (me && !R.paused) raceSound(R, dt, karts, me, inp);
-  updateHud(R, now);
-  if (me) rushWarning(R, karts, me, now);
+  view.render(still ? 0 : raceDt, time, karts, me, R.client.hazardsForRender(), R.client.inactiveBoxes);
+  if (me && !still) raceSound(R, dt, karts, me, inp);
+  if (!S.lost) updateHud(R, now);
+  if (me && !S.lost) rushWarning(R, karts, me, now);
   drawMinimap(karts);
 }
 
+// a host closing the tab ends the room: tell guests, so they don't wait for it to come back
+window.addEventListener('pagehide', () => S.host?.stop());
 window.addEventListener('resize', () => {
   setOrientation();
   view.resize();
