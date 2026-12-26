@@ -90,7 +90,7 @@ export class Ghost {
 /** Changes when a course is redrawn: a ghost from the old layout would drive through the scenery. */
 function layoutOf(def) {
   let h = 2166136261;
-  for (const c of JSON.stringify([RULES, TRIAL_LAPS, def.points, def.width, def.grip, def.boostPads, def.zones])) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  for (const c of JSON.stringify([RULES, TRIAL_LAPS, def.points, def.width, def.grip, def.boostPads, def.zones, def.routes])) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return (h >>> 0).toString(36);
 }
 const layouts = {};
