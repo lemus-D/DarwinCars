@@ -1,6 +1,7 @@
 // Racers, kart bodies, paints, items and courses.
 // This file is shared by several builders. Edit only the section you own, with small edits
-// (never rewrite the whole file). Ids, names and `weight`/`stats` are the gameplay contract.
+// (never rewrite the whole file). Add new racers, karts, paints, courses and classes at the END of their list:
+// save codes (game/savecode.js) store them by position. Ids, names and `weight`/`stats` are the gameplay contract.
 
 // ---------------------------------------------------------------- RACERS
 // weight: 'light' | 'medium' | 'heavy'

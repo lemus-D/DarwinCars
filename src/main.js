@@ -6,6 +6,8 @@ import { TICK, kartStats, makeKart, stepKart, botInput, botTraffic, trackEffects
 import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.js';
 import { buildKeypad } from './ui/keypad.js';
 import { RaceClient } from './game/race.js';
+import { Trials, Recorder, TRIAL_LAPS } from './game/trials.js';
+import { encodeSave, decodeSave } from './game/savecode.js';
 import { RaceView, CAM } from './render/view.js';
 import { Turntable, portrait, kartShot } from './render/showroom.js';
 import { Sound } from './ui/sound.js';
@@ -44,14 +46,15 @@ const course = {
   type: saved.type === 'gp' ? 'gp' : 'single',
   cup: Array.isArray(saved.cup) ? saved.cup.filter((id) => valid(TRACKS, id)).slice(0, GP_MAX) : TRACKS.slice(0, 4).map((t) => t.id),
 };
-const isGp = () => course.type === 'gp';
+const isGp = () => !S.trial && course.type === 'gp';
 // the settings the host sends the room (a cup of fewer than 2 courses is just a single race)
-const configMsg = () => ({ t: 'config', trackId: course.trackId, laps: course.laps, cc: course.cc, cup: isGp() && course.cup.length >= GP_MIN ? course.cup : null });
+const configMsg = () => ({ t: 'config', trackId: course.trackId, laps: S.trial ? TRIAL_LAPS : course.laps, cc: course.cc, trial: S.trial, cup: isGp() && course.cup.length >= GP_MIN ? course.cup : null });
 const save = () => localStorage.setItem('darwincars.profile', JSON.stringify({ ...profile, ...course }));
 const displayName = () => profile.name.trim() || byId(CHARACTERS, profile.character).name;
 
-// conn, host, myId, lobby, race, mode: 'solo' | 'host' | 'guest', code
-const S = { screen: 'title', mode: null, conn: null, host: null, myId: null, lobby: null, race: null, code: null, courseMode: 'solo' };
+// conn, host, myId, lobby, race, mode: 'solo' | 'host' | 'guest', code; trial: a solo race against the clock
+const trials = new Trials((() => { try { return localStorage; } catch { return null; } })());
+const S = { screen: 'title', mode: null, trial: false, conn: null, host: null, myId: null, lobby: null, race: null, code: null, courseMode: 'solo' };
 const trackCache = {};
 const getTrack = (id) => (trackCache[id] ||= buildTrack(byId(TRACKS, id)));
 
@@ -74,7 +77,7 @@ function toast(msg, ms = 2800) {
 }
 
 // ---------------------------------------------------------------- screens + navigation
-const BACK = { menu: 'title', racer: 'menu', join: 'menu', howto: 'menu' };
+const BACK = { menu: 'title', racer: 'menu', join: 'menu', howto: 'menu', save: 'menu' };
 function show(id) {
   // the old screen fades out under the new one (the race cuts straight in)
   const old = S.screen !== id && S.screen !== 'race' && id !== 'race' ? $('#screen-' + S.screen) : null;
@@ -89,10 +92,13 @@ function show(id) {
   if (id === 'course') renderCourse();
   if (id === 'lobby') renderLobby();
   if (id === 'join') openJoin();
+  if (id === 'save') openSave();
   if (id !== 'race') startAttract();
   focusFirst();
 }
 function goBack() {
+  if (S.screen === 'save' && !$('#save-confirm').classList.contains('hidden')) return closeSaveConfirm();
+  if (S.screen === 'course' && S.trial && S.conn) return leave(); // after a run: there is no lobby to go back to
   if (S.screen === 'course') return show(S.courseMode === 'lobby' ? 'lobby' : 'menu');
   if (S.screen === 'lobby') return leave();
   if (S.screen === 'racer' && S.conn) return show('lobby'); // joined a room: Back keeps you in it
@@ -105,6 +111,7 @@ let focused = null;
 function navRoot() {
   for (const id of ['#results', '#pause']) if (!$(id).classList.contains('hidden') && S.screen === 'race') return $(id);
   if (S.screen === 'racer' && !$('#name-sheet').classList.contains('hidden')) return $('#name-sheet');
+  if (S.screen === 'save' && !$('#save-confirm').classList.contains('hidden')) return $('#save-confirm');
   return $('#screen-' + S.screen);
 }
 const isVisible = (el) => el.offsetParent !== null && !el.disabled && getComputedStyle(el).visibility !== 'hidden';
@@ -222,7 +229,7 @@ $$('[data-go]').forEach((b) => b.addEventListener('click', () => {
   sound.unlock(); sfx.ok();
   const go = b.dataset.go;
   if (go === 'tutorial') startTutorial();
-  else if (go === 'solo' || go === 'host') { S.courseMode = go; show('course'); } else show(go);
+  else if (go === 'solo' || go === 'host' || go === 'trial') { S.trial = go === 'trial'; S.courseMode = S.trial ? 'solo' : go; show('course'); } else show(go);
 }));
 
 function renderCard() {
@@ -269,7 +276,7 @@ $('#btn-full').onclick = () => {
 // ---------------------------------------------------------------- tutorial: a practice drive on your own
 async function startTutorial() {
   if (S.busy) return;
-  S.tutorial = true; S.courseMode = 'solo';
+  S.tutorial = true; S.trial = false; S.courseMode = 'solo';
   await startSession('solo');
   if (!S.conn) { S.tutorial = false; show('menu'); }
 }
@@ -511,6 +518,9 @@ function buildCourses() {
 function renderCourse() {
   const def = byId(TRACKS, course.trackId), gp = isGp();
   $('#screen-course').classList.toggle('gp', gp);
+  $('#screen-course').classList.toggle('trial', S.trial);
+  $('#course-title').textContent = S.trial ? 'Time trial' : 'Choose a course';
+  if (S.trial) renderTrialBest();
   $$('#race-type .rt').forEach((b) => { const on = b.dataset.type === course.type; b.classList.toggle('sel', on); b.setAttribute('aria-checked', on); });
   $$('#courses .course').forEach((b) => {
     const n = course.cup.indexOf(b.dataset.id);
@@ -537,7 +547,7 @@ function renderCourse() {
   $('#course-map').style.setProperty('--c', courseTint(def));
   requestAnimationFrame(() => drawCourse($('#course-map'), def.id, { pad: 1.08 }));
   const cls = classById(course.cc);
-  $('#cc-blurb').textContent = cls.blurb;
+  $('#cc-blurb').textContent = S.trial ? '' : cls.blurb; // it talks about CPU racers
   $('#cc-minus').disabled = cls.id === CLASSES[0].id;
   $('#cc-plus').disabled = cls.id === CLASSES[CLASSES.length - 1].id;
   for (const [id, v] of [['#laps', course.laps], ['#cpus', course.cpus], ['#cc', cls.name]]) {
@@ -547,9 +557,20 @@ function renderCourse() {
   $('#cpu-minus').parentElement.style.display = S.courseMode === 'lobby' ? 'none' : '';
   const short = gp && course.cup.length < GP_MIN;
   $('#course-ok').disabled = short;
-  setLabel($('#course-ok'), { solo: gp ? 'Start Grand Prix' : 'Race!', host: 'Open room', lobby: S.mode === 'solo' ? (gp ? 'Start Grand Prix' : 'Race!') : 'Done' }[S.courseMode]);
+  if (S.trial) setLabel($('#course-ok'), 'Start');
+  else setLabel($('#course-ok'), { solo: gp ? 'Start Grand Prix' : 'Race!', host: 'Open room', lobby: S.mode === 'solo' ? (gp ? 'Start Grand Prix' : 'Race!') : 'Done' }[S.courseMode]);
   if (focused && !isVisible(focused)) focusFirst();
 }
+/** Time trial: the record to beat on the course and class being picked. */
+function renderTrialBest() {
+  const best = trials.best(course.trackId, course.cc), el = $('#trial-best');
+  el.innerHTML = best
+    ? `<span>Best time<b>${fmtTime(best.time)}</b></span><span>Best lap<b>${fmtTime(best.lap)}</b></span>`
+    : `<span>${TRIAL_LAPS} laps, no items, no rivals. Set a time, then race your ghost.</span>`;
+  el.classList.toggle('empty', !best);
+  setLabel($('#btn-ghost'), `Ghost: ${settings.ghost ? 'On' : 'Off'}`);
+}
+$('#btn-ghost').onclick = () => { settings.ghost = !settings.ghost; applySettings(); sfx.ok(); renderTrialBest(); };
 $$('#race-type .rt').forEach((b) => (b.onclick = () => {
   if (course.type === b.dataset.type) return;
   course.type = b.dataset.type;
@@ -620,6 +641,89 @@ $('#join-ok').onclick = () => {
   if (code.length === 4) startSession('guest', code);
 };
 
+// ---------------------------------------------------------------- save code: this device's progress as text (game/savecode.js)
+let incoming = null; // a code that has been read and waits for a yes
+function openSave() {
+  $('#save-code').textContent = encodeSave({ ...profile, settings, steer: steerMode }, (t, cc) => trials.best(t, cc));
+  $('#save-input').value = ''; $('#save-status').textContent = '';
+  $('#save-paste').classList.toggle('hidden', !navigator.clipboard?.readText);
+}
+async function copySave(text, done) {
+  try { await navigator.clipboard.writeText(text); sfx.ok(); toast(done); }
+  catch { // no clipboard access: mark the code so it can be copied by hand
+    getSelection().selectAllChildren($('#save-code'));
+    toast('Couldn’t copy. The code is selected: copy it from there.', 5000);
+  }
+}
+$('#save-copy').onclick = () => copySave($('#save-code').textContent, 'Code copied');
+// after the #, so the code is never sent to the web server
+$('#save-link').onclick = () => copySave(`${location.origin}${location.pathname}#save=${$('#save-code').textContent}`, 'Link copied');
+$('#save-paste').onclick = async () => {
+  try { $('#save-input').value = (await navigator.clipboard.readText()).trim(); } catch { $('#save-input').focus(); return; }
+  readSave();
+};
+$('#save-check').onclick = () => readSave();
+$('#save-input').addEventListener('input', () => { $('#save-status').textContent = ''; });
+$('#save-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); readSave(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
+});
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+function readSave() {
+  const text = $('#save-input').value;
+  $('#save-status').textContent = '';
+  if (!text.trim()) { $('#save-status').textContent = 'Paste a code first.'; return; }
+  try { incoming = decodeSave(text); } catch (e) { $('#save-status').textContent = e.message; buzz(true); return; }
+  sfx.ok();
+  const { records, retired } = incoming, better = records.filter((r) => { const c = trials.compare(r.trackId, r.cc, r); return c.record || c.bestLap; }).length;
+  $('#save-who').textContent = `${incoming.name.trim() || byId(CHARACTERS, incoming.character).name} · ${byId(CHARACTERS, incoming.character).name} · ${byId(KARTS, incoming.kart).name} · ${byId(SKINS, incoming.skin).name}`;
+  $('#save-what').textContent = (records.length ? `${count(records.length, 'time trial record')}, ${better ? `${better} better than` : 'none better than'} here` : 'No time trial records')
+    + (retired ? `. ${count(retired, 'old time')} left out: the course has changed.` : '');
+  $('#save-records').disabled = !better;
+  $('#save-note').textContent = 'Load everything replaces your name, racer and settings. Your faster times are always kept.';
+  $('#save-confirm').classList.remove('hidden');
+  focusFirst();
+}
+function closeSaveConfirm() { incoming = null; $('#save-confirm').classList.add('hidden'); focusFirst(); }
+function loadSave(everything) {
+  const got = incoming;
+  closeSaveConfirm();
+  if (!got) return;
+  let added = 0, stored = true;
+  for (const r of got.records) {
+    const m = trials.merge(r.trackId, r.cc, r);
+    if (m.record || m.bestLap) added++;
+    stored &&= m.stored;
+  }
+  if (everything) {
+    Object.assign(profile, { name: got.name, character: got.character, kart: got.kart, skin: got.skin });
+    try { save(); } catch { stored = false; }
+    $('#name').value = profile.name;
+    Object.assign(settings, got.settings); applySettings();
+    if (STEER_MODES.includes(got.steer)) setSteerMode(got.steer);
+  }
+  sfx.ok();
+  toast(!stored ? 'This browser is out of storage or blocks it. What you loaded lasts until you close the game.'
+    : [everything && 'Save loaded', added && `${count(added, 'record')} added`].filter(Boolean).join(' · ') || 'Nothing to add', stored ? 2800 : 6000);
+  show('menu');
+}
+$('#save-all').onclick = () => loadSave(true);
+$('#save-records').onclick = () => loadSave(false);
+$('#save-cancel').onclick = () => { sfx.back(); closeSaveConfirm(); };
+/** Opened from a save link: asks before anything is loaded. Returns whether there was a code. */
+function openSaveLink() {
+  if (!/^#save=./.test(location.hash)) return false;
+  if (S.conn || S.busy) { toast('Finish your race first, then open the save link again.', 5000); return false; }
+  const link = location.hash;
+  history.replaceState(null, '', location.pathname + location.search); // so a reload or an invite link doesn't carry it along
+  $('#save-confirm').classList.add('hidden');
+  show('save');
+  $('#save-input').value = link.slice(6);
+  readSave();
+  return true;
+}
+window.addEventListener('hashchange', openSaveLink);
+
 // ---------------------------------------------------------------- sessions
 async function startSession(mode, code) {
   if (S.busy) return;
@@ -663,7 +767,7 @@ function attach(conn) {
 function leave() {
   const { conn, host } = S;
   if (S.tutorial) markTutorialDone(); // quitting counts as skipping
-  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, tutorial: false });
+  Object.assign(S, { conn: null, host: null, lobby: null, myId: null, mode: null, code: null, tutorial: false, trial: false });
   if (conn) { conn.onclose = null; conn.close(); }
   host?.stop();
   endRace();
@@ -682,7 +786,7 @@ function onMessage(m) {
       if (S.tutorial) S.conn.send({ t: 'config', trackId: 'meadow', laps: 5, cc: 50, cup: null });
       else if (S.mode !== 'guest') {
         S.conn.send(configMsg());
-        for (let i = 0; i < course.cpus; i++) addBot();
+        if (!S.trial) for (let i = 0; i < course.cpus; i++) addBot();
       }
       if (S.mode === 'solo') S.conn.send({ t: 'start' });
       else if (S.mode === 'guest') show('racer'); // pick a racer before the lobby; picks go to the room as you make them
@@ -704,8 +808,8 @@ function onMessage(m) {
       break;
     }
     case 'race-start': startRace(m); break;
-    case 'snap': S.race?.client.onSnapshot(m, performance.now()); break;
-    case 'results': showResults(m.standings, m.gp); break;
+    case 'snap': S.race?.client.onSnapshot(m, performance.now()); S.race?.trial?.recorder.add(m); break;
+    case 'results': if (m.trial && S.race?.trial) showTrialResults(m.trial, m.standings[0]); else showResults(m.standings, m.gp); break;
     case 'left': {
       const p = S.race?.client.players.get(m.id) || S.lobby?.players.find((q) => q.id === m.id);
       if (p) toast(`${p.name} left`);
@@ -786,9 +890,12 @@ function startRace(m) {
   if (!m.grid.some((p) => p.id === S.myId)) { toast('Race started. You’ll join the next one.'); return; }
   stopAttract();
   const track = getTrack(m.trackId);
-  view.load(track, m.grid.map((p) => ({ ...p, isMe: p.id === S.myId })));
+  const best = m.trial ? trials.best(m.trackId, m.cc) : null, ghost = best && settings.ghost ? trials.ghost(m.trackId, m.cc) : null;
+  view.load(track, [...m.grid.map((p) => ({ ...p, isMe: p.id === S.myId })), ...(ghost ? [ghost.pose()] : [])]);
   const client = new RaceClient({ myId: S.myId, track, laps: m.laps, cc: m.cc, grid: m.grid, send: (o) => S.conn?.send(o) });
-  S.race = { client, track, trackId: m.trackId, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp };
+  S.race = { client, track, trackId: m.trackId, laps: m.laps, cc: m.cc, speedMul: classById(m.cc).speed, hud: {}, bannerUntil: 0, lastCount: null, finishMs: null, paused: false, gp: m.gp, trial: m.trial ? { best, ghost, recorder: new Recorder(S.myId), laps: [] } : null };
+  document.body.classList.toggle('trialing', !!m.trial);
+  renderSplits(S.race);
   applySettings(false); // sets this race's steering assist
   S.results = null; clearTimeout(resTabTimer);
   $('#results').classList.add('hidden');
@@ -821,7 +928,7 @@ function endRace() {
   S.race = null;
   S.results = null;
   S.coach?.close(); S.coach = null;
-  document.body.classList.remove('tutoring');
+  document.body.classList.remove('tutoring', 'trialing');
   lockOrientation(false);
   clearTimeout(resTabTimer);
   sound.driveStop();
@@ -885,6 +992,17 @@ function callout(text, color = 'pink') {
   setTimeout(() => el.remove(), 1500);
 }
 
+// Time trial: the time to beat, and each finished lap against the same lap of that run
+const gapText = (ms) => `${ms < 0 ? '−' : '+'}${(Math.abs(ms) / 1000).toFixed(2)}`;
+function renderSplits(R) {
+  if (!R.trial) return;
+  const { best, laps } = R.trial;
+  $('#hud-trial').innerHTML = `<div><span>Best</span><b>${best ? fmtTime(best.time) : '—'}</b></div>` + laps.map((lap, i) => {
+    const gap = best ? lap - best.laps[i] : 0;
+    return `<div><span>Lap ${i + 1}</span><b>${fmtTime(lap)}</b>${best ? `<i class="${gap < 0 ? 'up' : 'down'}">${gapText(gap)}</i>` : ''}</div>`;
+  }).join('');
+}
+
 // Every event of the race: sparks, callouts, and a sound. Things that happen to others are heard from where they happen.
 function handleEvents(R) {
   const me = R.client.me;
@@ -903,6 +1021,10 @@ function handleEvents(R) {
       if (mine) { sound.mix?.dip(0.5, 0.5); buzz(true); if (e.air) callout('Shot down!', 'peach'); }
     } else if (e.e === 'boom') {
       view.boom(e.x, e.y, e.z); sound.fx('boom', { at: sound.hear(me, e.x, e.y) });
+    } else if (e.e === 'lap' && mine && R.trial) {
+      const { best, laps } = R.trial;
+      laps.push(e.lap); renderSplits(R);
+      if (best && e.n < R.laps) { const gap = e.time - best.laps.slice(0, e.n).reduce((a, b) => a + b, 0); callout(gapText(gap), gap <= 0 ? 'mint' : 'peach'); }
     } else if (e.e === 'hop' && mine) play('hop');
     else if (e.e === 'trick' && mine) { play('trick'); say('yay', 0.1); callout('Trick!', 'lemon'); }
     else if (e.e === 'ring') { if (mine) { play('ring'); view.ringBurst(me.x, me.y, me.z); } }
@@ -936,8 +1058,8 @@ function handleEvents(R) {
     else if (e.e === 'glide') { play('glide'); if (mine) callout('Glide!', 'lilac'); }
     else if (e.e === 'finish') {
       if (mine) {
-        R.finishMs = e.time; sound.finish(e.place); setBanner('Finish!', 'finish', 3500, `${e.place}${ordinal(e.place)} place`);
-        if (e.place === 1) confetti.burst(110, 0.5, 0.3);
+        R.finishMs = e.time; sound.finish(e.place); setBanner('Finish!', 'finish', 3500, R.trial ? fmtTime(e.time) : `${e.place}${ordinal(e.place)} place`);
+        if (e.place === 1 && !R.trial) confetti.burst(110, 0.5, 0.3);
         if (e.place <= 3) sound.say(who, 'yay', { delay: 0.5 });
       } else toast(`${R.client.players.get(e.id)?.name || 'Someone'} finished ${e.place}${ordinal(e.place)}`);
     }
@@ -947,7 +1069,7 @@ function handleEvents(R) {
 // Sounds and music that follow how I drive rather than single events: engine, drift sparks, landings, how hot the race is.
 function raceSound(R, dt, karts, me, inp) {
   const c = R.client, top = 360 * (R.speedMul || 1), was = R.heard || {}, racing = c.phase === 'race' && !c.hud.finished;
-  const rivals = karts.filter((k) => !k.isMe).map((k) => {
+  const rivals = karts.filter((k) => !k.isMe && !k.ghost).map((k) => {
     const dx = k.x - me.x, dy = k.y - me.y, dist = Math.hypot(dx, dy) || 1;
     const vx = Math.cos(k.angle) * k.speed - Math.cos(me.angle) * me.speed, vy = Math.sin(k.angle) * k.speed - Math.sin(me.angle) * me.speed;
     return { id: k.id, kart: k.kart, dist, pan: Math.max(-1, Math.min(1, (-dx * Math.sin(me.angle) + dy * Math.cos(me.angle)) / Math.max(100, dist))), closing: -(vx * dx + vy * dy) / dist, speed: Math.abs(k.speed) / top, boost: k.boost, rush: k.rush, drifting: k.drifting };
@@ -1023,7 +1145,8 @@ function updateHud(R, now) {
     }
     R.hud.lapN = lap;
   }
-  const ms = c.phase === 'race' ? c.raceMs + (now - c.lastSnapAt) : c.raceMs;
+  // a solo race stands still while paused, and so does its clock
+  const ms = c.phase === 'race' && !(R.paused && S.mode === 'solo') ? c.raceMs + (now - c.lastSnapAt) : c.raceMs;
   // the clock shows hundredths: 15 changes a second look just as fast, and spare the page a new layout every frame
   const done = R.finishMs != null || c.phase !== 'race';
   if (done !== R.hud.clockDone || now - (R.hud.clockAt || 0) >= 66) {
@@ -1118,6 +1241,7 @@ function drawMinimap(karts) {
   ctx.translate(w / 2, h / 2); ctx.scale(sc, sc); ctx.translate(-ox, -oy);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   for (const k of [...karts].sort((a, b) => a.isMe - b.isMe)) {
+    ctx.globalAlpha = k.ghost ? 0.5 : 1;
     const air = k.mode === 'air' || k.z > 4, r = (k.isMe ? 7.5 : 5) / sc, lift = air ? 5 / sc : 0;
     const ch = byId(CHARACTERS, k.character);
     if (air) { ctx.fillStyle = 'rgba(74,45,92,.25)'; ctx.beginPath(); ctx.ellipse(k.x, k.y, r, r * 0.6, 0, 0, 7); ctx.fill(); }
@@ -1153,6 +1277,39 @@ function renderResultsList(tab) {
 }
 $$('#res-tabs .rt').forEach((b) => (b.onclick = () => { clearTimeout(resTabTimer); sfx.move(); renderResultsList(b.dataset.tab); }));
 
+/** The end of a time trial: keep the time if it is a record, and show it lap by lap against the one it had to beat. */
+function showTrialResults({ time, laps }, me) {
+  const R = S.race, { trackId, cc } = R;
+  const { before, record, bestLap, stored } = trials.finish(trackId, cc, { time, laps }, R.trial.recorder.pack(), me);
+  if (!stored) toast('This browser is out of storage or blocks it. Your record lasts until you close the game.', 6000);
+  S.results = { standings: [me], gp: null };
+  $('#results-title').textContent = record ? 'New record!' : bestLap ? 'Best lap!' : 'Time trial';
+  $('#results-sub').textContent = `${byId(TRACKS, trackId).name} · ${classById(cc).name}` + (!before ? '' : time === before.time ? ' · level' : ` · ${(Math.abs(time - before.time) / 1000).toFixed(2)} ${record ? 'faster' : 'slower'}`);
+  $('#podium').innerHTML = `<div class="trial-time"><img alt="" src="${kartShot(me.character, me.kart, me.skin)}"><b>${fmtTime(time)}</b><small>${before ? `${record ? 'Old best' : 'Best'} ${fmtTime(before.time)}` : 'First time on this course'}</small></div>`;
+  $('#res-tabs').style.display = 'none';
+  const ol = $('#results-list'), quick = Math.min(...laps);
+  ol.classList.remove('cup');
+  ol.innerHTML = laps.map((lap, i) => {
+    const gap = before ? lap - before.laps[i] : 0;
+    return `<li class="${lap === quick ? 'me' : ''}" style="animation-delay:${i * 70}ms"><span class="pl">${i + 1}</span><span class="nm">Lap ${i + 1}${bestLap && lap === quick ? ' · best ever' : ''}</span><span class="tm">${fmtTime(lap)}</span>${before ? `<span class="gain ${gap > 0 ? 'slow' : ''}">${gapText(gap)}</span>` : ''}</li>`;
+  }).join('');
+  openResults();
+  setTimeout(() => {
+    if (!record && !bestLap) return;
+    confetti.burst(150, 0.3, 0.45); confetti.burst(150, 0.7, 0.45); sound.fx('win'); sound.fx('cheer');
+  }, 350);
+}
+/** Bring up the results panel once it is filled in. */
+function openResults() {
+  $('#pause').classList.add('hidden');
+  $('#results').classList.remove('hidden');
+  updateResultsButtons();
+  sound.driveStop();
+  sound.music('results');
+  setBanner('');
+  focusFirst();
+}
+
 function showResults(standings, gp = null) {
   if (!S.race) return;
   if (S.tutorial) return endTutorial(); // drove all the way to the finish
@@ -1174,13 +1331,7 @@ function showResults(standings, gp = null) {
   renderResultsList(gp?.done ? 'cup' : 'race');
   // mid-cup: show this race first, then slide over to the cup table
   if (gp && !gp.done) resTabTimer = setTimeout(() => { if (S.results?.gp === gp) renderResultsList('cup'); }, 2600);
-  $('#pause').classList.add('hidden');
-  $('#results').classList.remove('hidden');
-  updateResultsButtons();
-  sound.driveStop();
-  sound.music('results');
-  setBanner('');
-  focusFirst();
+  openResults();
   // the winner gets confetti; everyone else gets a light shower
   setTimeout(() => {
     if (mine?.place === 1) { confetti.burst(150, 0.3, 0.45); confetti.burst(150, 0.7, 0.45); confetti.rain(70, 4); sound.fx('win'); sound.fx('cheer'); }
@@ -1193,7 +1344,7 @@ function updateResultsButtons() {
   $('#results-host').style.display = isHost ? '' : 'none';
   $('#results-wait').style.display = isHost ? 'none' : '';
   $('#results-wait').textContent = gp && !gp.done ? 'Waiting for the host to start the next race…' : 'Waiting for the host…';
-  setLabel($('#btn-again'), !gp ? 'Race again' : gp.done ? 'New Grand Prix' : `Next race (${gp.round + 2}/${gp.rounds})`);
+  setLabel($('#btn-again'), S.trial ? 'Try again' : !gp ? 'Race again' : gp.done ? 'New Grand Prix' : `Next race (${gp.round + 2}/${gp.rounds})`);
   setLabel($('#btn-results-lobby'), S.mode === 'solo' ? (gp && !gp.done ? 'End cup' : gp ? 'Change courses' : 'Change course') : 'Back to lobby');
 }
 $('#btn-again').onclick = () => { sfx.ok(); S.conn?.send({ t: 'start' }); };
@@ -1208,6 +1359,7 @@ function setPaused(on) {
   const R = S.race;
   if (!R || !$('#results').classList.contains('hidden')) return;
   R.paused = on;
+  if (!on && S.mode === 'solo') R.client.lastSnapAt = performance.now(); // the clock picks up where it stopped
   $('#pause').classList.toggle('hidden', !on);
   showSettings(false);
   if (S.mode === 'solo' && S.host?.room) S.host.room.paused = on;
@@ -1219,18 +1371,19 @@ function setPaused(on) {
 }
 $('#btn-pause').onclick = () => setPaused(true);
 $('#btn-resume').onclick = () => setPaused(false);
+$('#btn-restart').onclick = () => { sfx.ok(); setPaused(false); S.conn?.send({ t: 'restart' }); };
 $('#btn-quit').onclick = () => { sfx.back(); leave(); };
 // ---------------------------------------------------------------- settings (pause > Settings)
 const SETTINGS_KEY = 'darwincars.settings';
 const TILT_LEVELS = [['Low', 40], ['Medium', 30], ['High', 22]]; // name, degrees of tilt for full lock
-const settings = { music: 10, sfx: 10, vibrate: true, tilt: 1, assist: true }; // volumes in tenths
+const settings = { music: 10, sfx: 10, vibrate: true, tilt: 1, assist: true, ghost: true }; // volumes in tenths
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
   if (localStorage.getItem('darwincars.music') === 'off' && !localStorage.getItem(SETTINGS_KEY)) settings.music = 0; // the old on/off switch
 } catch {}
 const clampInt = (v, lo, hi, d) => (Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : d);
 settings.music = clampInt(settings.music, 0, 10, 10); settings.sfx = clampInt(settings.sfx, 0, 10, 10);
-settings.tilt = clampInt(settings.tilt, 0, TILT_LEVELS.length - 1, 1); settings.vibrate = settings.vibrate !== false; settings.assist = settings.assist !== false;
+settings.tilt = clampInt(settings.tilt, 0, TILT_LEVELS.length - 1, 1); settings.vibrate = settings.vibrate !== false; settings.assist = settings.assist !== false; settings.ghost = settings.ghost !== false;
 const tiltLock = () => TILT_LEVELS[settings.tilt][1];
 if (navigator.vibrate) document.body.classList.add('can-buzz');
 function applySettings(store = true) {
@@ -1479,6 +1632,12 @@ function frame(now) {
   }
   handleEvents(R);
   const karts = R.client.kartsForRender();
+  if (R.trial?.ghost) {
+    const g = R.trial.ghost, c = R.client;
+    if (!R.paused && c.phase !== 'countdown') g.follow(raceDt, c.hud.finished ? null : c.raceClock());
+    const pose = g.pose();
+    if (pose) karts.push(pose);
+  }
   const me = karts.find((k) => k.isMe);
   if (me) me.steerInput = R.steer;
   view.render(R.paused ? 0 : raceDt, time, karts, me, R.client.hazardsForRender(), R.client.inactiveBoxes);
@@ -1507,6 +1666,6 @@ if (invite.length === 4) {
   $('#code-input').value = invite;
   renderCode();
   $('#join-ok').click();
-} else show('title');
+} else if (!openSaveLink()) show('title');
 requestAnimationFrame(frame);
 setTimeout(() => sound.warm(), 400); // compute the sounds once the first picture is up
