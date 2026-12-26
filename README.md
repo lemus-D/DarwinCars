@@ -10,6 +10,7 @@ src/
   index.html, style.css, main.js   screens, menus, HUD, touch/keyboard/controller input
   shared/            game rules: tracks, kart physics, the race host (room.js)
   game/race.js       client side: sends inputs, predicts your kart, smooths other karts
+  game/trials.js     time trial records and ghosts, kept in the browser's localStorage
   render/            3D (three.js): toon-shaded karts/characters, tracks, chase camera, menu turntable
     scenery/         shared toolkit (shading, foliage, terrain, sky) and one file per course in themes/; see docs/ART-GUIDE.md
   net/net.js         room codes, host / join connections (PeerJS / WebRTC)
@@ -131,6 +132,11 @@ Grand Prix: on the course screen pick **Grand Prix**, then tap two or more cours
 (solo or online). Points carry over between races (15, 12, 10, 8, 6, 4, 2, 1 by place; no finish, no points), the cup leader
 starts each later race at the back of the grid, and the results screen shows this race and the cup standings. After the last
 course, **New Grand Prix** starts the same cup again from zero. Changing settings or going back to the lobby ends the cup.
+
+Time trial: three laps alone, with no items. Your best time, its laps and your best single lap are kept per course and engine class,
+and your best run drives with you as a see-through ghost (**Ghost: Off** on the course screen hides it). Pause → **Restart** starts over.
+Records live in this browser's localStorage only: they don't follow you to another device, and clearing site data erases them.
+Redrawing a course retires its old records; after a handling change that makes old times unfair, raise `RULES` in `src/game/trials.js`.
 
 Passing: roads are wide enough for three karts side by side, narrow boost pads sit on the inside of some bends (a second,
 tighter line), the slipstream charges faster and from further back, and CPU racers steer round slower karts instead of

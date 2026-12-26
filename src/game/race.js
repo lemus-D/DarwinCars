@@ -47,6 +47,7 @@ export class RaceClient {
     this.revAt = 0; // seconds before Go! that it went down (0: no start boost to claim)
     this.revSpent = false; // let go in the last second: no second try
     this.raceMs = 0;
+    this.clock = 0; // race ticks my kart has driven, those the host hasn't confirmed yet included
     this.lastSnapAt = 0;
     this.hud = { rank: 1, place: 0, item: null, rolling: false, triple: 0, finished: false, shield: false };
     this.hazards = [];
@@ -65,6 +66,7 @@ export class RaceClient {
     this.phase = s.ph;
     this.countdown = this.left = s.cd;
     this.raceMs = s.rt;
+    this.clock = Math.round(s.rt / 1000 / TICK);
     this.lastSnapAt = now;
     this.trackHazards(s.h, s.tick - this.snapTick);
     this.inactiveBoxes = new Set(s.b);
@@ -161,7 +163,7 @@ export class RaceClient {
     k.lap = Math.floor(k.prog / this.track.N) + 1;
     if (this.hud.finished) { this.pending = []; return; }
     this.pending = this.pending.filter((p) => p.seq > mine.ack);
-    if (this.phase === 'race') for (const p of this.pending) this.tick(p, true);
+    if (this.phase === 'race') for (const p of this.pending) { this.tick(p, true); this.clock++; }
     if (this.ready) ease(this, before, k);
   }
 
@@ -223,7 +225,7 @@ export class RaceClient {
         if (this.recent.length > 6) this.recent.shift();
       }
       const k = this.me, x = k.x, y = k.y, z = k.z, a = k.angle, m = k.mode;
-      this.tick(p);
+      this.tick(p); this.clock++;
       moved();
       this.step = { x: k.x - x, y: k.y - y, z: (m === 'air') === (k.mode === 'air') ? k.z - z : 0, a: wrap(k.angle - a) };
       if (++this.newInputs >= SEND_EVERY) this.flush();
@@ -258,6 +260,9 @@ export class RaceClient {
     for (const [id, o] of this.others) out.push({ ...this.players.get(id), isMe: id === this.myId, ...at(o.k, o.err, o.step), ...look(o.k), offroad: false, ...info(o.row) });
     return out;
   }
+
+  /** The moment of the race my kart is drawn at, in seconds: a ghost set to this clock is exactly as far as it was back then. */
+  raceClock() { return Math.max(0, this.clock - 1 + Math.min(1, this.acc / TICK)) * TICK; }
 
   takeEvents() { const e = this.events; this.events = []; return e; }
 }

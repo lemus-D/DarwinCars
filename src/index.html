@@ -21,6 +21,7 @@
       <symbol id="i-room" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.3"/><path d="m11 12.5 9-9"/><path d="m16.5 7 3 3"/><path d="m14 9.5 2 2"/></symbol>
       <symbol id="i-help" viewBox="0 0 24 24"><path d="M8.6 9.2a3.5 3.5 0 1 1 5.2 3c-1.2.8-1.8 1.4-1.8 2.800"/><path d="M12 19v.2"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13.500" r="7.500"/><path d="M12 9.500v4l2.500 1.800M9.500 3h5M12 3v3"/></symbol>
       <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="2"/><path d="M3.700 11H10M14 11h6.300M12 14v6.300"/></symbol>
       <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
       <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3c4 4.8 6.5 8 6.5 11a6.5 6.5 0 0 1-13 0c0-3 2.5-6.2 6.5-11z"/></symbol>
@@ -56,10 +57,16 @@
   <section id="screen-menu" class="screen">
     <div class="menu-layout">
       <nav class="menu-list">
-        <button class="tile" style="--c:var(--pink);--t:var(--pink-t)" data-nav data-go="solo">
-          <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-flag"/></svg>
-          <span class="tile-text"><span class="tile-title">Solo race</span><span class="tile-sub">You against the CPU</span></span>
-        </button>
+        <div class="tile-row pair">
+          <button class="tile" style="--c:var(--pink);--t:var(--pink-t)" data-nav data-go="solo">
+            <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-flag"/></svg>
+            <span class="tile-text"><span class="tile-title">Solo race</span><span class="tile-sub">Against the CPU</span></span>
+          </button>
+          <button class="tile" style="--c:var(--lilac);--t:var(--lilac-t)" data-nav data-go="trial">
+            <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-clock"/></svg>
+            <span class="tile-text"><span class="tile-title">Time trial</span><span class="tile-sub">Race your ghost</span></span>
+          </button>
+        </div>
         <button class="tile" style="--c:var(--sky);--t:var(--sky-t)" data-nav data-go="host">
           <svg class="tile-ico" viewBox="0 0 24 24"><use href="#i-room"/></svg>
           <span class="tile-text"><span class="tile-title">Host online</span><span class="tile-sub">Get a room code for friends</span></span>
@@ -121,7 +128,7 @@
 
   <!-- ============ COURSE SELECT ============ -->
   <section id="screen-course" class="screen" style="--accent:var(--mint)">
-    <header class="bar"><h2>Choose a course</h2></header>
+    <header class="bar"><h2 id="course-title">Choose a course</h2></header>
     <div class="course-layout">
       <div class="courses" id="courses"></div>
       <div class="course-detail">
@@ -133,10 +140,11 @@
         <div class="course-name" id="course-name"></div>
         <div class="badges" id="course-badges"></div>
         <p class="course-blurb" id="course-blurb"></p>
+        <div class="trial-tools"><div class="trial-best" id="trial-best"></div><button class="btn" data-nav id="btn-ghost">Ghost: On</button></div>
         <div class="cup-tools" id="cup-tools"><button class="btn" data-nav id="cup-all">All courses</button><button class="btn ghost" data-nav id="cup-clear">Clear</button></div>
         <div class="steppers">
-          <div class="stepper"><span>Laps</span><button class="step" data-nav id="laps-minus" aria-label="Fewer laps">−</button><b id="laps">3</b><button class="step" data-nav id="laps-plus" aria-label="More laps">+</button></div>
-          <div class="stepper"><span>CPU racers</span><button class="step" data-nav id="cpu-minus" aria-label="Fewer CPU racers">−</button><b id="cpus">5</b><button class="step" data-nav id="cpu-plus" aria-label="More CPU racers">+</button></div>
+          <div class="stepper not-trial"><span>Laps</span><button class="step" data-nav id="laps-minus" aria-label="Fewer laps">−</button><b id="laps">3</b><button class="step" data-nav id="laps-plus" aria-label="More laps">+</button></div>
+          <div class="stepper not-trial"><span>CPU racers</span><button class="step" data-nav id="cpu-minus" aria-label="Fewer CPU racers">−</button><b id="cpus">5</b><button class="step" data-nav id="cpu-plus" aria-label="More CPU racers">+</button></div>
           <div class="stepper cc"><span>Class</span><button class="step" data-nav id="cc-minus" aria-label="Slower class">−</button><b id="cc">100cc</b><button class="step" data-nav id="cc-plus" aria-label="Faster class">+</button></div>
         </div>
         <p class="cc-blurb" id="cc-blurb"></p>
@@ -208,6 +216,7 @@
           <li>Rivers turn your kart into a boat. Ramps launch you into a long glide: steer to line up your landing.</li>
           <li>Pick a class on the course screen: 50cc is relaxed, 200cc is fast with sharp CPU racers. 50cc and 100cc nudge your steering along the road a little (Pause → Settings turns that off).</li>
           <li><b>Grand Prix:</b> pick two or more courses in order. Points carry over (15 for a win, then 12, 10, 8, 6, 4, 2, 1), and the cup leader starts at the back of the next race.</li>
+          <li><b>Time trial:</b> three laps alone, no items. Your best run on each course and class is saved on this device and drives with you as a ghost.</li>
           <li>Small pads on the inside of some bends reward a tight line: a quick way past the pack.</li>
           <li>Yellow arrow pads give a free boost.</li>
           <li>Grass slows you down, and cutting corners doesn’t count toward your lap.</li>
@@ -232,6 +241,7 @@
         <div class="clock" id="hud-time">0:00.0</div>
       </div>
       <div class="place" id="hud-place"></div>
+      <div class="trial-hud" id="hud-trial"></div>
       <canvas class="minimap" id="minimap"></canvas>
       <button class="pause-btn" id="btn-pause" aria-label="Pause"><i></i><i></i></button>
     </div>
@@ -260,6 +270,7 @@
         <h2>Paused</h2>
         <p class="small" id="pause-note"></p>
         <button class="btn primary" data-nav id="btn-resume">Resume</button>
+        <button class="btn only-trial" data-nav id="btn-restart">Restart</button>
         <button class="btn" data-nav id="btn-settings">Settings</button>
         <button class="btn" data-nav id="btn-quit">Quit race</button>
       </div>

@@ -64,6 +64,7 @@ export class Room {
     this.cc = DEFAULT_CC;
     this.cup = null; // Grand Prix course list (2+ track ids), or null for a single race
     this.gp = null; // the Grand Prix in progress: { tracks, round, points: Map(id -> pts), last: Map(id -> place), done }
+    this.trial = false; // time trial: one racer against the clock, no items, every lap timed
     this.nextId = 1;
     this.race = null;
     this.timer = null;
@@ -104,6 +105,7 @@ export class Room {
           this.cup = cup.length >= GP_MIN ? cup : null;
           if (this.cup) this.trackId = this.cup[0];
         }
+        if (m.trial !== undefined) this.trial = m.trial === true;
         this.gp = null; // any settings change starts a fresh cup
         return this.sendLobby();
       case 'add-bot': {
@@ -128,6 +130,9 @@ export class Room {
       }
       case 'start':
         if (!isHost || !this.idle()) return;
+        return this.startRace();
+      case 'restart': // a time trial can start over mid-run; there is nobody else to ask
+        if (!isHost || this.idle() || !this.race?.trial) return;
         return this.startRace();
       case 'to-lobby':
         if (!isHost || this.phase !== 'results') return;
@@ -239,6 +244,7 @@ export class Room {
       const rank = new Map(this.gpTable().map((r) => [r.id, r.rank]));
       order = order.sort((a, b) => (rank.get(b) || 99) - (rank.get(a) || 99));
     }
+    const trial = this.trial && this.players.size === 1;
     const karts = new Map();
     order.forEach((id, slot) => {
       const p = this.players.get(id);
@@ -248,18 +254,19 @@ export class Room {
       k.queue = []; k.lastSeq = 0; k.ack = 0;
       k.input = { steer: 0, gas: false, brake: false, drift: false, item: false };
       k.itemHeld = false;
+      k.laps = []; // time trial: ms per lap
       k.launched = false; // a start boost is judged once, with the first input of the race
       karts.set(id, k);
     });
     this.race = {
-      track, laps: this.laps, cc: this.cc, speed: classById(this.cc).speed, karts, order,
+      track, trial, laps: this.laps, cc: this.cc, speed: classById(this.cc).speed, karts, order,
       tick: 0, raceTick: 0, hazards: new Map(), hazardSeq: 1,
-      boxes: track.itemBoxes.map(() => 0), // tick when the box comes back (0 = active)
+      boxes: track.itemBoxes.map(() => (trial ? Infinity : 0)), // tick when the box comes back (0 = active)
       finishes: [], graceUntil: Infinity, events: [],
     };
     this.phase = 'countdown';
     this.broadcast({
-      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, gp: this.gpInfo(),
+      t: 'race-start', trackId: this.trackId, laps: this.laps, cc: this.cc, countdown: COUNTDOWN, trial, gp: this.gpInfo(),
       grid: order.map((id) => this.publicPlayer(this.players.get(id))),
     });
     this.sendLobby();
@@ -656,6 +663,7 @@ export class Room {
   finishes() {
     const R = this.race;
     for (const k of R.karts.values()) {
+      if (R.trial && !k.finished) this.lapTimes(k);
       if (k.finished || k.prog < R.laps * R.track.N) continue;
       k.finished = true;
       k.place = R.finishes.length + 1;
@@ -665,6 +673,15 @@ export class Room {
       if (R.finishes.length === 1) R.graceUntil = R.raceTick * TICK + FINISH_GRACE;
     }
     this.checkEnd();
+  }
+
+  /** Time trial: note each lap as it is completed (going back over the line and on again doesn't count twice). */
+  lapTimes(k) {
+    const R = this.race, n = k.laps.length + 1;
+    if (n > R.laps || k.prog < n * R.track.N) return;
+    const time = Math.round(R.raceTick * TICK * 1000), lap = time - k.laps.reduce((a, b) => a + b, 0);
+    k.laps.push(lap);
+    R.events.push({ e: 'lap', id: k.id, n, lap, time });
   }
 
   checkEnd() {
@@ -709,7 +726,8 @@ export class Room {
       g.done = g.round >= g.tracks.length - 1;
       gp = { ...this.gpInfo(), table: this.gpTable() };
     }
-    this.broadcast({ t: 'results', standings, gp });
+    const solo = R.trial ? [...R.karts.values()][0] : null;
+    this.broadcast({ t: 'results', standings, gp, trial: solo?.finished ? { time: solo.finishTime, laps: solo.laps } : null });
     this.sendLobby();
   }
 

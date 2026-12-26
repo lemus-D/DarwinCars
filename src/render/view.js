@@ -23,6 +23,7 @@ function follow(cur, from, to, rate, dt) {
 
 // Seconds for a kart to appear as it drives out from under the camera, and to go when it drops back there.
 const FADE_IN = 0.6, FADE_OUT = 0.3;
+const GHOST_FADE = 0.45; // how much of a time trial ghost is there
 const HAZARD = { oil: oilSlick, bee: buzzyBee, cloud: rainCloud, bomb: boomBomb, zap: zapOrb };
 const nextPaint = () => new Promise((done) => { requestAnimationFrame(() => setTimeout(done)); setTimeout(done, 250); }); // hidden tabs get no animation frames
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -304,9 +305,12 @@ export class RaceView {
       // other karts passing right under the chase camera would fill the screen: they fade out there and
       // fade back in as they pull ahead (on the grid that goes for every kart waiting behind mine)
       const u = m.userData, room = Math.max(u.shown ?? true ? 95 : 115, me ? Math.hypot(me.x - this.camera.position.x, me.y - this.camera.position.z) - 45 - 150 * (1 - (this.cam?.grid || 0)) : 0);
-      u.shown = !me || k === me || camDist > room;
+      // a ghost is see-through, and gone where it would sit on top of my own kart
+      const solid = k.ghost ? GHOST_FADE * (k.alpha ?? 1) * (me ? clamp((Math.hypot(k.x - me.x, k.y - me.y) - 30) / 70, 0, 1) : 1) : 1;
+      u.shown = (!me || k === me || camDist > room) && solid > 0.05;
       u.seen = clamp((u.seen ?? (u.shown ? 1 : 0)) + (u.shown ? dt / FADE_IN : -dt / FADE_OUT), 0, 1);
-      setFade(m, k === me ? 1 : u.seen);
+      setFade(m, k === me ? 1 : u.seen * solid);
+      if (k.ghost) continue; // stirs up no dust and leaves no marks
       const mode = k.mode || 'road';
       const was = m.userData.prevMode || mode;
       m.userData.prevMode = mode;
