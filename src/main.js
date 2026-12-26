@@ -7,6 +7,7 @@ import { HostSession, GuestConn, normalizeCode, CODE_ALPHABET } from './net/net.
 import { buildKeypad } from './ui/keypad.js';
 import { RaceClient } from './game/race.js';
 import { Trials, Recorder, TRIAL_LAPS } from './game/trials.js';
+import { encodeSave, decodeSave } from './game/savecode.js';
 import { RaceView, CAM } from './render/view.js';
 import { Turntable, portrait, kartShot } from './render/showroom.js';
 import { Sound } from './ui/sound.js';
@@ -76,7 +77,7 @@ function toast(msg, ms = 2800) {
 }
 
 // ---------------------------------------------------------------- screens + navigation
-const BACK = { menu: 'title', racer: 'menu', join: 'menu', howto: 'menu' };
+const BACK = { menu: 'title', racer: 'menu', join: 'menu', howto: 'menu', save: 'menu' };
 function show(id) {
   // the old screen fades out under the new one (the race cuts straight in)
   const old = S.screen !== id && S.screen !== 'race' && id !== 'race' ? $('#screen-' + S.screen) : null;
@@ -91,10 +92,12 @@ function show(id) {
   if (id === 'course') renderCourse();
   if (id === 'lobby') renderLobby();
   if (id === 'join') openJoin();
+  if (id === 'save') openSave();
   if (id !== 'race') startAttract();
   focusFirst();
 }
 function goBack() {
+  if (S.screen === 'save' && !$('#save-confirm').classList.contains('hidden')) return closeSaveConfirm();
   if (S.screen === 'course' && S.trial && S.conn) return leave(); // after a run: there is no lobby to go back to
   if (S.screen === 'course') return show(S.courseMode === 'lobby' ? 'lobby' : 'menu');
   if (S.screen === 'lobby') return leave();
@@ -108,6 +111,7 @@ let focused = null;
 function navRoot() {
   for (const id of ['#results', '#pause']) if (!$(id).classList.contains('hidden') && S.screen === 'race') return $(id);
   if (S.screen === 'racer' && !$('#name-sheet').classList.contains('hidden')) return $('#name-sheet');
+  if (S.screen === 'save' && !$('#save-confirm').classList.contains('hidden')) return $('#save-confirm');
   return $('#screen-' + S.screen);
 }
 const isVisible = (el) => el.offsetParent !== null && !el.disabled && getComputedStyle(el).visibility !== 'hidden';
@@ -636,6 +640,89 @@ $('#join-ok').onclick = () => {
   const code = normalizeCode($('#code-input').value);
   if (code.length === 4) startSession('guest', code);
 };
+
+// ---------------------------------------------------------------- save code: this device's progress as text (game/savecode.js)
+let incoming = null; // a code that has been read and waits for a yes
+function openSave() {
+  $('#save-code').textContent = encodeSave({ ...profile, settings, steer: steerMode }, (t, cc) => trials.best(t, cc));
+  $('#save-input').value = ''; $('#save-status').textContent = '';
+  $('#save-paste').classList.toggle('hidden', !navigator.clipboard?.readText);
+}
+async function copySave(text, done) {
+  try { await navigator.clipboard.writeText(text); sfx.ok(); toast(done); }
+  catch { // no clipboard access: mark the code so it can be copied by hand
+    getSelection().selectAllChildren($('#save-code'));
+    toast('Couldn’t copy. The code is selected: copy it from there.', 5000);
+  }
+}
+$('#save-copy').onclick = () => copySave($('#save-code').textContent, 'Code copied');
+// after the #, so the code is never sent to the web server
+$('#save-link').onclick = () => copySave(`${location.origin}${location.pathname}#save=${$('#save-code').textContent}`, 'Link copied');
+$('#save-paste').onclick = async () => {
+  try { $('#save-input').value = (await navigator.clipboard.readText()).trim(); } catch { $('#save-input').focus(); return; }
+  readSave();
+};
+$('#save-check').onclick = () => readSave();
+$('#save-input').addEventListener('input', () => { $('#save-status').textContent = ''; });
+$('#save-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); readSave(); }
+  if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
+});
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+function readSave() {
+  const text = $('#save-input').value;
+  $('#save-status').textContent = '';
+  if (!text.trim()) { $('#save-status').textContent = 'Paste a code first.'; return; }
+  try { incoming = decodeSave(text); } catch (e) { $('#save-status').textContent = e.message; buzz(true); return; }
+  sfx.ok();
+  const { records, retired } = incoming, better = records.filter((r) => { const c = trials.compare(r.trackId, r.cc, r); return c.record || c.bestLap; }).length;
+  $('#save-who').textContent = `${incoming.name.trim() || byId(CHARACTERS, incoming.character).name} · ${byId(CHARACTERS, incoming.character).name} · ${byId(KARTS, incoming.kart).name} · ${byId(SKINS, incoming.skin).name}`;
+  $('#save-what').textContent = (records.length ? `${count(records.length, 'time trial record')}, ${better ? `${better} better than` : 'none better than'} here` : 'No time trial records')
+    + (retired ? `. ${count(retired, 'old time')} left out: the course has changed.` : '');
+  $('#save-records').disabled = !better;
+  $('#save-note').textContent = 'Load everything replaces your name, racer and settings. Your faster times are always kept.';
+  $('#save-confirm').classList.remove('hidden');
+  focusFirst();
+}
+function closeSaveConfirm() { incoming = null; $('#save-confirm').classList.add('hidden'); focusFirst(); }
+function loadSave(everything) {
+  const got = incoming;
+  closeSaveConfirm();
+  if (!got) return;
+  let added = 0, stored = true;
+  for (const r of got.records) {
+    const m = trials.merge(r.trackId, r.cc, r);
+    if (m.record || m.bestLap) added++;
+    stored &&= m.stored;
+  }
+  if (everything) {
+    Object.assign(profile, { name: got.name, character: got.character, kart: got.kart, skin: got.skin });
+    try { save(); } catch { stored = false; }
+    $('#name').value = profile.name;
+    Object.assign(settings, got.settings); applySettings();
+    if (STEER_MODES.includes(got.steer)) setSteerMode(got.steer);
+  }
+  sfx.ok();
+  toast(!stored ? 'This browser is out of storage or blocks it. What you loaded lasts until you close the game.'
+    : [everything && 'Save loaded', added && `${count(added, 'record')} added`].filter(Boolean).join(' · ') || 'Nothing to add', stored ? 2800 : 6000);
+  show('menu');
+}
+$('#save-all').onclick = () => loadSave(true);
+$('#save-records').onclick = () => loadSave(false);
+$('#save-cancel').onclick = () => { sfx.back(); closeSaveConfirm(); };
+/** Opened from a save link: asks before anything is loaded. Returns whether there was a code. */
+function openSaveLink() {
+  if (!/^#save=./.test(location.hash)) return false;
+  if (S.conn || S.busy) { toast('Finish your race first, then open the save link again.', 5000); return false; }
+  const link = location.hash;
+  history.replaceState(null, '', location.pathname + location.search); // so a reload or an invite link doesn't carry it along
+  $('#save-confirm').classList.add('hidden');
+  show('save');
+  $('#save-input').value = link.slice(6);
+  readSave();
+  return true;
+}
+window.addEventListener('hashchange', openSaveLink);
 
 // ---------------------------------------------------------------- sessions
 async function startSession(mode, code) {
@@ -1570,6 +1657,6 @@ if (invite.length === 4) {
   $('#code-input').value = invite;
   renderCode();
   $('#join-ok').click();
-} else show('title');
+} else if (!openSaveLink()) show('title');
 requestAnimationFrame(frame);
 setTimeout(() => sound.warm(), 400); // compute the sounds once the first picture is up

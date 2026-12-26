@@ -95,6 +95,8 @@ function layoutOf(def) {
 }
 const layouts = {};
 const layout = (trackId) => (layouts[trackId] ||= layoutOf(byId(TRACKS, trackId)));
+/** The layout in 12 bits, for save codes. */
+export const courseTag = (trackId) => parseInt(layout(trackId), 36) & 0xfff;
 const isTime = (v) => Number.isFinite(v) && v > 0;
 const known = (list, id) => list.some((x) => x.id === id);
 const sound = (r, trackId) => !!r && r.layout === layout(trackId) && isTime(r.time) && isTime(r.lap) && Array.isArray(r.laps) && r.laps.length === TRIAL_LAPS && r.laps.every(isTime)
@@ -153,6 +155,26 @@ export class Trials {
       }
     }
     return { before, record, bestLap, stored };
+  }
+
+  /** What a record from another device would improve here: { record, bestLap }. */
+  compare(trackId, cc, { time, lap }) {
+    const mine = this.best(trackId, cc);
+    return { record: !mine || time < mine.time, bestLap: !mine || lap < mine.lap };
+  }
+
+  /**
+   * Take in a record from another device (see savecode.js). The faster run and the faster single lap are kept, so nothing gets worse.
+   * It comes without a ghost, and the ghost of a slower run here no longer fits, so there is none until the time is beaten.
+   * Returns { record, bestLap, stored } like finish().
+   */
+  merge(trackId, cc, { time, laps, lap, character, kart, skin }) {
+    const key = `${trackId}.${cc}`, mine = this.best(trackId, cc), { record, bestLap } = this.compare(trackId, cc, { time, lap });
+    if (!record && !bestLap) return { record, bestLap, stored: true };
+    const next = { ...(record ? { layout: layout(trackId), time, laps, character, kart, skin, at: Date.now() } : mine), lap: bestLap ? lap : mine.lap };
+    const stored = this.write(INDEX, { ...this.stored(), [key]: next });
+    if (stored) delete this.kept[key]; else this.kept[key] = next;
+    return { record, bestLap, stored };
   }
 
   write(key, value) { try { this.storage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } }

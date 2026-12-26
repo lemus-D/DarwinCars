@@ -91,7 +91,7 @@
         <img id="card-kart" alt="">
         <div class="card-name" id="card-name"></div>
         <div class="card-sub" id="card-sub"></div>
-        <button class="btn" data-nav data-go="racer">Change racer</button>
+        <div class="card-btns"><button class="btn" data-nav data-go="racer">Change racer</button><button class="btn ghost" data-nav data-go="save">Save code</button></div>
       </aside>
     </div>
   </section>
@@ -164,6 +164,36 @@
       <p id="join-status" class="status"></p>
     </div>
     <footer class="hints"><button class="btn ghost" data-nav data-back>Back</button><button class="btn primary" data-nav id="join-ok">Join</button></footer>
+  </section>
+
+  <!-- ============ SAVE CODE ============ -->
+  <section id="screen-save" class="screen" style="--accent:var(--lemon)">
+    <header class="bar"><h2>Save code</h2></header>
+    <div class="save-layout">
+      <div class="save-card">
+        <h3>Your code</h3>
+        <p class="small">Your name, racer, settings and records as they are now. Ghosts stay on this device.</p>
+        <div class="save-code" id="save-code" tabindex="-1"></div>
+        <div class="save-row"><button class="btn primary" data-nav id="save-copy">Copy code</button><button class="btn" data-nav id="save-link"><svg class="ico" viewBox="0 0 24 24"><use href="#i-link"/></svg>Copy link</button></div>
+      </div>
+      <div class="save-card">
+        <h3>Load a code</h3>
+        <p class="small">Paste a code or link from another device.</p>
+        <input id="save-input" class="save-input" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Paste it here" aria-label="Save code or link">
+        <div class="save-row"><button class="btn" data-nav id="save-paste">Paste</button><button class="btn" data-nav id="save-check">Load…</button></div>
+        <p id="save-status" class="status error" role="status"></p>
+      </div>
+    </div>
+    <footer class="hints"><button class="btn ghost" data-nav data-back>Back</button></footer>
+    <div class="overlay hidden" id="save-confirm">
+      <div class="panel">
+        <h2>Load this save?</h2>
+        <p class="save-who" id="save-who"></p>
+        <p class="save-what" id="save-what"></p>
+        <div class="save-row"><button class="btn primary" data-nav id="save-all">Load everything</button><button class="btn" data-nav id="save-records">Only add records</button><button class="btn ghost" data-nav id="save-cancel">Cancel</button></div>
+        <p class="small" id="save-note"></p>
+      </div>
+    </div>
   </section>
 
   <!-- ============ LOBBY ============ -->
