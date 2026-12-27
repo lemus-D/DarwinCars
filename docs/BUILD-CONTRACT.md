@@ -1,4 +1,4 @@
-# DarwinCars v4 build contract
+# Kartero v4 build contract
 
 Four builders work at the same time in `/home/user/DarwinCars/.claude/worktrees/v2`. Each owns some files.
 **Edit only the files you own.** If you need something from another area, code against the interface below and

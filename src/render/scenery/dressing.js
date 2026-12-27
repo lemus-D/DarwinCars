@@ -93,7 +93,7 @@ function sheet(K) {
     at('gate', (w, h) => {
       c.fillStyle = K.dark ? ink : a; c.fillRect(0, 0, w, h);
       for (let i = 0; i < 64; i++) { c.fillStyle = (i + (i >> 5)) % 2 ? ink : pale; c.fillRect((i % 32) * 32, i < 32 ? h - 20 : h - 10, 32, 10); }
-      const s = 'DARWINCARS'; c.textAlign = 'left'; c.font = `700 112px ${SIGN_FONT}`; let tw = 0; for (const ch of s) tw += c.measureText(ch).width + 7;
+      const s = 'KARTERO'; c.textAlign = 'left'; c.font = `700 112px ${SIGN_FONT}`; let tw = 0; for (const ch of s) tw += c.measureText(ch).width + 7;
       let x = (w - tw) / 2; for (const ch of s) { c.lineWidth = 17; c.strokeStyle = K.dark ? a : ink; c.strokeText(ch, x, 59); c.fillStyle = K.dark ? ink : mix(ink, a, 0.2); c.fillText(ch, x, 63); c.fillStyle = K.dark ? pale : '#fffaf0'; c.fillText(ch, x, 56); x += c.measureText(ch).width + 7; }
       c.fillStyle = K.dark ? K.c : pale; pawPath(c, 76, 56, 44); pawPath(c, w - 76, 56, 44);
     });

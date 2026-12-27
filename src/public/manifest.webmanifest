@@ -1,6 +1,6 @@
 {
-  "name": "DarwinCars",
-  "short_name": "DarwinCars",
+  "name": "Kartero",
+  "short_name": "Kartero",
   "description": "Cartoon kart racing. Race friends on phones and computers with a room code.",
   "start_url": "./",
   "scope": "./",

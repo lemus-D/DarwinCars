@@ -908,7 +908,7 @@ function inviteLink() {
 $('#btn-share').onclick = async () => {
   const url = inviteLink();
   try {
-    if (isTouch && navigator.share) { await navigator.share({ title: 'DarwinCars', text: `Race me! Room code ${S.code}`, url }); return; }
+    if (isTouch && navigator.share) { await navigator.share({ title: 'Kartero', text: `Race me! Room code ${S.code}`, url }); return; }
     await navigator.clipboard.writeText(url);
     toast('Invite link copied');
   } catch (e) {

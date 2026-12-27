@@ -1,4 +1,4 @@
-# DarwinCars
+# Kartero
 
 Cartoony 3D kart racer that runs in the browser on phones and computers. Race the CPU, or race
 friends anywhere with a 4-letter room code, invite link or QR code. No install, no accounts, no app store.
