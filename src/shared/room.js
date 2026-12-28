@@ -8,7 +8,7 @@ import { sillyName, BOT_NAME_MAX } from './names.js';
 import { buildTrack, glideHeight } from './track.js';
 import { TICK, TUNE, makeKart, stepKart, packKart, botInput, botProfile, botTraffic, botLaunch, launch, trackEffects, collide } from './physics.js';
 
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 export const MAX_PLAYERS = 8;
 export const HOLD_TIME = 30; // seconds a dropped guest's kart, seat and cup points are kept for them
 const SNAP_EVERY = 3; // ticks -> 20 snapshots/s

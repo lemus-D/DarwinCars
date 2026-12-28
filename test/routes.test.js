@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TRACKS, CLASSES } from '../src/shared/data.js';
 import { buildTrack, DECK } from '../src/shared/track.js';
-import { TICK, makeKart, stepKart, trackEffects, packKart, unpackKart, botProfile } from '../src/shared/physics.js';
+import { TICK, TUNE, makeKart, stepKart, trackEffects, packKart, unpackKart, botProfile } from '../src/shared/physics.js';
 
 const tracks = TRACKS.map(buildTrack);
 const each = (fn) => { for (const t of tracks) for (const r of t.routes) fn(t, r, `${t.def.id} ${r.kind}`); };
@@ -75,6 +75,40 @@ test('a hole you do not hop, or an edge you drive over, puts you back at the for
       const e = stepKart(q, inp, TICK, t); if (e === 'fall' || e === 'respawn') ev.push(e);
     }
     assert.deepEqual(ev, ['fall', 'respawn'], `${name} over the edge`);
+  });
+});
+
+test('near the side of a deck you are eased back, but steering outward still takes you over', () => {
+  // seconds until a kart drifting toward the side, just past the entrance gap, falls (a full second if it stays on)
+  const lasts = (t, r, side, steer) => {
+    const j = Math.round((DECK.ramp + DECK.leap + 5) / r.step), a = r.angles[j], lat = side * r.half * 0.5;
+    const k = makeKart({ id: 'me', character: 'ziggy', kart: 'buggy', cc: 100, x: r.pts[j][0] - Math.sin(a) * lat, y: r.pts[j][1] + Math.cos(a) * lat, angle: a + side * 0.15, idx: r.from });
+    k.route = r.id; k.ri = j; k.speed = k.stats.maxSpeed; k.vx = Math.cos(k.angle) * k.speed; k.vy = Math.sin(k.angle) * k.speed;
+    for (let n = 0; n < 1 / TICK; n++) if (stepKart(k, { ...LONG, steer }, TICK, t) === 'fall') return n * TICK;
+    return 1;
+  };
+  let on = 0, off = 0; const guide = TUNE.deckGuide;
+  each((t, r, name) => {
+    for (const side of [1, -1]) {
+      assert.ok(lasts(t, r, side, side) < 0.6, `${name} side ${side}: steering outward`);
+      on += lasts(t, r, side, 0);
+      try { TUNE.deckGuide = 0; off += lasts(t, r, side, 0); } finally { TUNE.deckGuide = guide; }
+    }
+  });
+  assert.ok(on > off * 1.2, `with the guide ${on}, without ${off}`);
+});
+
+test('a hop just after the lip of a hole still counts', () => {
+  each((t, r, name) => {
+    const h = r.holes.find((q) => !q.leap);
+    for (const [past, hop, want] of [[8, true, false], [8, false, true], [20, true, true]]) {
+      const s = h.from + past, j = Math.round(s / r.step), a = r.angles[j], o = s - j * r.step;
+      const k = makeKart({ id: 'me', character: 'ziggy', kart: 'buggy', cc: 100, x: r.pts[j][0] + Math.cos(a) * o, y: r.pts[j][1] + Math.sin(a) * o, angle: a, idx: r.from });
+      k.route = r.id; k.ri = j; k.idx = k.prog = r.from + Math.round((s / r.len) * (r.to - r.from)); k.speed = k.stats.maxSpeed; k.vx = Math.cos(a) * k.speed; k.vy = Math.sin(a) * k.speed;
+      let fell = false;
+      for (let n = 0; n < 0.15 / TICK && !fell; n++) fell = stepKart(k, { ...LONG, drift: hop }, TICK, t) === 'fall';
+      assert.equal(fell, want, `${name} ${past} ${hop}`);
+    }
   });
 });
 

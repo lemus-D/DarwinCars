@@ -63,6 +63,9 @@ export const TUNE = {
   // routes (raised decks off the road, see track.js)
   leapSpeed: 1.12, // share of top speed needed to clear the entrance gap: only a boost gets you there
   leapHeight: 20,
+  deckLip: 8, // how far a kart's middle may hang over the side of a deck (the drawn edge) before it drops
+  holeLip: 12, // ...and over either end of a hole, so a hop a touch early or late still makes it
+  deckGuide: 1.5, // how firmly a kart near the side of a deck is turned back along it; steering outward overrules it
   fallTime: 0.6, // falling off a deck, before you are put back at the fork
   spinDecay: 0.35, // share of speed kept per second while spinning out
   // bumps: a kart is a rounded outline, 2 * (kartHalf + kartRadius) long and 2 * kartRadius wide
@@ -266,7 +269,8 @@ function stepRoute(k, track) {
   // the entrance gap throws a fast kart across; everyone else drops in
   if (hole && hole.leap) { if (!k.leap && s - hole.from < 20 && k.speed >= TUNE.leapSpeed * (k.stats || DEFAULT_STATS).maxSpeed) k.leap = 1; } else k.leap = 0;
   const up = k.leap > 0 || jumpHeight(k) > 0;
-  if ((!up && (hole || Math.abs(lat) > r.half)) || Math.abs(lat) > r.half + 60) {
+  const over = hole && (hole.leap || (s - hole.from > TUNE.holeLip && hole.to - s > TUNE.holeLip));
+  if ((!up && (over || Math.abs(lat) > r.half + TUNE.deckLip)) || Math.abs(lat) > r.half + 60) {
     k.fall = TUNE.fallTime; k.hop = 0; k.spring = 0; k.leap = 0; k.boost = 0; k.rush = 0; k.drifting = false; k.driftCharge = 0; k.driftT = 0;
     return 'fall';
   }
@@ -446,6 +450,18 @@ export function stepKart(k, input, dt, track) {
     // turn the momentum with it, so the correction isn't lost to the glider's slide
     const c = Math.cos(da), sn = Math.sin(da), vx = k.vx;
     k.vx = vx * c - k.vy * sn; k.vy = vx * sn + k.vy * c;
+  }
+
+  // deck guide: free in the middle; heading for the side, the kart is eased back along the deck. Part of the
+  // physics (not assistSteer), so it works in every class and host and phone agree.
+  if (deck && k.spin <= 0 && k.speed > 60) {
+    const r = track.routes[k.route - 1], w = r.where(k.x, k.y, k.ri);
+    const latF = (w.lat - k.vx * Math.sin(w.a) * 0.25 + k.vy * Math.cos(w.a) * 0.25) / r.half; // where it will be in a moment
+    const j = Math.min(r.n, k.ri + Math.round((40 + k.speed * 0.2) / r.step)), aj = r.angles[j], keep = clamp(w.lat, -0.3 * r.half, 0.3 * r.half);
+    const want = Math.atan2(r.pts[j][1] + Math.cos(aj) * keep - k.y, r.pts[j][0] - Math.sin(aj) * keep - k.x);
+    const da = angleDiff(want, k.angle), outward = steer * Math.sign(da) < 0 ? Math.abs(steer) : 0;
+    const pull = clamp((Math.abs(latF) - 0.25) / 0.5, 0, 1) * (1 - outward);
+    if (Math.abs(da) < 1.3) k.angle += da * (1 - Math.exp(-TUNE.deckGuide * pull * dt));
   }
 
   const speedFactor = Math.min(1, Math.abs(k.speed) / 140);

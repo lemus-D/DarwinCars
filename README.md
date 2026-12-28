@@ -93,7 +93,8 @@ Limit: the host's browser is trusted (it runs the rules), and so is whoever take
 Every course has two raised decks off the main road, drawn on the minimap: a **shortcut** (red) and a **side route** (blue).
 
 - **Getting in:** some have a barrier you must hop; others have a gap only a boost carries you over.
-- **On the deck:** no guard rails and no steering assist, and there are holes to hop.
+- **On the deck:** no guard rails. Tap drift to hop the holes (yellow and purple edges), and ease off the gas in tight bends.
+  Near the side you are nudged back along the deck in every class, unless you steer outward.
 - **Falling off** puts you back at the fork, stopped, which costs a couple of seconds or more.
 - CPU racers stay on the road.
 

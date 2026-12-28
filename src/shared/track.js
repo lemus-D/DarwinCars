@@ -250,7 +250,7 @@ export function buildTrack(def) {
   });
   /** Deck height under a point (0 = no deck there). */
   track.deckAt = (x, y) => {
-    for (const r of track.routes) { const w = r.where(x, y); if (w.s > 0 && w.s < r.len && Math.abs(w.lat) < r.half + 6) return r.height(w.s); }
+    for (const r of track.routes) { const w = r.where(x, y); if (w.s > 0 && w.s < r.len && Math.abs(w.lat) <= r.half + 8) return r.height(w.s); }
     return 0;
   };
 

@@ -1142,7 +1142,7 @@ function handleEvents(R) {
     else if (e.e === 'cloud') { play('cloud'); if (mine) { say('ow', 0.4); callout('Rain cloud on you!', 'lilac'); } }
     else if (e.e === 'splash') { play('splash'); if (mine) callout('Splash!', 'sky'); }
     else if (e.e === 'route') { if (mine) { play('ring'); callout(R.client.track.routes[R.client.me.route - 1]?.kind === 'alt' ? 'Side route!' : 'Shortcut!', 'mint'); } }
-    else if (e.e === 'fall') { play('barged'); say('ow', 0.1); if (mine) { buzz(true); callout('Fell off!', 'peach'); } }
+    else if (e.e === 'fall') { play('barged'); say('ow', 0.1); if (mine) { buzz(true); callout(fallTip(R, e), 'peach'); } }
     else if (e.e === 'bonk') { play('bump'); if (mine) { buzz(true); callout('Hop over it!', 'lemon'); } }
     else if (e.e === 'glide') { play('glide'); if (mine) callout('Glide!', 'lilac'); }
     else if (e.e === 'finish') {
@@ -1153,6 +1153,15 @@ function handleEvents(R) {
       } else toast(`${R.client.players.get(e.id)?.name || 'Someone'} finished ${e.place}${ordinal(e.place)}`);
     }
   }
+}
+
+/** What to do differently, after falling off a shortcut or side route. */
+function fallTip(R, e) {
+  const r = R.client.track.routes[R.client.me.route - 1];
+  if (!r) return 'Fell off!';
+  const w = r.where(e.x, e.y), hole = r.hole(w.s);
+  if (Math.abs(w.lat) > r.half) return 'Ease off in the bends!';
+  return hole?.leap ? 'Boost across the gap!' : 'Hop over the gaps!';
 }
 
 // Sounds and music that follow how I drive rather than single events: engine, drift sparks, landings, how hot the race is.
